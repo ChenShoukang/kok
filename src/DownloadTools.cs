@@ -100,4 +100,20 @@ namespace kok {
         public void Stop(){if(handle!=IntPtr.Zero)TerminateJobObject(handle,1);}
         public void Dispose(){if(handle!=IntPtr.Zero){CloseHandle(handle);handle=IntPtr.Zero;}}
     }
+    public sealed class LocalMediaTools {
+        readonly object gate=new object();
+        readonly string stateFile;
+        readonly DownloadTools tools;
+        string ffmpegFolder="";
+        sealed class MediaStore {public string ffmpegFolder="";}
+        public LocalMediaTools(string dataDir,string appDir){
+            tools=new DownloadTools(dataDir,appDir);
+            stateFile=Path.Combine(dataDir,"downloads.json");
+            if(File.Exists(stateFile))try{var s=Library.Json.Deserialize<MediaStore>(File.ReadAllText(stateFile,Encoding.UTF8));if(s!=null&&!String.IsNullOrWhiteSpace(s.ffmpegFolder))ffmpegFolder=s.ffmpegFolder;}catch{}
+        }
+        static string FindExecutable(string name){foreach(var folder in (Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator))try{string candidate=Path.Combine(folder.Trim('"'),name);if(Path.IsPathRooted(candidate)&&File.Exists(candidate))return Path.GetFullPath(candidate);}catch(ArgumentException){}return null;}
+        public string LocalEncoder {get{lock(gate){string manual=null;if(!String.IsNullOrEmpty(ffmpegFolder)){string file=Path.Combine(ffmpegFolder,"ffmpeg.exe");if(File.Exists(file)){if(File.Exists(Path.Combine(ffmpegFolder,"ffprobe.exe")))return file;manual=file;}}return tools.Ffmpeg??manual??FindExecutable("ffmpeg.exe");}}}
+        public string LocalProbe {get{string engine=LocalEncoder;if(engine==null)return null;if(String.Equals(engine,tools.Ffmpeg,StringComparison.OrdinalIgnoreCase))return tools.Ffprobe;string probe=Path.Combine(Path.GetDirectoryName(engine),"ffprobe.exe");return File.Exists(probe)?probe:null;}}
+        public void SetFfmpeg(string folder){if(!File.Exists(Path.Combine(folder,"ffmpeg.exe"))||!File.Exists(Path.Combine(folder,"ffprobe.exe")))throw new InvalidDataException("所选文件夹需要同时包含 ffmpeg.exe 和 ffprobe.exe。");lock(gate){ffmpegFolder=Path.GetFullPath(folder);string temp=stateFile+".tmp";File.WriteAllText(temp,Library.Json.Serialize(new MediaStore{ffmpegFolder=ffmpegFolder}),new UTF8Encoding(false));if(File.Exists(stateFile))File.Replace(temp,stateFile,stateFile+".bak");else File.Move(temp,stateFile);}}
+    }
 }

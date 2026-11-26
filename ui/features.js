@@ -213,7 +213,7 @@ document.addEventListener('click',async e=>{
   if(el.hasAttribute('data-confirm-insert')){const text=$('#insert-value').value;const at=Number(el.dataset.confirmInsert);await closeSmall();await insertDocumentText(at,text);return;}
   if(el.hasAttribute('data-confirm-pdf-insert')){const text=$('#pdf-insert-value').value;if(!text.trim())return;const point=pdfState.insertPoint;const mark={id:uid(),style:'insert',text,note:'',page:point.page,chapter:0,start:0,end:0,rects:[],x:point.x,y:point.y};state.viewer.annotations=state.viewer.annotations||[];state.viewer.annotations.push(mark);await patch(state.viewer,{annotations:state.viewer.annotations});await closeSmall();drawPdfMarks(point.page);renderAnnotationIndex();toast('文字已保存为 PDF 阅读批注。');return;}
   if(el.hasAttribute('data-export-reading')){await exportReading();return;}
-  if(el.hasAttribute('data-photo-edit')){await startPhotoEditor();return;}
+  if(el.hasAttribute('data-photo-edit'))return;
  }catch(error){fail(error);}
 });
 document.addEventListener('change',async e=>{

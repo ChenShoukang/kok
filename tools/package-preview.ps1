@@ -9,7 +9,7 @@ if(Test-Path -LiteralPath $stagingRoot){throw 'Preview staging directory already
 $packageRoot=Join-Path $stagingRoot 'kok'
 New-Item -ItemType Directory -Path $packageRoot | Out-Null
 $files=@('kok.exe','kok.exe.config','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','TagLibSharp.dll')
-$files+=@((Get-Content -LiteralPath (Join-Path $projectRoot 'tools\youtube-dependencies.json') -Raw | ConvertFrom-Json) | ForEach-Object {$_.id+'.dll'})
+$files+=@((Get-Content -LiteralPath (Join-Path $projectRoot 'tools\agent-dependencies.json') -Raw | ConvertFrom-Json) | ForEach-Object {$_.id+'.dll'})
 $files+='sqlite3.dll'
 foreach($file in ($files | Select-Object -Unique)){
     if([IO.Path]::GetFileName($file) -ne $file){throw 'Invalid runtime file name.'}

@@ -59,7 +59,7 @@ const size=n=>n>=1073741824?(n/1073741824).toFixed(1)+' GB':n>=1048576?(n/104857
 const time=s=>{s=Number.isFinite(s)?Math.floor(s):0;return (s>=3600?Math.floor(s/3600)+':':'')+String(Math.floor(s/60)%60).padStart(s>=3600?2:1,'0')+':'+String(s%60).padStart(2,'0');};
 const media=(item,type='file')=>`https://media.kok.local/${type}/${item.id}`;
 const byId=id=>state.items.find(i=>i.id===id);
-async function refresh(){const db=await native('library');state.items=db.items;state.navigation=db.navigation||null;state.settings=db.settings;state.collections=db.collections||[];state.collectionLogos=new Map((db.collectionLogos||[]).map(logo=>[logo.name,logo]));state.fonts=db.fonts||[];state.isPrivate=!!db.isPrivate;renderPrivateState();applyAppMode();applyTheme();I18n.applyLanguage(state.settings.uiLanguage||'zh');if(typeof applyFont==='function')await applyFont();renderNav();render();if(typeof scheduleVideoCovers==='function')scheduleVideoCovers();if(typeof Kok!=='undefined')Kok.emit('libraryRefreshed');}
+async function refresh(){const db=await native('library');state.items=db.items;state.navigation=db.navigation||null;state.settings=db.settings;state.collections=db.collections||[];state.collectionLogos=new Map((db.collectionLogos||[]).map(logo=>[logo.name,logo]));state.fonts=db.fonts||[];state.isPrivate=false;applyAppMode();applyTheme();I18n.applyLanguage(state.settings.uiLanguage||'zh');if(typeof applyFont==='function')await applyFont();renderNav();render();if(typeof scheduleVideoCovers==='function')scheduleVideoCovers();if(typeof Kok!=='undefined')Kok.emit('libraryRefreshed');}
 async function patch(item,values){const sent=structuredClone(values),before=Object.fromEntries(Object.keys(values).map(key=>[key,{present:Object.hasOwn(item,key),value:structuredClone(item[key])}]));Object.assign(item,values);try{await native('update',{id:item.id,patch:values});}catch(error){for(const [key,old]of Object.entries(before))if(JSON.stringify(item[key])===JSON.stringify(sent[key])){if(old.present)item[key]=old.value;else delete item[key];}throw error;}}
 async function setting(values){const target=state.settings,sent=structuredClone(values),before=Object.fromEntries(Object.keys(values).map(key=>[key,{present:Object.hasOwn(target,key),value:structuredClone(target[key])}]));Object.assign(target,values);try{await native('settings',values);}catch(error){if(state.settings===target)for(const [key,old]of Object.entries(before))if(JSON.stringify(target[key])===JSON.stringify(sent[key])){if(old.present)target[key]=old.value;else delete target[key];}throw error;}}
 function applyTheme(...args){return Kok.invoke('applyTheme',this,args);}
@@ -174,7 +174,7 @@ Kok.define('render',function(){
  const key=state.route+'|'+(state.route==='collection'?state.collection||'':'')+'|'+(state.musicAlbum||'')+'|'+(state.musicMode||'');
  const changed=render.previousKey!==key&&!state.query;render.previousKey=key;
  renderNav();if(!state.isPrivate&&!state.query&&Kok.renderRoute(state.route)){if(changed&&!document.body.classList.contains('booting')&&typeof CalmMotion!=='undefined')CalmMotion.play($('#main'),[{opacity:.86},{opacity:1}],{duration:kokMotion.panel,channel:'route'});return;}
- const html=state.isPrivate?privateFolderView():state.route==='downloads'&&isSmartMode()?downloadWorkspace():state.route==='organize'&&!state.query&&typeof renderOrganizer==='function'?renderOrganizer():state.route==='overview'&&!state.query?overview():state.route==='collections'&&!state.query?LibraryCategories.directory():state.route==='music'&&!state.query&&typeof renderMusic==='function'?renderMusic():collection();
+ const html=state.route==='organize'&&!state.query&&typeof renderOrganizer==='function'?renderOrganizer():state.route==='overview'&&!state.query?overview():state.route==='collections'&&!state.query?LibraryCategories.directory():state.route==='music'&&!state.query&&typeof renderMusic==='function'?renderMusic():collection();
  const sequence=++renderSequence;
  if(pageTransition){pageTransition.skipTransition();pageTransition=null;}
  const update=()=>{if(sequence!==renderSequence)return;const root=$('#main'),filters=root.querySelector('[data-library-filters]'),filterFocus=filters?.contains(document.activeElement)?document.activeElement:null,positions=!changed&&typeof CalmMotion!=='undefined'?CalmMotion.captureLayout(root):null;root.innerHTML=html;if(typeof CalmMotion!=='undefined'){CalmMotion.restoreFilters(root,filters);if(filterFocus?.isConnected)filterFocus.focus({preventScroll:true});CalmMotion.prepare(root);CalmMotion.layoutFrom(root,positions);}};
@@ -183,7 +183,7 @@ Kok.define('render',function(){
  update();
  if(changed&&!document.body.classList.contains('booting')&&!reducedMotion())pageAnimation=typeof CalmMotion!=='undefined'?CalmMotion.play($('#main'),[{opacity:.86},{opacity:1}],{duration:kokMotion.panel,channel:'route'}):animateIn($('#main'));
 });
-function navigate(route){const navigation=Kok.beforeNavigate(route);if(navigation.handled)return;route=navigation.route;if(state.isPrivate)return lockPrivateSpace().then(()=>navigate(route));if(route==='organize'&&!isSmartMode())route='overview';if(route!=='collection')LibraryCategories.cancelReturn();state.route=route;state.filter='all';state.limit=60;state.query='';state.musicAlbum=null;$('#search').value='';render();if(route==='organize')loadOrganizer().catch(fail);window.scrollTo(0,0);}
+function navigate(route){const navigation=Kok.beforeNavigate(route);if(navigation.handled)return;route=navigation.route;if(route==='organize'&&!isSmartMode())route='overview';if(route!=='collection')LibraryCategories.cancelReturn();state.route=route;state.filter='all';state.limit=60;state.query='';state.musicAlbum=null;$('#search').value='';render();if(route==='organize')loadOrganizer().catch(fail);window.scrollTo(0,0);}
 async function importItems(action,additionalObjects){
  const result=await native(action,{},additionalObjects);if(!result||result.cancelled)return;
  await refresh();toast(`已加入 ${result.added} 个文件${result.skipped?`，跳过 ${result.skipped} 个重复或不支持的文件`:''}。`);
@@ -207,7 +207,7 @@ Kok.define('fileMenu',function(id){const i=byId(id);if(!i)return;showSmall(`<h2 
 async function settings(...args){return Kok.invoke('settings',this,args);}
 Kok.define('settings',async function(){
  const diag=await native('diagnostics');
- showSmall(`<h2>设置</h2><div class="setting-row"><div>界面外观</div><select id="theme-select" aria-label="界面外观"><option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></div><div class="setting-row"><div>资料库备份<small>${state.isPrivate?'导出加密索引与笔记，不包含原文件':'导出索引、进度与笔记，不包含原文件'}</small></div><button class="button secondary" data-action="export">${svg('download')}导出</button></div><div class="setting-row"><div>体验示例<small>加入五类本地示例文件</small></div><button class="button secondary" data-action="importSamples">添加示例</button></div><details class="about-details"><summary>关于 kok</summary><div class="dialog-footnote"><b>kok</b><br>v${esc(diag.version)} · Windows x64 · WebView2 ${esc(diag.engine)}<br>本地保存 · AI 翻译需联网<br><br>资料库位置：<br><code>${esc(diag.dataDir)}</code><br><br>快捷键：Ctrl K 搜索 · Esc 关闭预览<br>照片：← → 切换 · 阅读：← → 切换章节<br>音乐：空格播放 / 暂停 · 视频：可在播放偏好中设置<br><br>兼容性：加密电子书、OCR、Office 原始排版和部分媒体编码需使用相应系统应用。</div></details>`);
+ showSmall(`<h2>设置</h2><div class="setting-row"><div>界面外观</div><select id="theme-select" aria-label="界面外观"><option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></div><div class="setting-row"><div>资料库备份<small>导出索引、进度与笔记，不包含原文件</small></div><button class="button secondary" data-action="export">${svg('download')}导出</button></div><div class="setting-row"><div>体验示例<small>加入五类本地示例文件</small></div><button class="button secondary" data-action="importSamples">添加示例</button></div><details class="about-details"><summary>关于 kok</summary><div class="dialog-footnote"><b>kok</b><br>v${esc(diag.version)} · Windows x64 · WebView2 ${esc(diag.engine)}<br>本地保存 · AI 翻译需联网<br><br>资料库位置：<br><code>${esc(diag.dataDir)}</code><br><br>快捷键：Ctrl K 搜索 · Esc 关闭预览<br>照片：← → 切换 · 阅读：← → 切换章节<br>音乐：空格播放 / 暂停 · 视频：可在播放偏好中设置<br><br>兼容性：加密电子书、OCR、Office 原始排版和部分媒体编码需使用相应系统应用。</div></details>`);
  $('#theme-select').value=state.settings.theme||'dark';
  setupCompatibility();
  if(typeof setupSettings==='function')setupSettings();setupAppModeSettings();Kok.settings();I18n.setupSettings();animateSettings();
@@ -240,12 +240,32 @@ function renderPhoto(){
  const photoObserver=new ResizeObserver(()=>transformPhoto());photoObserver.observe($('.photo-image-wrap'));workspaceDisposers.push(()=>photoObserver.disconnect());$('#photo-image').addEventListener('load',transformPhoto);
  $('#photo-image').addEventListener('error',()=>{$('.photo-image-wrap').innerHTML=`<div class="photo-error">此照片格式暂不支持内置预览。<br>请点击右上角的「系统应用打开」。</div>`;});
  transformPhoto();setupPhotoInteraction();
- const tools=$('.photo-tools');if(tools)tools.insertAdjacentHTML('beforeend',`<button class="icon-button" data-photo-edit title="编辑照片" aria-label="编辑照片">${svg('edit')}<span>编辑</span></button>`);
+ const tools=$('.photo-tools');if(tools)tools.dataset.photoViewer='true';
 }
 function transformPhoto(){
  const img=$('#photo-image'),wrap=$('.photo-image-wrap');
  if(img&&wrap&&img.naturalWidth){const rotated=Math.abs(state.rotation%180)===90,w=rotated?img.naturalHeight:img.naturalWidth,h=rotated?img.naturalWidth:img.naturalHeight;const fit=Math.max(.001,Math.min((wrap.clientWidth-24)/w,(wrap.clientHeight-24)/h));img.style.width=(img.naturalWidth*fit)+'px';img.style.height=(img.naturalHeight*fit)+'px';const maxX=Math.max(0,(w*fit*state.zoom-wrap.clientWidth)/2),maxY=Math.max(0,(h*fit*state.zoom-wrap.clientHeight)/2);state.photoPanX=Math.max(-maxX,Math.min(maxX,state.photoPanX||0));state.photoPanY=Math.max(-maxY,Math.min(maxY,state.photoPanY||0));img.style.transform=`translate(${state.photoPanX}px,${state.photoPanY}px) rotate(${state.rotation}deg) scale(${state.zoom})`;wrap.classList.toggle('photo-zoomed',state.zoom>1.001);}
  const label=$('#zoom-label');if(label)label.textContent=Math.round(state.zoom*100)+'%';
+}
+const photoClamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+function photoWheelFactor(event){const pixels=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?240:1);return Math.exp(-photoClamp(pixels,-400,400)*.0018);}
+function zoomPhoto(next,point){
+ const wrap=$('.photo-image-wrap');if(!wrap||!$('#photo-image')?.naturalWidth)return;
+ const previous=Number(state.zoom)||1,zoom=photoClamp(next,.25,8),box=wrap.getBoundingClientRect();
+ const x=(point?.x??box.left+box.width/2)-box.left-box.width/2,y=(point?.y??box.top+box.height/2)-box.top-box.height/2;
+ state.photoPanX=x-(x-(state.photoPanX||0))*zoom/previous;state.photoPanY=y-(y-(state.photoPanY||0))*zoom/previous;state.zoom=zoom;transformPhoto();
+}
+function setupPhotoInteraction(){
+ const wrap=$('.photo-image-wrap'),image=$('#photo-image');if(!wrap||!image)return;image.draggable=false;
+ wrap.title=I18n.text('滚轮缩放，放大后拖动查看；双击切换适应窗口。');
+ let drag=null;
+ const wheel=event=>{if(!event.deltaY)return;event.preventDefault();zoomPhoto((Number(state.zoom)||1)*photoWheelFactor(event),{x:event.clientX,y:event.clientY});};
+ const down=event=>{if(event.button!==0||state.zoom<=1)return;event.preventDefault();drag={id:event.pointerId,x:event.clientX,y:event.clientY,panX:state.photoPanX||0,panY:state.photoPanY||0};wrap.setPointerCapture(event.pointerId);wrap.classList.add('photo-panning');};
+ const move=event=>{if(!drag||event.pointerId!==drag.id)return;state.photoPanX=drag.panX+event.clientX-drag.x;state.photoPanY=drag.panY+event.clientY-drag.y;transformPhoto();};
+ const end=event=>{if(drag&&event.pointerId===drag.id){drag=null;wrap.classList.remove('photo-panning');if(wrap.hasPointerCapture(event.pointerId))wrap.releasePointerCapture(event.pointerId);}};
+ const twice=event=>{event.preventDefault();if(state.zoom>1.01){state.photoPanX=state.photoPanY=0;zoomPhoto(1);}else zoomPhoto(2,{x:event.clientX,y:event.clientY});};
+ wrap.addEventListener('wheel',wheel,{passive:false});wrap.addEventListener('pointerdown',down);wrap.addEventListener('pointermove',move);wrap.addEventListener('pointerup',end);wrap.addEventListener('pointercancel',end);wrap.addEventListener('lostpointercapture',end);wrap.addEventListener('dblclick',twice);
+ workspaceDisposers.push(()=>{wrap.removeEventListener('wheel',wheel);wrap.removeEventListener('pointerdown',down);wrap.removeEventListener('pointermove',move);wrap.removeEventListener('pointerup',end);wrap.removeEventListener('pointercancel',end);wrap.removeEventListener('lostpointercapture',end);wrap.removeEventListener('dblclick',twice);});
 }
 async function photoAction(action){
  if(action==='next'||action==='prev'){

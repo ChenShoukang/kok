@@ -84,10 +84,6 @@ class Tests {
                 {"smi","<SAMI><BODY><SYNC Start=1200><P>文字字幕<SYNC Start=3400><P>下一句</BODY></SAMI>"}
             };
             foreach(var fixture in subtitleCases){string p=Path.Combine(temp,"caption."+fixture.Key);File.WriteAllText(p,fixture.Value,Encoding.UTF8);var cues=Subtitles.Read(p).cues;Check(cues[0].text=="文字字幕"&&Math.Abs(cues[0].start-1.2)<.001&&Math.Abs(cues[0].end-3.4)<.001,fixture.Key.ToUpperInvariant()+" actual text and timestamps");}
-            byte[] imageBytes;using(var image=new System.Drawing.Bitmap(16,12))using(var stream=new MemoryStream()){using(var g=System.Drawing.Graphics.FromImage(image))g.Clear(System.Drawing.Color.CornflowerBlue);image.Save(stream,System.Drawing.Imaging.ImageFormat.Png);imageBytes=stream.ToArray();}
-            string originalPhoto=Path.Combine(temp,"original.png"),editedPhoto=Path.Combine(temp,"edited.jpg");File.WriteAllBytes(originalPhoto,imageBytes);lib.SaveEditedPhoto(originalPhoto,editedPhoto,imageBytes);
-            Check(File.ReadAllBytes(originalPhoto).SequenceEqual(imageBytes)&&File.Exists(editedPhoto)&&lib.Db.items.Any(x=>x.path==editedPhoto),"photo copy saved and indexed without changing original");
-            bool protectedPhoto=false;try{lib.SaveEditedPhoto(originalPhoto,originalPhoto,imageBytes);}catch(InvalidDataException){protectedPhoto=true;}Check(protectedPhoto,"photo editor refuses to overwrite original");
             string arial=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
             if(File.Exists(arial)){var font=lib.ImportFont(arial);Check(File.Exists(font.path)&&new Library(lib.DataDir).Db.fonts.Any(f=>f.id==font.id),"TTF font copied and persisted");}
             lib.Settings(new Dictionary<string,object>{{"uiLanguage","en"}});Check(Convert.ToString(new Library(lib.DataDir).Db.settings["uiLanguage"])=="en","interface language preference persists independently of source content");
@@ -105,9 +101,7 @@ class Tests {
             PrivacyProviderTests.Run(Path.Combine(temp,"privacy-providers"),Check);
             Preview041Tests.Run(Path.Combine(temp,"preview-041"),Check);
             DocumentTests.Run(Path.Combine(temp,"documents"),Check);
-            KnowledgeTests.Run(Path.Combine(temp,"knowledge"),Check);
             SessionPersistenceTests.Run(Check);
-            KnowledgeWorkspaceTests.Run(Path.Combine(temp,"knowledge-workspace"),Check);
             PresentationRulesTests.Run(Path.Combine(temp,"presentation-rules"),Check);
             AgentTests.Run(Path.Combine(temp,"agent-rules"),Check);
             AgentTaskTests.Run(Path.Combine(temp,"agent-tasks"),Check);

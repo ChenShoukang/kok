@@ -10,8 +10,8 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 namespace kok {public partial class MainWindow {
- internal static readonly string[] LegacyDirectActions={"setWindowAppearance","openPreview","previewWindows","focusPreview","previewReady","previewItemChanged","sendPreviewBehind","dragPreview","resizePreview","maximizePreview","minimizePreview","closePreview","appModeState","setAppMode","library","knowledgeIndex","runVisualEdit","knowledgeAiPreview","runKnowledgeAnalysis","vaultStatus","createPrivate","unlockPrivate","lockPrivate","vaultActivity","readHelp","importSamples","importDropped","importFiles","importFolder","update","remove","settings","saveVideoCover","fileProperties","aiConfig","runStudyTask","generateVideoOutline","fileDates","bulkClassify","fileChatHistory","clearFileChat","cancelFileChat","chatWithFile","sources","addSource","changeSource","scanSources","cancelSourceScan","organizeFiles","cancelOrganization","applyOrganization","editOrganization","saveAiConfig","aiModels","splitTranslationText","cancelTranslation","translate","exportTranslation","addCollection","deleteCollection","importFont","subtitles","chooseSubtitle","savePhoto","exportReadingNotes","exportReading","read","openExternal","reveal","export","diagnostics","formats"};
- internal static IEnumerable<string> LegacyNames(){return LegacyDirectActions.Concat(ReadingSessionActions).Concat(SpeechActions).Concat(DocumentTranslationActions).Concat(MusicActions).Concat(CreativeActions).Concat(DownloadActions);}
+ internal static readonly string[] LegacyDirectActions={"setWindowAppearance","openPreview","previewWindows","focusPreview","previewReady","previewItemChanged","sendPreviewBehind","dragPreview","resizePreview","maximizePreview","minimizePreview","closePreview","appModeState","setAppMode","library","runVisualEdit","readHelp","importSamples","importDropped","importFiles","importFolder","update","remove","settings","saveVideoCover","fileProperties","aiConfig","runStudyTask","generateVideoOutline","fileDates","bulkClassify","fileChatHistory","clearFileChat","cancelFileChat","chatWithFile","sources","addSource","changeSource","scanSources","cancelSourceScan","organizeFiles","cancelOrganization","applyOrganization","editOrganization","saveAiConfig","aiModels","splitTranslationText","cancelTranslation","translate","exportTranslation","addCollection","deleteCollection","importFont","subtitles","chooseSubtitle","exportReadingNotes","exportReading","read","openExternal","reveal","export","diagnostics","formats"};
+ internal static IEnumerable<string> LegacyNames(){return LegacyDirectActions.Concat(ReadingSessionActions).Concat(DocumentTranslationActions).Concat(MusicActions).Concat(CreativeActions);}
  delegate Task<object> ShellAction(MainWindow host,string action,Dictionary<string,object> args,Form owner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs message);
  static readonly Dictionary<string,ShellAction> ShellActions=new Dictionary<string,ShellAction>{{"setWindowAppearance",(host,action,args,owner,preview,message)=>host.ShellAction0(action,args,owner,preview,message)},
 {"openPreview",(host,action,args,owner,preview,message)=>host.ShellAction1(action,args,owner,preview,message)},
@@ -28,15 +28,7 @@ namespace kok {public partial class MainWindow {
 {"appModeState",(host,action,args,owner,preview,message)=>host.ShellAction12(action,args,owner,preview,message)},
 {"setAppMode",(host,action,args,owner,preview,message)=>host.ShellAction13(action,args,owner,preview,message)},
 {"library",(host,action,args,owner,preview,message)=>host.ShellAction14(action,args,owner,preview,message)},
-{"knowledgeIndex",(host,action,args,owner,preview,message)=>host.ShellAction15(action,args,owner,preview,message)},
 {"runVisualEdit",(host,action,args,owner,preview,message)=>host.ShellAction16(action,args,owner,preview,message)},
-{"knowledgeAiPreview",(host,action,args,owner,preview,message)=>host.ShellAction17(action,args,owner,preview,message)},
-{"runKnowledgeAnalysis",(host,action,args,owner,preview,message)=>host.ShellAction18(action,args,owner,preview,message)},
-{"vaultStatus",(host,action,args,owner,preview,message)=>host.ShellAction19(action,args,owner,preview,message)},
-{"createPrivate",(host,action,args,owner,preview,message)=>host.ShellAction20(action,args,owner,preview,message)},
-{"unlockPrivate",(host,action,args,owner,preview,message)=>host.ShellAction21(action,args,owner,preview,message)},
-{"lockPrivate",(host,action,args,owner,preview,message)=>host.ShellAction22(action,args,owner,preview,message)},
-{"vaultActivity",(host,action,args,owner,preview,message)=>host.ShellAction23(action,args,owner,preview,message)},
 {"readHelp",(host,action,args,owner,preview,message)=>host.ShellAction24(action,args,owner,preview,message)},
 {"importSamples",(host,action,args,owner,preview,message)=>host.ShellAction25(action,args,owner,preview,message)},
 {"importDropped",(host,action,args,owner,preview,message)=>host.ShellAction26(action,args,owner,preview,message)},
@@ -76,7 +68,6 @@ namespace kok {public partial class MainWindow {
 {"importFont",(host,action,args,owner,preview,message)=>host.ShellAction59(action,args,owner,preview,message)},
 {"subtitles",(host,action,args,owner,preview,message)=>host.ShellAction60(action,args,owner,preview,message)},
 {"chooseSubtitle",(host,action,args,owner,preview,message)=>host.ShellAction61(action,args,owner,preview,message)},
-{"savePhoto",(host,action,args,owner,preview,message)=>host.ShellAction62(action,args,owner,preview,message)},
 {"exportReadingNotes",(host,action,args,owner,preview,message)=>host.ShellAction63(action,args,owner,preview,message)},
 {"exportReading",(host,action,args,owner,preview,message)=>host.ShellAction64(action,args,owner,preview,message)},
 {"read",(host,action,args,owner,preview,message)=>host.ShellAction65(action,args,owner,preview,message)},
@@ -88,11 +79,9 @@ namespace kok {public partial class MainWindow {
  async Task<object> ExecuteLegacy(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){
   ShellAction handler;if(ShellActions.TryGetValue(action,out handler))return await handler(this,action,a,dialogOwner,preview,e);
   if(ReadingSessionActions.Contains(action))return await HandleReadingSessionAction(action,a);
-  if(SpeechActions.Contains(action))return await HandleSpeechAction(action,a,dialogOwner);
   if(DocumentTranslationActions.Contains(action))return await HandleDocumentTranslationAction(action,a,dialogOwner);
   if(MusicActions.Contains(action))return await HandleMusicAction(action,a);
   if(CreativeActions.Contains(action))return await HandleCreativeAction(action,a,dialogOwner);
-  if(DownloadActions.Contains(action))return await HandleDownloadAction(action,a);
   throw new InvalidOperationException("未知操作。");
  }
  async Task<object> ShellAction0(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
@@ -150,50 +139,17 @@ namespace kok {public partial class MainWindow {
  async Task<object> ShellAction13(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
  {
                         library.SetAppMode(StringArg(a,"mode"),a.ContainsKey("acknowledged")&&Convert.ToBoolean(a["acknowledged"]));
-                        if(!library.AiEnabled){if(jobs!=null)jobs.StopScope();CancelAgentRun();CancelSpeechJobs();PauseNetworkDownloads();if(musicLookupCancellation!=null)musicLookupCancellation.Cancel();foreach(var job in translationJobs.Values.ToArray())job.Cancel();if(fileChatCancellation!=null)fileChatCancellation.Cancel();if(organizationCancellation!=null)organizationCancellation.Cancel();if(modelListCancellation!=null)modelListCancellation.Cancel();if(folderCancellation!=null)folderCancellation.Cancel();organizationPreview=null;}
+                        if(!library.AiEnabled){if(jobs!=null)jobs.StopScope();CancelAgentRun();if(musicLookupCancellation!=null)musicLookupCancellation.Cancel();foreach(var job in translationJobs.Values.ToArray())job.Cancel();if(fileChatCancellation!=null)fileChatCancellation.Cancel();if(organizationCancellation!=null)organizationCancellation.Cancel();if(modelListCancellation!=null)modelListCancellation.Cancel();if(folderCancellation!=null)folderCancellation.Cancel();organizationPreview=null;}
                         result=library.ModeState();break;
                     }
                     
 }while(false);return result;}
  async Task<object> ShellAction14(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
- {var snapshot=Library.Json.Deserialize<Dictionary<string,object>>(library.Snapshot(false));snapshot["isPrivate"]=library.IsPrivate;if(library.IsPrivate)snapshot["navigation"]=new{items=normalLibrary.Db.items.Select(item=>new{kind=item.kind,collection=item.collection}).ToArray(),collections=normalLibrary.Db.collections};result=snapshot;break;}
-                    
-}while(false);return result;}
- async Task<object> ShellAction15(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
- result=await ReadKnowledgeIndex();break;
-
+ {var snapshot=Library.Json.Deserialize<Dictionary<string,object>>(library.Snapshot(false));snapshot["isPrivate"]=false;result=snapshot;break;}
                     
 }while(false);return result;}
  async Task<object> ShellAction16(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
  result=await RunVisualEdit(a);break;
-                    
-}while(false);return result;}
- async Task<object> ShellAction17(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
- result=await KnowledgePreview(a);break;
-                    
-}while(false);return result;}
- async Task<object> ShellAction18(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
- result=await RunKnowledgeAnalysis(a);break;
-                    
-}while(false);return result;}
- async Task<object> ShellAction19(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
- result=new{exists=File.Exists(Path.Combine(VaultDirectory,"vault-info.json")),unlocked=library.IsPrivate,autoLockMinutes=5};break;
-                    
-}while(false);return result;}
- async Task<object> ShellAction20(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
- result=await OpenPrivateVault(StringArg(a,"password"),true);break;
-                    
-}while(false);return result;}
- async Task<object> ShellAction21(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
- result=await OpenPrivateVault(StringArg(a,"password"),false);break;
-                    
-}while(false);return result;}
- async Task<object> ShellAction22(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
- await LockPrivateVault();result=true;break;
-                    
-}while(false);return result;}
- async Task<object> ShellAction23(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
- lastPrivateActivity=DateTime.UtcNow;result=true;break;
                     
 }while(false);return result;}
  async Task<object> ShellAction24(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
@@ -230,12 +186,11 @@ namespace kok {public partial class MainWindow {
 
                         if(importing) throw new InvalidOperationException("正在导入，请稍候。");
                         string[] paths;
-                        nativeFileDialogOpen=true;
-                        try{if(action=="importFiles") {
+                        if(action=="importFiles") {
                             using(var dialog=new OpenFileDialog { Multiselect=true, Title=L("选择视频、照片、音乐、文档或电子书"), Filter=L("所有文件|*.*") }) { if(dialog.ShowDialog(dialogOwner)!=DialogResult.OK) { result=new { cancelled=true }; break; } paths=dialog.FileNames; }
                         } else {
                             using(var dialog=new FolderBrowserDialog { Description=L("选择资料文件夹（包含子文件夹）"), ShowNewFolderButton=false }) { if(dialog.ShowDialog(dialogOwner)!=DialogResult.OK) { result=new { cancelled=true }; break; } paths=new[]{dialog.SelectedPath}; }
-                        }}finally{nativeFileDialogOpen=false;}
+                        }
                         importing=true; Notify("importing",new { count=0 });
                         try {
                             bool folder=action=="importFolder";
@@ -426,20 +381,6 @@ namespace kok {public partial class MainWindow {
                     }
                     
 }while(false);return result;}
- async Task<object> ShellAction62(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
- {
-                        Entry original=RequireEntry(a);
-                        string encoded=StringArg(a,"image");if(!encoded.StartsWith("data:image/png;base64,")||encoded.Length>48*1024*1024)throw new InvalidDataException("图片数据无效或过大。");
-                        using(var dialog=new SaveFileDialog{Title=L("另存编辑后的照片"),Filter=L("PNG 图片|*.png|JPEG 图片|*.jpg"),FileName=StringArg(a,"name")+L("-编辑")+".png"}) {
-                            if(dialog.ShowDialog(dialogOwner)==DialogResult.OK) {
-                                EnsureExportDestination(dialog.FileName);
-                                byte[] bytes=Convert.FromBase64String(encoded.Substring(22));
-                                library.SaveEditedPhoto(original.path,dialog.FileName,bytes);result=true;
-                            }
-                        }break;
-                    }
-                    
-}while(false);return result;}
  async Task<object> ShellAction63(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
  result=ExportReadingNotes(a);break;
                     
@@ -471,7 +412,6 @@ namespace kok {public partial class MainWindow {
 }while(false);return result;}
  async Task<object> ShellAction68(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
  {
-                        if(library.IsPrivate){using(var privateDialog=new SaveFileDialog{Title=L("导出加密私密备份"),Filter=L("私密资料库备份|*.kokvault"),FileName="kok-private-"+DateTime.Now.ToString("yyyyMMdd")+".kokvault"}){if(privateDialog.ShowDialog(dialogOwner)==DialogResult.OK){ExportPrivateBackup(privateDialog.FileName);result=true;}}break;}
                         using(var dialog=new SaveFileDialog { Title=L("导出资料库索引与笔记"), Filter=L("JSON 资料库|*.json"), FileName="kok-library-"+DateTime.Now.ToString("yyyyMMdd")+".json" }) {
                             if(dialog.ShowDialog(dialogOwner)==DialogResult.OK) { EnsureExportDestination(dialog.FileName);File.WriteAllText(dialog.FileName,library.Snapshot(),new UTF8Encoding(false)); result=true; }
                         } break;

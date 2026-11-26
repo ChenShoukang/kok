@@ -137,14 +137,6 @@ class DocumentTests {
         var listSpec=documentsModule.Actions.Single(action=>action.Name=="documentVersions");var restoreSpec=documentsModule.Actions.Single(action=>action.Name=="documentVersionRestore");
         bool schemas=SchemaAccepts("documentVersions",new Dictionary<string,object>{{"id",doc.id}})&&SchemaAccepts("documentVersion",new Dictionary<string,object>{{"id",doc.id},{"operationId",op1}})&&SchemaAccepts("documentVersionRestore",new Dictionary<string,object>{{"id",doc.id},{"operationId",op1}})&&Blocked(()=>CapabilitySchema.Check(ActionSchemas.For("documentVersions"),new Dictionary<string,object>()))&&Blocked(()=>CapabilitySchema.Check(ActionSchemas.For("documentVersion"),new Dictionary<string,object>{{"id",doc.id}}));
         check(names.Contains("documentVersions")&&names.Contains("documentVersion")&&names.Contains("documentVersionRestore")&&listSpec.Title=="版本记录"&&restoreSpec.Title=="恢复版本"&&restoreSpec.Writes.Value&&!listSpec.Writes.Value&&restoreSpec.Requires.Value==Need.NormalLibrary&&listSpec.Requires.Value==Need.NormalLibrary&&schemas,"the documents catalog exposes the three version actions with titles, write classification and exact schemas");
-        string privateRoot=Path.Combine(dataDir,"private-versions");
-        using(var vault=VaultSession.Create(privateRoot,"OnlyForVersionApi928!")){
-            var secret=new Library(privateRoot,vault);
-            var privateContext=new ModuleContext(secret,null,new ModulePolicy(secret),null,CancellationToken.None,null,new Operations(secret,null),null,appDirectory:AppDomain.CurrentDomain.BaseDirectory);
-            string message="";
-            try{NativeDocuments.Handle(privateContext,"documentVersions",new Dictionary<string,object>{{"id",Guid.NewGuid().ToString("N")}}).GetAwaiter().GetResult();}catch(InvalidDataException error){message=error.Message;}
-            check(message.Contains("私密文件夹不保存版本"),"a private vault still rejects version history with the unchanged private message");
-        }
     }
     // P3-C: durable named checkpoints (version labels) stored in a self-contained sealed file.
     static void VersionLabelCases(string dataDir,Action<bool,string> check){
@@ -192,18 +184,11 @@ class DocumentTests {
         }
         check(failedLabel&&failedUnlabel&&PayloadRows(library.ListVersions(doc.id)).Any(row=>Convert.ToString(row["operationId"])==first&&Convert.ToString(row["label"])=="已记录检查点")&&PayloadRows(new Library(dataDir).ListVersions(doc.id)).Any(row=>Convert.ToString(row["operationId"])==first&&Convert.ToString(row["label"])=="已记录检查点"),"failed label writes and removals preserve both cached and persisted checkpoint names");
         check(File.ReadAllBytes(Path.Combine(corruptDir,"version-labels.sealed.bak")).SequenceEqual(new byte[]{1,2,3,4,5}),"repairing checkpoint metadata retains the corrupt original in its backup");
-        string privateRoot=Path.Combine(dataDir,"private-labels");
         var many=new Library(Path.Combine(dataDir,"many-saves"));var milestone=many.CreateDocument("长期创作","md","","第一稿");
         many.SaveDocument(milestone.id,"第 2 稿",many.DocumentSource(milestone.id).signature,null);string pinned=many.Db.operations.Last().id;many.LabelVersion(milestone.id,pinned,"第一稿检查点");
         for(int n=3;n<=105;n++)many.SaveDocument(milestone.id,"第 "+n+" 稿",many.DocumentSource(milestone.id).signature,null);
         var visible=PayloadRows(many.ListVersions(milestone.id));
         check(visible.Count==Library.MaxVersionEntries+1&&visible.Any(row=>Convert.ToString(row["operationId"])==pinned&&Convert.ToString(row["label"])=="第一稿检查点"),"named checkpoints stay visible across more than 100 saves while the version panel remains bounded");
         many.RestoreVersion(milestone.id,pinned);check(many.DocumentSource(milestone.id).text=="第一稿","a pinned checkpoint remains restorable after many later saves");
-        using(var vault=VaultSession.Create(privateRoot,"OnlyForVersionLabels928!")){
-            var secret=new Library(privateRoot,vault);string labelMessage="",unlabelMessage="";
-            try{secret.LabelVersion(Guid.NewGuid().ToString("N"),Guid.NewGuid().ToString("N"),"x");}catch(InvalidDataException error){labelMessage=error.Message;}
-            try{secret.UnlabelVersion(Guid.NewGuid().ToString("N"),Guid.NewGuid().ToString("N"));}catch(InvalidDataException error){unlabelMessage=error.Message;}
-            check(labelMessage.Contains("私密文件夹不保存版本")&&unlabelMessage.Contains("私密文件夹不保存版本"),"version labels stay unavailable in a private vault with the unchanged private message");
-        }
     }
 }

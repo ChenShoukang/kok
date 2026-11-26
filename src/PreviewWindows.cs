@@ -23,7 +23,7 @@ namespace kok {
             var preview=new PreviewWindow(this,item,library);previewWindows.Add(preview);
             if(args.ContainsKey("origin")&&args["origin"] is Dictionary<string,object>){var origin=(Dictionary<string,object>)args["origin"];double x=CreativeEdits.Number(origin,"x",.5,-2,3),y=CreativeEdits.Number(origin,"y",.5,-2,3),width=CreativeEdits.Number(origin,"width",.2,.01,2),height=CreativeEdits.Number(origin,"height",.2,.01,2);var center=web.PointToScreen(new Point((int)(x*web.ClientSize.Width),(int)(y*web.ClientSize.Height)));preview.LaunchOrigin=new Rectangle(center.X-(int)(width*web.ClientSize.Width/2),center.Y-(int)(height*web.ClientSize.Height/2),(int)(width*web.ClientSize.Width),(int)(height*web.ClientSize.Height));}
             preview.Activated+=delegate{if(preview.Ready&&preview.Browser.CoreWebView2!=null)SendTo(preview.Browser.CoreWebView2,new{eventName="workspaceFocus",data=new{}});};
-            preview.FormClosed+=delegate{CancelSpeechOwner(preview);previewWindows.Remove(preview);PreviewListChanged();};
+            preview.FormClosed+=delegate{previewWindows.Remove(preview);PreviewListChanged();};
             try{preview.Show();await preview.Initialize(!args.ContainsKey("play")||Convert.ToBoolean(args["play"]));PreviewListChanged();return new{handle=preview.Handle.ToInt64()};}
             catch{preview.CloseWithoutSaving();throw;}
         }
@@ -39,13 +39,6 @@ namespace kok {
         async Task SavePreviewSessions(){foreach(var preview in previewWindows.ToArray())if(!preview.IsDisposed&&preview.SessionLibrary==library)await SaveWebSession(preview.Browser,preview.SessionLibrary);}
         void ClosePreviewWindows(){foreach(var preview in previewWindows.ToArray())preview.CloseWithoutSaving();}
         void SendTo(CoreWebView2 target,object value){if(target==null||IsDisposed)return;try{target.PostWebMessageAsJson(Library.Json.Serialize(value));}catch(Exception ex){RuntimeLog.Write("preview-message-error",ex);}}
-        async void CheckPrivateDeparture(){
-            if(nativeFileDialogOpen)return;await Task.Delay(180);
-            if(IsDisposed||nativeFileDialogOpen)return;uint foregroundProcess;GetWindowThreadProcessId(GetForegroundWindow(),out foregroundProcess);
-            if(foregroundProcess==(uint)System.Diagnostics.Process.GetCurrentProcess().Id)return;
-            privateDepartureGeneration++;
-            if(library.IsPrivate&&!privateGate)try{await LockPrivateVault();}catch(Exception ex){RuntimeLog.Write("private-lock-error",ex);}
-        }
         sealed class PreviewWindow : Form {
             readonly MainWindow host;
             internal readonly WebView2 Browser=new WebView2();
@@ -67,7 +60,7 @@ namespace kok {
                 StartPosition=FormStartPosition.Manual;var area=Screen.FromControl(host).WorkingArea;int offset=28*(host.previewWindows.Count%6);
                 Width=Math.Min(Width,area.Width);Height=Math.Min(Height,area.Height);Location=new Point(Math.Max(area.Left,Math.Min(area.Right-Width,host.Left+80+offset)),Math.Max(area.Top,Math.Min(area.Bottom-Height,host.Top+60+offset)));
                 ShowInTaskbar=true;Browser.AllowExternalDrop=true;Controls.Add(Browser);Resize+=delegate{interaction.SizeChanged();LayoutBrowser();};DpiChanged+=delegate{LayoutBrowser();};
-                Activated+=delegate{SentBehind=false;host.PreviewListChanged();};Deactivate+=delegate{interaction.End();host.CheckPrivateDeparture();};
+                Activated+=delegate{SentBehind=false;host.PreviewListChanged();};Deactivate+=delegate{interaction.End();};
                 FormClosing+=async delegate(object sender,FormClosingEventArgs e){
                     if(closeReady)return;e.Cancel=true;if(closing)return;closing=true;
                     try{if(SessionLibrary==host.library){await host.SaveWebSession(Browser,SessionLibrary);host.Send(new{eventName="libraryChanged",data=(object)null});}closeReady=true;Close();}

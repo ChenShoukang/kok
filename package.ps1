@@ -13,7 +13,6 @@ foreach ($file in @('kok.exe','kok-agent.exe','kok.exe.config','Microsoft.Web.We
 & (Join-Path $root 'tools\copy-runtime-ui.ps1') -Destination (Join-Path $stage 'ui')
 Copy-Item -LiteralPath (Join-Path $source 'runtime') -Destination $stage -Recurse -Force
 foreach ($folder in @('samples','docs','browser-extension')) { if(Test-Path -LiteralPath (Join-Path $root $folder)){Copy-Item -LiteralPath (Join-Path $root $folder) -Destination $stage -Recurse -Force} }
-foreach($dependency in (Get-Content -LiteralPath (Join-Path $root 'tools\youtube-dependencies.json') -Raw | ConvertFrom-Json)){Copy-Item -LiteralPath (Join-Path $source ($dependency.id+'.dll')) -Destination $stage -Force}
 foreach($dependency in (Get-Content -LiteralPath (Join-Path $root 'tools\agent-dependencies.json') -Raw | ConvertFrom-Json)){Copy-Item -LiteralPath (Join-Path $source ($dependency.id+'.dll')) -Destination $stage -Force}
 Copy-Item -LiteralPath (Join-Path $source 'TagLibSharp.dll') -Destination $stage -Force
 Copy-Item -LiteralPath (Join-Path $source 'pdfium.dll') -Destination $stage -Force

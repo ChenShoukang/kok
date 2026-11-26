@@ -57,7 +57,7 @@ namespace kok {
   public List<string> FullTextSearch(string query){lock(gate){if(!IsPrivate)InvalidateChangedContent();return store.Search(query);}}
   public string CachedRecipeSummary(string key){lock(gate)return store.CachedSummary(key);}
   public void CacheRecipeSummary(string key,string text){lock(gate)store.CacheSummary(key,text);}
-  public object SpaceLinks(string id){if(!IsPrivate)BuildKnowledgeIndex();lock(gate){var space=Db.workspace.spaces.FirstOrDefault(s=>s.id==id);if(space==null)throw new InvalidDataException("空间内容无效。");var ids=new HashSet<string>(space.members);return store.Relations().Where(l=>ids.Contains(l.source)&&ids.Contains(l.target)).ToList();}}
+  public object SpaceLinks(string id){RefreshBacklinks();lock(gate){var space=Db.workspace.spaces.FirstOrDefault(s=>s.id==id);if(space==null)throw new InvalidDataException("空间内容无效。");var ids=new HashSet<string>(space.members);return store.Relations().Where(l=>ids.Contains(l.source)&&ids.Contains(l.target)).ToList();}}
   public object StorageInfo(){lock(gate)return store.Info();}
   public void IndexItem(Entry item,string text){lock(gate){if(Find(item.id)==null)return;store.Index(item.id,text.Length>2000000?text.Substring(0,2000000):text,item.modified??"");}}
  }

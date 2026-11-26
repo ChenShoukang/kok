@@ -31,11 +31,11 @@ export const ViewerShell={
   if(this.switching)return;this.switching=true;
   try{
    if(tab==='view'){
-    Inspector.hide();if(photoEditor&&state.viewer?.id===item.id){const draft={kind:'photo',signature:window.kokPhotoSignature,values:photoSnapshot()};await native('saveCreativeDraft',{id:item.id,draft});item.editDraft=draft;photoEditor=null;renderPhoto();}if(creative?.session){await closeCreative();await refresh();await openItem(item.id,{play:false});}
+    Inspector.hide();if(creative?.session){await closeCreative();await refresh();await openItem(item.id,{play:false});}
     if(PresentationUi.state?.session?.item.id===item.id&&PresentationUi.state.session.editing){PresentationUi.state.session.editing=false;PresentationUi.renderChrome();}
    }else if(tab==='edit'){
     if(!Kok.enabled('editing'))throw Error(I18n.text('此模块已停用，请在设置中重新启用。'));
-    Inspector.hide();if(!(item.kind==='photo'&&photoEditor)&&(!creative?.session||creative.session.item.id!==item.id))await openCreativeEditor(item.id);
+    Inspector.hide();if(item.kind!=='photo'&&(!creative?.session||creative.session.item.id!==item.id))await openCreativeEditor(item.id);
    }else{if(!Kok.enabled('workspace'))throw Error(I18n.text('此功能当前不可用。'));Inspector.tab=tab==='notes'?'notes':'ai';Inspector.show(item.id);}
   }finally{this.switching=false;this.refresh();}
  },

@@ -68,10 +68,10 @@ namespace kok {
             try { databaseLock=new FileStream(Path.Combine(dataDir,".kok.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
             catch(IOException) { throw new InvalidOperationException("这个资料库已经在另一个 kok 窗口中打开，请使用原窗口。\n如需独立窗口，请通过 --data-dir 指定其他资料库。"); }
             library=new Library(dataDir);
-            normalLibrary=library;InitializePrivateWindow();
+            normalLibrary=library;
             translations=new TranslationService(dataDir);
-            InitializeDownloads();
-            folderTimer.Tick+=async delegate {folderTimer.Interval=45000;if(library.AiEnabled&&!privateOpening&&!importing&&!closingPending&&library.HasEnabledFolders())try{await ScanSources();}catch(Exception ex){RuntimeLog.Write("folder-scan-error",ex.GetType().Name);}};
+            InitializeMediaTools();
+            folderTimer.Tick+=async delegate {folderTimer.Interval=45000;if(library.AiEnabled&&!importing&&!closingPending&&library.HasEnabledFolders())try{await ScanSources();}catch(Exception ex){RuntimeLog.Write("folder-scan-error",ex.GetType().Name);}};
             folderTimer.Start();
             FormClosed+=delegate { normalLibrary.StopConnections();ClosePreviewWindows();folderTimer.Dispose(); databaseLock.Dispose(); };
             FormClosing+=HandleWindowClosing;
@@ -87,7 +87,7 @@ namespace kok {
             closingPending=true;CancelAgentRun();
             folderTimer.Stop();if(folderCancellation!=null)folderCancellation.Cancel();if(organizationCancellation!=null)organizationCancellation.Cancel();
             if(fileChatCancellation!=null)fileChatCancellation.Cancel();if(modelListCancellation!=null)modelListCancellation.Cancel();
-            foreach(var job in translationJobs.Values)job.Cancel();CancelSpeechJobs();
+            foreach(var job in translationJobs.Values)job.Cancel();
             CancelCreativeJobs();if(musicLookupCancellation!=null)musicLookupCancellation.Cancel();
             try {
                 await SaveCurrentSession();
@@ -96,6 +96,19 @@ namespace kok {
                 if(MessageBox.Show(this,message,L("kok · 保存提示"),MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){closingPending=false;folderTimer.Start();return;}
             }
             ClosePreviewWindows();closeReady=true;Close();
+        }
+        int backgroundLibraryWrites;
+        void EnsureExportDestination(string destination){
+            string full=Path.GetFullPath(destination),data=Path.GetFullPath(normalLibrary.DataDir).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
+            if(full.StartsWith(data,StringComparison.OrdinalIgnoreCase)||normalLibrary.Db.items.Any(item=>String.Equals(Path.GetFullPath(item.path),full,StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("请选择新的文件名，避免覆盖已收录的原文件。");
+        }
+        async Task SaveCurrentSession(){
+            if(web.CoreWebView2!=null&&!engineUnavailable){
+                string encoded=await SessionPersistence.ReadSnapshot(web.CoreWebView2.ExecuteScriptAsync("window.kokAgentSession ? window.kokAgentSession() : null"),5000);
+                string agentText=Library.Json.Deserialize<string>(encoded);if(agentText!=null)library.SaveAgentSessions(agentText);
+            }
+            await SavePreviewSessions();
+            if(web.CoreWebView2!=null&&!engineUnavailable)await SaveWebSession(web,library);
         }
         async Task Init() {
             try {
@@ -139,9 +152,8 @@ namespace kok {
             engineUnavailable=true;
             foreach(var job in translationJobs.Values)job.Cancel();
             if(IsDisposed||Disposing||!IsHandleCreated)return;
-            BeginInvoke((Action)(async ()=>{
+            BeginInvoke((Action)(()=>{
                 if(IsDisposed||Disposing)return;
-                if(library.IsPrivate)try{await LockPrivateVault();}catch(Exception error){RuntimeLog.Write("private-recovery-lock-error",error);ShowEngineError();return;}
                 SetMediaFullScreen(false);
                 if(kind==CoreWebView2ProcessFailedKind.RenderProcessExited) {
                     try { recoveryNotice=true;engineUnavailable=false;web.CoreWebView2.Reload();return; }
@@ -213,25 +225,22 @@ namespace kok {
             if(!e.Source.StartsWith("https://app.kok.local/",StringComparison.OrdinalIgnoreCase)) return;
             var replyCore=sender as CoreWebView2;var preview=PreviewFor(sender);
             if(replyCore!=web.CoreWebView2&&preview==null)return;
-            string requestId="",bridgeAction="";bool nativeDialogScope=false;Form dialogOwner=preview==null?(Form)this:preview;
+            string requestId="",bridgeAction="";Form dialogOwner=preview==null?(Form)this:preview;
             try {
                 var message=Library.Json.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson);
                 requestId=StringArg(message,"requestId"); string action=StringArg(message,"action");bridgeAction=action;
                 if(preview!=null&&preview.SessionLibrary!=library)throw new InvalidOperationException("私密资料库正在锁定，请稍候。");
                 var a=message.ContainsKey("args") ? message["args"] as Dictionary<string,object> : null;
                 if(a==null) a=new Dictionary<string,object>();
-                if(privateOpening&&!new[]{"diagnostics","vaultStatus","vaultActivity","cancelTranslation","cancelOrganization","cancelFileChat"}.Contains(action))throw new InvalidOperationException("私密文件夹正在打开，请稍候。");
-                nativeDialogScope=new[]{"importFiles","importFolder","importFont","chooseSubtitle","savePhoto","exportTranslation","exportReading","exportReadingNotes","chooseDownloadFolder","chooseFfmpeg","exportKnowledge","restoreKnowledge","relinkSource","export","loginDownloadSite","importDownloadLogin","browserProbeDownload"}.Contains(action);if(nativeDialogScope)nativeFileDialogOpen=true;
-                if(privateGate&&library.IsPrivate&&!new[]{"lockPrivate","unlockPrivate","vaultStatus","vaultActivity","cancelTranslation","cancelOrganization","cancelFileChat"}.Contains(action))throw new InvalidOperationException("私密资料库正在锁定，请稍候。");
-                if(new[]{"aiConfig","saveAiConfig","aiModels","translate","organizeFiles","chatWithFile","applyOrganization","runStudyTask","generateVideoOutline","knowledgeAiPreview","runKnowledgeAnalysis","runVisualEdit"}.Contains(action))library.RequireAiMode();
+                if(new[]{"aiConfig","saveAiConfig","aiModels","translate","organizeFiles","chatWithFile","applyOrganization","runStudyTask","generateVideoOutline","runVisualEdit"}.Contains(action))library.RequireAiMode();
                 object result=null;
                 var context=CreateModuleContext(dialogOwner);
                 context.Ports=Ports(dialogOwner,preview,e);context.Legacy=(name,args)=>ExecuteLegacy(name,args,dialogOwner,preview,e);
                 result=await ModuleRegistry.Builtins.Dispatch(context,action,a);
                 SendTo(replyCore,new { requestId=requestId, result=result });
-                if(preview!=null&&new[]{"update","remove","savePhoto","importFont"}.Contains(action))Send(new{eventName="libraryChanged",data=(object)null});
+                if(preview!=null&&new[]{"update","remove","importFont"}.Contains(action))Send(new{eventName="libraryChanged",data=(object)null});
                 if(action=="settings"||action=="setAppMode")Notify("previewPreferencesChanged",new{policyChanged=action=="setAppMode"});
-            } catch(Exception ex) { RuntimeLog.Write("bridge-error",bridgeAction+" "+ex.GetType().FullName+" HRESULT="+ex.HResult.ToString("X8"));SendTo(replyCore,new { requestId=requestId, error=ex.Message }); }finally{if(nativeDialogScope)nativeFileDialogOpen=false;}
+            } catch(Exception ex) { RuntimeLog.Write("bridge-error",bridgeAction+" "+ex.GetType().FullName+" HRESULT="+ex.HResult.ToString("X8"));SendTo(replyCore,new { requestId=requestId, error=ex.Message }); }
         }
         Entry RequireEntry(Dictionary<string,object> a) { Entry item=library.Find(StringArg(a,"id")); if(item==null || !File.Exists(item.path)) throw new FileNotFoundException("找不到原文件，文件可能已移动。请从资料库移除后重新导入。"); return item; }
         async Task<ImportResult> ScanSources() {
@@ -248,7 +257,6 @@ namespace kok {
             try {
                 var preview=PreviewFor(sender);if(preview!=null&&preview.SessionLibrary!=library){RespondError(e,403,"Library Changed");return;}
                 var requestUri=new Uri(e.Request.Uri);
-                if(privateGate&&requestUri.Host.Equals("media.kok.local",StringComparison.OrdinalIgnoreCase)){RespondError(e,403,"Vault Locked");return;}
                 if(!requestUri.Host.Equals("media.kok.local",StringComparison.OrdinalIgnoreCase)){
                     if(!library.AiEnabled&&(requestUri.Scheme=="http"||requestUri.Scheme=="https")&&!requestUri.Host.Equals("app.kok.local",StringComparison.OrdinalIgnoreCase))RespondError(e,403,"Offline Mode");
                     return;

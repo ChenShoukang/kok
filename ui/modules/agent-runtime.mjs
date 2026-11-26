@@ -1373,8 +1373,8 @@ document.addEventListener('click',event=>{if(!event.target.closest('[data-agent-
 // Knowledge graph analysis hands its sources and summary to Agent for follow-up actions.
 document.addEventListener('click',event=>{
  if(!event.target.closest('[data-knowledge-agent]'))return;event.preventDefault();
- const report=knowledgeView.ai?.report;const ids=(report?.ids||[]).filter(id=>byId(id));
- closeKnowledgeGraph().then(()=>openAgent({ids,prompt:report?.summary?I18n.text('基于这份分析继续：')+report.summary.slice(0,600):''})).catch(fail);
+ const report=typeof knowledgeView!=='undefined'?knowledgeView.ai?.report:null;const ids=(report?.ids||[]).filter(id=>byId(id));
+ (typeof closeKnowledgeGraph==='function'?closeKnowledgeGraph():Promise.resolve()).then(()=>openAgent({ids,prompt:report?.summary?I18n.text('基于这份分析继续：')+report.summary.slice(0,600):''})).catch(fail);
 },true);
 
 

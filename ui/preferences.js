@@ -27,7 +27,7 @@ function animateSettings(...args){return Kok.invoke('animateSettings',this,args)
 Kok.define('animateSettings',function(){
  const dialog=$('#small-dialog');dialog.classList.add('settings-dialog');
  if(reducedMotion())return;
- dialog.querySelectorAll(':scope>h2,:scope>.setting-row,:scope>.about-details').forEach((row,n)=>row.animate([{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],{duration:320,delay:Math.min(n,7)*25,easing:'cubic-bezier(.16,1,.3,1)',fill:'backwards'}));
+ dialog.querySelectorAll(':scope>h2,.setting-row,.about-details').forEach((row,n)=>row.animate([{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],{duration:320,delay:Math.min(n,7)*25,easing:'cubic-bezier(.16,1,.3,1)',fill:'backwards'}));
 });
 document.addEventListener('change',async event=>{
  const input=event.target;if(!input.dataset.videoPref)return;

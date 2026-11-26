@@ -1,4 +1,4 @@
-﻿param([string[]]$Suites=@('ui','features','translation','i18n','minimal','drop','workspaces','video-layout','refinements','menus-covers','compatibility','organizer','companion','private-space','app-modes','recovery','agent','agent-interactions','agent-reliable','agent-runtime','agent-kernel','mcp','agent-platform','agent-quality','library-services','creative-artifacts','creative-e2e','agent-output-recovery','presentation-design','presentation-editing','works-navigation','agent-home-layout','agent-workflow','pi-agent-ui','agent-document-edit','agent-presentations','presentation-save'),[string]$LargeMediaFile,[string]$RealFilesFolder,[string]$Executable,[string]$AuditDirectory)
+﻿param([string[]]$Suites=@('ui','features','translation','i18n','minimal','drop','workspaces','video-layout','refinements','menus-covers','compatibility','organizer','companion','app-modes','recovery','agent','agent-interactions','agent-reliable','agent-runtime','agent-kernel','mcp','agent-platform','agent-quality','library-services','creative-artifacts','creative-e2e','agent-output-recovery','presentation-design','presentation-editing','works-navigation','agent-home-layout','agent-workflow','pi-agent-ui','agent-document-edit','agent-presentations','presentation-save'),[string]$LargeMediaFile,[string]$RealFilesFolder,[string]$Executable,[string]$AuditDirectory)
 $ErrorActionPreference='Stop'
 if(-not $PSBoundParameters.ContainsKey('Suites')){$Suites=@('agent-research','agent-foundation','agent-coding','agent-browser','agent-reviews','agent-evidence','agent-requirements','agent-requirement-change')+$Suites}
 $projectRoot=Split-Path $PSScriptRoot -Parent
@@ -35,12 +35,6 @@ foreach($suite in $Suites){
     $database=@{version=1;items=@();settings=$preferences;collections=@();fonts=@();watchFolders=$sources;ignoredAutoPaths=@()}
     [IO.File]::WriteAllText((Join-Path $profile 'library.json'),($database|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))
     if($suite -eq 'preview-041'){& node (Join-Path $projectRoot 'tests\preview-041.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Preview fixture preparation failed.'}}
-    if($suite -eq 'photo-tools'){& node (Join-Path $projectRoot 'tests\photo-tools.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Photo fixture preparation failed.'}}
-    if($suite -eq 'warehouse-interactions'){& node (Join-Path $projectRoot 'tests\photo-tools.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Warehouse interaction fixture preparation failed.'}}
-    if($suite -eq 'native-downloads'){& node (Join-Path $projectRoot 'tests\native-downloads.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Native download fixture preparation failed.'}}
-    if($suite -eq 'media-downloads'){& node (Join-Path $projectRoot 'tests\media-downloads.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Media download fixture preparation failed.'}}
-    if($suite -eq 'kok-downloads'){& node (Join-Path $projectRoot 'tests\kok-downloads.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'kok download fixture preparation failed.'}}
-    if($suite -eq 'site-adapters'){& node (Join-Path $projectRoot 'tests\site-adapters.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Site adapter fixture preparation failed.'}}
     if($suite -eq 'flat-chrome'){& node (Join-Path $projectRoot 'tests\flat-chrome.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Window chrome fixture preparation failed.'}}
     if($suite -eq 'study-tools'){& node (Join-Path $projectRoot 'tests\study-tools.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Study fixture preparation failed.'}}
     if($suite -eq 'creative-music'){& node (Join-Path $projectRoot 'tests\creative-music.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Creative/music fixture preparation failed.'}}
@@ -52,7 +46,6 @@ foreach($suite in $Suites){
     if($suite -eq 'calm-motion'){& node (Join-Path $projectRoot 'tests\calm-motion.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Calm motion fixture preparation failed.'}}
     if($suite -eq 'workspace-clarity'){& node (Join-Path $projectRoot 'tests\workspace-clarity.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Workspace clarity fixture preparation failed.'}}
     if($suite -eq 'documents'){& node (Join-Path $projectRoot 'tests\documents.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Document fixture preparation failed.'}}
-    if($suite -eq 'knowledge'){& node (Join-Path $projectRoot 'tests\knowledge.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Knowledge fixture preparation failed.'}}
     if($suite -eq 'graphite'){& node (Join-Path $projectRoot 'tests\graphite.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Graphite fixture preparation failed.'}}
     if($suite -eq 'presentations-agent'){& node (Join-Path $projectRoot 'tests\presentations-agent.cjs') --prepare $profile;if($LASTEXITCODE -ne 0){throw 'Presentation fixture preparation failed.'}}
     if($suite -eq 'agent-live-quality' -or $suite -eq 'agent-live-samples'){if($env:KOK_LIVE_AI -ne '1' -or -not $env:KOK_LIVE_CONFIG){throw 'Explicit live evaluation source configuration is required.'};Copy-Item -LiteralPath $env:KOK_LIVE_CONFIG -Destination (Join-Path $profile 'ai-settings.json')}

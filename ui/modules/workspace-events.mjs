@@ -22,7 +22,6 @@ export function installWorkspaceEvents(){
  const clearScope=()=>{CollectionPages.clear();Warehouse.generation++;clearTimeout(Warehouse.timer);Warehouse.data={spaces:[],clips:[],queries:[],recipes:[]};Warehouse.selected=[];Warehouse.reviewData=null;Warehouse.graph?.destroy();Warehouse.graph=null;Warehouse.graphPositions?.clear();Inspector.drafts.clear();Inspector.hide();};
  Kok.extend('workspace','workspace:mode-boundary','applyAppMode',previous=>function(){const result=previous();Inspector.paint();ViewerShell.refresh();return result;});
  Kok.on('catalogChanged',()=>{Inspector.paint();ViewerShell.refresh();});
- Kok.on('privateLocking',clearScope);
- Kok.on('librarySwitched',()=>{clearScope();if(Kok.enabled('workspace'))setTimeout(()=>Promise.resolve(vaultUi.transition).then(()=>Warehouse.load()).catch(fail),0);});
+ Kok.on('librarySwitched',()=>{clearScope();if(Kok.enabled('workspace'))setTimeout(()=>Warehouse.load().catch(fail),0);});
  Kok.extend('workspace','workspace:inspector-snapshot','sessionSnapshot',previous=>()=>{const rows=previous();for(const [id,notes] of Inspector.drafts){let row=rows.find(r=>r.id===id);if(!row){row={id,patch:{}};rows.push(row);}row.patch.notes=notes;}return rows;});
 }

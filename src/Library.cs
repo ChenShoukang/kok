@@ -60,10 +60,9 @@ namespace kok {
 
     public partial class Library {
         public readonly string DataDir;
-        readonly VaultSession vault;
         readonly LibraryStore store;
         public string StoragePath {get{return store.FilePath;}}
-        public bool IsPrivate {get{return vault!=null;}}
+        public bool IsPrivate {get{return false;}}
         public Database Db;
         private readonly object gate = new object();
         public static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 64 * 1024 * 1024, RecursionLimit = 100 };
@@ -73,27 +72,23 @@ namespace kok {
         }
         static void AddFormats(string kind, string extensions) { foreach (string x in extensions.Split(' ')) Formats["." + x] = kind; }
         public static string Classify(string path) { string kind; return Formats.TryGetValue(Path.GetExtension(path), out kind) ? kind : null; }
-        public Library(string dataDir,VaultSession privateVault=null) {
-            vault=privateVault;
+        public Library(string dataDir) {
             DataDir = dataDir;
             Directory.CreateDirectory(DataDir);
             Directory.CreateDirectory(Path.Combine(DataDir, "thumbs"));
-            store=new LibraryStore(DataDir,vault);
-            string file = Path.Combine(DataDir, vault==null?"library.json":"library.vault");
+            store=new LibraryStore(DataDir);
+            string file = Path.Combine(DataDir, "library.json");
             bool migrate=false;
-            if(store.Exists&&vault==null) {try{Db=store.Load();}catch(Exception ex){throw new InvalidDataException("资料库校验失败，原数据已保留。",ex);}}
-            else {
-            if (File.Exists(file)) {
-                try { var image=vault==null?null:vault.Unseal(File.ReadAllBytes(file),"library");if(image!=null&&image.Length>16&&Encoding.ASCII.GetString(image,0,15)=="SQLite format 3")Db=store.Load();else {Db=Json.Deserialize<Database>(image==null?File.ReadAllText(file,Encoding.UTF8):Encoding.UTF8.GetString(image));migrate=true;} if (Db == null || Db.items == null || Db.settings == null) throw new InvalidDataException(); }
-                catch (Exception ex) { throw new InvalidDataException(vault==null?"资料库无法读取。原文件已保留，请检查 data/library.json 或 library.json.bak 备份。":"私密资料库校验失败，原数据已保留。", ex); }
-            } else {if(vault!=null&&File.Exists(file+".bak"))throw new InvalidDataException("私密资料库索引缺失，请保留备份并恢复后再试。");Db = new Database();}
-            }
+            if(store.Exists) {try{Db=store.Load();}catch(Exception ex){throw new InvalidDataException("资料库校验失败，原数据已保留。",ex);}}
+            else if (File.Exists(file)) {
+                try { Db=Json.Deserialize<Database>(File.ReadAllText(file,Encoding.UTF8));migrate=true; if (Db == null || Db.items == null || Db.settings == null) throw new InvalidDataException(); }
+                catch (Exception ex) { throw new InvalidDataException("资料库无法读取。原文件已保留，请检查 data/library.json 或 library.json.bak 备份。", ex); }
+            } else {Db = new Database();}
             if(Db.workspace==null)Db.workspace=new WorkspaceState();
             Db.collectionLogos=(Db.collectionLogos??new List<CollectionLogo>()).Where(logo=>CollectionLogo.Valid(logo)&&Db.collections.Contains(logo.name)).ToList();
             if(migrate){string backup=file+".pre-0.8.1";if(!File.Exists(backup))File.Copy(file,backup,false);}
             if(migrate||!store.Exists)store.Initialize(Db,migrate);
-            if(vault!=null)Db.settings["appMode"]="pure";
-            FinishPrivateMove();foreach(var item in Db.items.Where(x=>x.kind=="video"))item.hasCover=File.Exists(ThumbnailPath(item));RememberItems();
+            foreach(var item in Db.items.Where(x=>x.kind=="video"))item.hasCover=File.Exists(ThumbnailPath(item));RememberItems();
         }
         public string Snapshot(bool includeOperations=true) { lock(gate) return includeOperations?Json.Serialize(new{Db.version,Db.items,Db.workspace,operations=store.AllOperations(),Db.settings,Db.collections,Db.collectionLogos,Db.fonts,Db.watchFolders,Db.ignoredAutoPaths}):Json.Serialize(new{Db.version,Db.items,Db.settings,Db.collections,Db.collectionLogos,Db.fonts,Db.watchFolders,Db.ignoredAutoPaths}); }
         public Entry Find(string id) { lock(gate) return Db.items.FirstOrDefault(x => x.id == id); }
@@ -227,17 +222,9 @@ namespace kok {
             Directory.CreateDirectory(Path.Combine(DataDir,"fonts"));font.path=Path.Combine(DataDir,"fonts",font.id+Path.GetExtension(source).ToLowerInvariant());File.Copy(source,font.path);
             lock(gate){Db.fonts.Add(font);Save();}return font;
         }
-        public void SaveEditedPhoto(string original,string target,byte[] bytes) {
-            if(Path.GetFullPath(target).Equals(Path.GetFullPath(original),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("请选择新的文件名，以保留原片。");
-            using(var input=new MemoryStream(bytes))using(var image=Image.FromStream(input)) {
-                if(image.Width>8192||image.Height>8192)throw new InvalidDataException("输出图片尺寸过大。");
-                image.Save(target,Path.GetExtension(target).ToLowerInvariant()==".jpg"?System.Drawing.Imaging.ImageFormat.Jpeg:System.Drawing.Imaging.ImageFormat.Png);
-            }
-            Import(new[]{target},null);
-        }
-        public string ThumbnailPath(Entry e) { return Path.Combine(DataDir,"thumbs",e.id + (vault==null?".jpg":".sealed")); }
-        public Stream OpenThumbnail(Entry e){return vault==null?(Stream)File.OpenRead(ThumbnailPath(e)):new MemoryStream(vault.Unseal(File.ReadAllBytes(ThumbnailPath(e)),"thumb/"+e.id),false);}
-        void WriteThumbnail(string file,Entry item,byte[] image){File.WriteAllBytes(file,vault==null?image:vault.Seal(image,"thumb/"+item.id));}
+        public string ThumbnailPath(Entry e) { return Path.Combine(DataDir,"thumbs",e.id + ".jpg"); }
+        public Stream OpenThumbnail(Entry e){return File.OpenRead(ThumbnailPath(e));}
+        void WriteThumbnail(string file,Entry item,byte[] image){File.WriteAllBytes(file,image);}
         public object SaveVideoCover(string id,string encoded) {
             var item=Find(id);if(item==null||item.kind!="video")throw new InvalidDataException("请选择资料库中的视频。");
             const string prefix="data:image/jpeg;base64,";

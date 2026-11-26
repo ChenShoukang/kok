@@ -95,8 +95,6 @@ const ShellUi=(()=>{
   const tool=event.target.closest('[data-library-tools]');if(!tool)return;
   const smart=isSmartMode(),items=[];
   if(smart&&Kok.enabled('organizer'))items.push({label:tr('智能整理','Smart library'),icon:'layers',action:()=>navigate('organize')});
-  if(smart&&Kok.enabled('downloads'))items.push({label:tr('视频下载','Video downloads'),icon:'download',action:()=>navigate('downloads')});
-  if(Kok.enabled('knowledge'))items.push({label:tr('知识图谱','Knowledge graph'),icon:'network',action:()=>showKnowledgeGraph()});
   if(Kok.enabled('workspace'))items.push({label:tr('智能集合','Smart collections'),icon:'search',action:()=>navigate('queries')},{label:tr('回顾','Review'),icon:'clock',action:()=>navigate('review')});
   if(Kok.enabled('operations'))items.push({label:tr('操作历史','History'),icon:'undo',action:()=>Kok.run('operations.history')});
   if(Kok.enabled('jobs'))items.push({label:tr('活动','Activity'),icon:'list',action:()=>Kok.run('jobs.activity')});
@@ -121,3 +119,7 @@ const ShellUi=(()=>{
  });
  return{select,selected};
 })();
+
+// Old skin preferences remain readable; every window uses the flat interface.
+Kok.extend('core','shell-interactions:flat-skin','applyTheme',applyThemeBeforeSkin=>function(){applyThemeBeforeSkin();document.body.dataset.skin='flat';});
+if(document.body.dataset.theme)applyTheme();

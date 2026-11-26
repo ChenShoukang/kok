@@ -15,7 +15,7 @@ const path=require('node:path');
   assert.equal(await page.locator('.nav-item[aria-current="page"]').count(),1);
   assert.equal(await page.locator('.flat-library-grid .file-card').count(),await page.evaluate(()=>state.items.length));
   assert.equal(await page.locator('img[src*="icons/fluent/"],.graphite-disc,.private-vault,.graphite-book').count(),0,'Application placeholders must use outline icons');
-  assert.equal(await page.locator('#private-space-toggle svg').getAttribute('data-lucide'),'lock');
+  assert.equal(await page.locator('#settings-button svg').getAttribute('data-lucide'),'settings');
   const material=await page.evaluate(()=>['.sidebar','.topbar','.button.primary','.file-cover'].map(s=>{const c=getComputedStyle(document.querySelector(s));return [s,c.backgroundImage,c.boxShadow];}));
   for(const [selector,image,shadow]of material){assert.equal(image,'none',selector);assert.equal(shadow,'none',selector);}
   const grid=await page.locator('.flat-library-grid .file-card').evaluateAll(cards=>cards.map(c=>{const r=c.getBoundingClientRect();return{w:r.width,h:r.height,x:r.x};}));

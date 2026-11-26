@@ -136,7 +136,7 @@ namespace kok {
             try{
                 string path=VersionPath(versionId);if(!File.Exists(path))return false;
                 byte[] encrypted=File.ReadAllBytes(path);
-                byte[] bytes=vault==null?ProtectedData.Unprotect(encrypted,Encoding.UTF8.GetBytes("kok.file-history.v1"),DataProtectionScope.CurrentUser):vault.Unseal(encrypted,"file-history");
+                byte[] bytes=ProtectedData.Unprotect(encrypted,Encoding.UTF8.GetBytes("kok.file-history.v1"),DataProtectionScope.CurrentUser);
                 version=Json.Deserialize<FileVersion>(Encoding.UTF8.GetString(bytes));
                 return version!=null;
             }catch{version=null;return false;}
@@ -170,7 +170,7 @@ namespace kok {
             try{
                 string path=VersionLabelPath;if(!File.Exists(path))return versionLabels;
                 byte[] encrypted=File.ReadAllBytes(path);
-                byte[] plain=vault==null?ProtectedData.Unprotect(encrypted,Encoding.UTF8.GetBytes(VersionLabelPurpose),DataProtectionScope.CurrentUser):vault.Unseal(encrypted,"version-labels");
+                byte[] plain=ProtectedData.Unprotect(encrypted,Encoding.UTF8.GetBytes(VersionLabelPurpose),DataProtectionScope.CurrentUser);
                 var rows=Json.Deserialize<List<VersionLabelRow>>(Encoding.UTF8.GetString(plain));
                 if(rows!=null)foreach(var row in rows){
                     if(row==null||!AgentJournal.ValidId(row.itemId)||!AgentJournal.ValidId(row.operationId)||String.IsNullOrEmpty(row.label)||row.label.Length>64||row.label.Any(Char.IsControl))continue;
@@ -186,7 +186,7 @@ namespace kok {
                 rows.Add(new VersionLabelRow{itemId=pair.Key.Substring(0,split),operationId=pair.Key.Substring(split+1),label=pair.Value.label,created=pair.Value.created});
             }
             byte[] plain=Encoding.UTF8.GetBytes(Json.Serialize(rows));
-            byte[] sealedBytes=vault==null?ProtectedData.Protect(plain,Encoding.UTF8.GetBytes(VersionLabelPurpose),DataProtectionScope.CurrentUser):vault.Seal(plain,"version-labels");
+            byte[] sealedBytes=ProtectedData.Protect(plain,Encoding.UTF8.GetBytes(VersionLabelPurpose),DataProtectionScope.CurrentUser);
             string path=VersionLabelPath;string folder=Path.GetDirectoryName(path);if(!String.IsNullOrEmpty(folder))Directory.CreateDirectory(folder);
             string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
             try{File.WriteAllBytes(temp,sealedBytes);if(File.Exists(path))File.Replace(temp,path,path+".bak");else File.Move(temp,path);}finally{try{if(File.Exists(temp))File.Delete(temp);}catch{}}

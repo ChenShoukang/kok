@@ -71,7 +71,7 @@ class PresentationRulesTests {
   var library=new Library(Path.Combine(root,"data"));Entry first=library.CreatePresentation("Presentation","Slides",bytes),second=library.CreatePresentation("Presentation","Slides",bytes);
   check(first.ext=="PPTX"&&second.name=="Presentation (2)"&&File.ReadAllBytes(first.path).SequenceEqual(bytes),"new PPTX files are classified and duplicate names never replace originals");
   invalid=false;try{library.CreatePresentation("../escape","",bytes);}catch(InvalidDataException){invalid=true;}check(invalid,"presentation creation rejects paths outside the managed document directory");
-  check(library.BuildKnowledgeIndex().nodes.Any(n=>n.id==first.id),"PPTX readable text participates in the local knowledge index");
+  library.SetAppMode("smart",true);check(library.BuildKnowledgeContext(new List<string>{first.id},"summarize","",6000).context.Contains("中文标题"),"PPTX readable text participates in local knowledge context");
   check(VisualEditRules.Parse("{\"text\":\"Changed selection\"}")=="Changed selection","visual edits accept a bounded text replacement without tool commands");
   invalid=false;try{VisualEditRules.Parse("{\"text\":\"\"}");}catch(InvalidDataException){invalid=true;}check(invalid,"empty visual edits cannot silently delete a selection");
   var blocks=new List<VisualEditBlock>{new VisualEditBlock{id="title",text="Title"},new VisualEditBlock{id="body",text="Body"}};

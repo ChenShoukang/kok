@@ -74,7 +74,7 @@ flowchart TD
 | 任务接续 | [AgentContinuation.cs](../src/AgentContinuation.cs) | 只继承可信分支和当前作用域；重新核对当前文件版本 |
 | 后台命令 | [AgentCommandJobs.cs](../src/AgentCommandJobs.cs)、[AgentExecution.cs](../src/AgentExecution.cs) | 等待/取消不消耗额外模型调用；确认真实输出 |
 | PPT | [AgentPresentationXml.cs](../src/AgentPresentationXml.cs)、[PresentationRenderer.cs](../src/PresentationRenderer.cs) | 定点修改保留无关内容；渲染与源版本绑定 |
-| 照片 | [photo-editor.js](../ui/photo-editor.js)、[photo-tools.js](../ui/photo-tools.js)、[canvas-editing.js](../ui/canvas-editing.js) | 复用编辑交互，补工程和可供 Agent 调用的执行器 |
+| 照片 | 保留照片浏览与基础缩放旋转；旧照片编辑器已于 v0.17.0 精简移除，PDF 标注仍复用 [canvas-editing.js](../ui/canvas-editing.js) | 如后续需要修图能力，再以独立执行器按需接入 |
 | 媒体 | [MediaSequence.cs](../src/MediaSequence.cs)、[media-timeline.js](../ui/media-timeline.js) | 复用探测/导出，逐步加入结构化时间线与作业 |
 | 界面与结果 | [agent.mjs](../ui/modules/agent.mjs)、[agent-presentation-view.mjs](../ui/modules/agent-presentation-view.mjs) | 展示已保存成果、缺项与可继续修改的入口 |
 

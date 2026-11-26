@@ -56,17 +56,19 @@ namespace kok {
         void CancelCreativeJobs(){foreach(var cancel in creativeJobs.Values.ToArray())cancel.Cancel();}
         string ChooseEditDestination(Form owner,Entry entry,string extension,string filter){
             string name=entry.name;foreach(char c in Path.GetInvalidFileNameChars())name=name.Replace(c,'_');
-            nativeFileDialogOpen=true;try{using(var dialog=new SaveFileDialog{Title=L("另存编辑副本"),Filter=filter,FileName=name+"-edit"+extension,DefaultExt=extension.TrimStart('.'),AddExtension=true}){
+            using(var dialog=new SaveFileDialog{Title=L("另存编辑副本"),Filter=filter,FileName=name+"-edit"+extension,DefaultExt=extension.TrimStart('.'),AddExtension=true}){
                 if(dialog.ShowDialog(owner)!=DialogResult.OK)return null;EnsureExportDestination(dialog.FileName);if(!String.Equals(Path.GetExtension(dialog.FileName),extension,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("请选择支持的导出格式。");return dialog.FileName;
-            }}finally{nativeFileDialogOpen=false;}
+            }
         }
+        LocalMediaTools mediaTools;
+        void InitializeMediaTools(){mediaTools=new LocalMediaTools(normalLibrary.DataDir,appDir);}
         async Task<object> HandleCreativeAction(string action,Dictionary<string,object> args,Form owner){
             if(action=="cancelMediaEdit"){CancellationTokenSource active;if(creativeJobs.TryGetValue(StringArg(args,"jobId"),out active))active.Cancel();return true;}
-            if(action=="creativeMediaState")return new{available=downloads.LocalEncoder!=null};
-            if(action=="chooseMergePdfs"){nativeFileDialogOpen=true;try{using(var dialog=new OpenFileDialog{Title=L("添加 PDF 页面"),Filter="PDF|*.pdf",Multiselect=true}){if(dialog.ShowDialog(owner)!=DialogResult.OK)return new object[0];if(dialog.FileNames.Length>10||dialog.FileNames.Any(p=>!String.Equals(Path.GetExtension(p),".pdf",StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("每次最多添加 10 份 PDF。");library.Import(dialog.FileNames,null);Notify("libraryChanged",null);return library.Db.items.Where(i=>dialog.FileNames.Contains(i.path,StringComparer.OrdinalIgnoreCase)).Select(i=>new{id=i.id,name=i.name,size=i.size}).ToArray();}}finally{nativeFileDialogOpen=false;}}
-            if(action=="chooseCreativeEncoder"){nativeFileDialogOpen=true;try{using(var dialog=new FolderBrowserDialog{Description=L("选择包含 ffmpeg.exe 的文件夹"),ShowNewFolderButton=false}){if(dialog.ShowDialog(owner)!=DialogResult.OK)return new{cancelled=true};downloads.SetFfmpeg(dialog.SelectedPath);return new{available=true};}}finally{nativeFileDialogOpen=false;}}
+            if(action=="creativeMediaState")return new{available=mediaTools.LocalEncoder!=null};
+            if(action=="chooseMergePdfs"){using(var dialog=new OpenFileDialog{Title=L("添加 PDF 页面"),Filter="PDF|*.pdf",Multiselect=true}){if(dialog.ShowDialog(owner)!=DialogResult.OK)return new object[0];if(dialog.FileNames.Length>10||dialog.FileNames.Any(p=>!String.Equals(Path.GetExtension(p),".pdf",StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("每次最多添加 10 份 PDF。");library.Import(dialog.FileNames,null);Notify("libraryChanged",null);return library.Db.items.Where(i=>dialog.FileNames.Contains(i.path,StringComparer.OrdinalIgnoreCase)).Select(i=>new{id=i.id,name=i.name,size=i.size}).ToArray();}}
+            if(action=="chooseCreativeEncoder"){using(var dialog=new FolderBrowserDialog{Description=L("选择包含 ffmpeg.exe 的文件夹"),ShowNewFolderButton=false}){if(dialog.ShowDialog(owner)!=DialogResult.OK)return new{cancelled=true};mediaTools.SetFfmpeg(dialog.SelectedPath);return new{available=true};}}
             var entry=RequireEntry(args);var target=library;
-            if(action=="probeCreativeMedia"){using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20)))return await MediaSequence.Probe(downloads.LocalProbe,entry.path,timeout.Token);}
+            if(action=="probeCreativeMedia"){using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20)))return await MediaSequence.Probe(mediaTools.LocalProbe,entry.path,timeout.Token);}
             if(action=="creativeSource"){if(entry.ownedDocument&&!target.IsPrivate)return new{signature=entry.ext=="PPTX"?target.PresentationSignature(entry.id):target.DocumentSource(entry.id).signature};var info=new FileInfo(entry.path);return new{signature=info.Length+"|"+info.LastWriteTimeUtc.Ticks};}
             if(action=="saveCreativeDraft"){
                 var draft=Library.Json.Deserialize<Dictionary<string,object>>(Library.Json.Serialize(args["draft"]));if(draft==null||Library.Json.Serialize(draft).Length>2*1024*1024)throw new InvalidDataException("编辑草稿过大。");entry.editDraft=draft;target.Save();return true;
@@ -87,11 +89,11 @@ namespace kok {
             var edit=Library.Json.Deserialize<Dictionary<string,object>>(Library.Json.Serialize(args["edit"]));string extension=entry.kind=="video"?".mp4":"."+StringArg(args,"format");if(entry.kind=="music"&&!new[]{".wav",".mp3",".m4a"}.Contains(extension))throw new InvalidDataException("请选择支持的导出格式。");
             var clips=args.ContainsKey("clips")?Library.Json.Deserialize<List<MediaEditClip>>(Library.Json.Serialize(args["clips"])):new List<MediaEditClip>{new MediaEditClip{id=entry.id,edit=edit}};
             if(clips==null||clips.Count<1||clips.Count>50)throw new InvalidDataException("每个项目支持 1 至 50 个片段。");foreach(var clip in clips){var source=library.Find(clip.id);if(source==null||source.kind!=entry.kind||!File.Exists(source.path))throw new InvalidDataException("片段素材已移除或类型不匹配。");clip.source=source.path;CreativeEdits.MediaArguments(source.path,"check"+extension,entry.kind,clip.edit);}
-            string encoder=downloads.LocalEncoder;if(encoder==null)throw new InvalidOperationException("请先配置本地媒体组件。");
+            string encoder=mediaTools.LocalEncoder;if(encoder==null)throw new InvalidOperationException("请先配置本地媒体组件。");
             // Validate before opening a dialog or starting a process.
             string output=ChooseEditDestination(owner,entry,extension,extension.TrimStart('.').ToUpperInvariant()+"|*"+extension);if(output==null)return new{cancelled=true};
             using(var cancel=ModuleCancellation()){creativeJobs.Add(job,cancel);backgroundLibraryWrites++;try{
-                await MediaSequence.Export(encoder,downloads.LocalProbe,clips,output,entry.kind,cancel.Token,p=>Notify("creativeExportProgress",new{jobId=job,progress=p}));cancel.Token.ThrowIfCancellationRequested();if(library!=target)throw new OperationCanceledException();target.Import(new[]{output},null);Notify("libraryChanged",null);return new{saved=true,name=Path.GetFileName(output)};
+                await MediaSequence.Export(encoder,mediaTools.LocalProbe,clips,output,entry.kind,cancel.Token,p=>Notify("creativeExportProgress",new{jobId=job,progress=p}));cancel.Token.ThrowIfCancellationRequested();if(library!=target)throw new OperationCanceledException();target.Import(new[]{output},null);Notify("libraryChanged",null);return new{saved=true,name=Path.GetFileName(output)};
             }catch(OperationCanceledException){return new{cancelled=true};}finally{creativeJobs.Remove(job);backgroundLibraryWrites--;}}
         }
     }

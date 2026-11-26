@@ -8,6 +8,9 @@ using System.Threading;
 using System.Threading.Tasks;
 
 namespace kok {
+    public class StreamTrack {public string codec_type="";public int width,height;}
+    public class StreamFormat {public string duration="";}
+    public class StreamProbe {public List<StreamTrack> streams=new List<StreamTrack>();public StreamFormat format=new StreamFormat();}
     public class MediaEditClip {public string id,source;public Dictionary<string,object> edit=new Dictionary<string,object>();}
     public static class MediaSequence {
         const string LocalFormats="mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,wav,flac,ogg,aac,asf,avi,mpegts,mpeg,mpegvideo,flv,aiff,ape,wv";
