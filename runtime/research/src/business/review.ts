@@ -1,4 +1,5 @@
 import { attendanceRows, reviewAttendance } from './attendance.ts';
+import { reviewRestrictionExpansion, reviewStageProgress } from './fidelity.ts';
 import type { EvidenceSource } from './evidence.ts';
 
 export interface Finding { code: string; severity: string; message: string; page: number; shapeId: string; line?: number; source?: object }
@@ -98,8 +99,13 @@ export function reviewArtifact(input: ReviewInput) {
   }
   if (input.sources?.length) {
     const rows = input.deck ? attendanceRows(input.deck) : (input.text || '').split(/\r?\n/).map((text, index) => ({ text, line: index + 1 }));
-    for (const issue of reviewAttendance(rows, input.sources, input.userInstructions || []))
+    const instructions = input.userInstructions || [];
+    for (const issue of reviewAttendance(rows, input.sources, instructions))
       add('unconfirmed_attendance', (issue.line ? '正文第 ' + issue.line + ' 行。' : '') + issue.message, 'error', issue.page, issue.shapeId, issue.line, issue.basis);
+    for (const issue of reviewStageProgress(rows, input.sources, instructions))
+      add('unconfirmed_stage_progress', (issue.line ? '正文第 ' + issue.line + ' 行。' : '') + issue.message, 'error', issue.page, issue.shapeId, issue.line, issue.basis);
+    for (const issue of reviewRestrictionExpansion(rows, input.sources, instructions))
+      add('expanded_recording_restriction', (issue.line ? '正文第 ' + issue.line + ' 行。' : '') + issue.message, 'error', issue.page, issue.shapeId, issue.line, issue.basis);
   }
   report.status = report.errors ? 'issues_found' : report.warnings ? 'warnings' : 'checked'; return report;
 }

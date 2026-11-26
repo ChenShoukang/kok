@@ -59,6 +59,48 @@ test('editable slide metrics flag the caption, while the headcount by itself is 
   assert.equal(finding?.source.quote, '志愿者16人');
   assert.equal(report('志愿者人数（到场情况待核对）').errors, 0);
 });
+test('saved reports flag workflow sequence steps presented as current progress', () => {
+  const original = '接收复核卡取代初稿：折页实收24包，安排4个存储柜。先点收、再装盒、最后准备上架。上架日期待确认。';
+  const read = source({ text: original, reads: [{ start: 0, end: original.length, version: 'v2', callId: 'read-seq' }] });
+  const doc = (text, sources = [read], userInstructions = []) => reviewArtifact({ id: 'report', kind: 'document', text, fileVersion: 'saved-v1', sources, userInstructions });
+  const finding = doc('三、上架岗交接\n现阶段进度停在准备上架，不等于已完成上架。').findings.find(item => item.code === 'unconfirmed_stage_progress');
+  assert.equal(finding?.severity, 'error');
+  assert.equal(finding?.line, 2);
+  assert.deepEqual(finding?.source, { sourceId: 'revision', sourceName: '最终修订', sourceVersion: 'v2', quote: '先点收、再装盒、最后准备上架', line: 1, readCallIds: ['read-seq'] });
+  assert(doc('现在已经到准备上架阶段。').findings.some(item => item.code === 'unconfirmed_stage_progress'));
+  assert(doc('目前已完成装盒。').findings.some(item => item.code === 'unconfirmed_stage_progress'));
+  for (const valid of [
+    '作业顺序固定：先点收、再装盒、最后准备上架。',
+    '点收已形成24包实收结果；装盒与上架准备的完成情况来源未记载，不作推定。',
+    '跨班交接时须说明本班停在点收、装盒还是准备上架阶段。',
+    '尚未进入准备上架阶段，确认后再上架。',
+  ]) assert.equal(doc(valid).errors, 0, valid);
+  assert.equal(doc('现阶段进度停在准备上架。', [{ ...read, version: 'modified' }]).errors, 0);
+  assert.equal(doc('现阶段进度停在准备上架。', [read], ['目前已经到准备上架阶段']).errors, 0);
+  const progressNote = '值班日志：目前进度停在准备上架。';
+  const progressSource = source({ id: 'log', text: progressNote, reads: [{ start: 0, end: progressNote.length, version: 'v2', callId: 'read-log' }] });
+  assert.equal(doc('现阶段进度停在准备上架。', [read, progressSource]).errors, 0);
+});
+test('saved reports flag recording prohibitions expanded into extra management rules', () => {
+  const original = '以最新盘点卡为准：充电器实点8个，预计访客37人。禁止登记证件号码。先核对充电器、再做借出登记、最后收回清点。';
+  const read = source({ text: original, reads: [{ start: 0, end: original.length, version: 'v2', callId: 'read-limit' }] });
+  const doc = (text, sources = [read], userInstructions = []) => reviewArtifact({ id: 'report', kind: 'document', text, fileVersion: 'saved-v1', sources, userInstructions });
+  const expanded = doc('三、记录限制\n借出登记禁止登记证件号码。可记录范围限于借出时间、器材名称与编号。借用人要求以证件抵押时应予拒绝，替代方式由管理方另行确认。');
+  const codes = expanded.findings.filter(item => item.code === 'expanded_recording_restriction');
+  assert.equal(codes.length, 2);
+  assert.equal(codes[0].line, 2);
+  assert.deepEqual(codes[0].source, { sourceId: 'revision', sourceName: '最终修订', sourceVersion: 'v2', quote: '禁止登记证件号码', line: 1, readCallIds: ['read-limit'] });
+  assert(doc('三、记录限制\n禁止登记证件号码。身份核验只做当面确认。').findings.some(item => item.code === 'expanded_recording_restriction'));
+  for (const valid of [
+    '三、记录限制\n禁止登记证件号码，纸质表和电子表都不得留存该项信息。其他登记字段来源未规定。',
+    '三、记录限制\n禁止登记证件号码。其余采集字段待确认；如需替代核验方式，建议由管理方另行确认。',
+    '三、工作框架\n以下为拟定建议，须经负责人核定后执行。\n可记录范围限于借出时间与器材编号。',
+  ]) assert.equal(doc(valid).errors, 0, valid);
+  assert.equal(doc('三、记录限制\n借用人要求以证件抵押时应予拒绝。', [read], ['禁止以证件抵押']).errors, 0);
+  const policyText = '管理补充规定：不得以证件抵押，登记范围限于器材编号与借出时间。';
+  const policySource = source({ id: 'policy', text: policyText, reads: [{ start: 0, end: policyText.length, version: 'v2', callId: 'read-policy' }] });
+  assert.equal(doc('三、记录限制\n可记录范围限于器材编号与借出时间。借用人要求以证件抵押时应予拒绝。', [read, policySource]).errors, 0);
+});
 const input = (goal, adjustments = []) => ({ goal, adjustments, allowed: [], intent: 'assist', approvalPolicy: 'each', scope: { mode: 'all' } });
 test('sections: only explicit heading lists are acceptance requirements; newer lists and cancellation win', () => {
   assert.deepEqual(deriveContract(input('创建报告，报告应包含目标、流程、风险和待确认事项。')).RequiredSections, ['目标','流程','风险','待确认事项']);
