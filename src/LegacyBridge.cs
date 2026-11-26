@@ -86,7 +86,7 @@ namespace kok {public partial class MainWindow {
   throw new InvalidOperationException("未知操作。");
  }
  async Task<object> ShellAction0(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
- {Color color;if(!TryChromeColor(StringArg(a,"color"),out color))throw new InvalidDataException("窗口颜色无效。");if(preview!=null)preview.Appearance(color);else ApplyWindowAppearance(color,a.ContainsKey("reduceMotion")&&Convert.ToBoolean(a["reduceMotion"]));result=true;break;}
+ {if(bridgeMode){result=true;break;}Color color;if(!TryChromeColor(StringArg(a,"color"),out color))throw new InvalidDataException("窗口颜色无效。");if(preview!=null)preview.Appearance(color);else ApplyWindowAppearance(color,a.ContainsKey("reduceMotion")&&Convert.ToBoolean(a["reduceMotion"]));result=true;break;}
                     
 }while(false);return result;}
  async Task<object> ShellAction1(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
@@ -172,9 +172,15 @@ namespace kok {public partial class MainWindow {
  async Task<object> ShellAction26(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
  {
                         if(importing) throw new InvalidOperationException("正在导入，请稍候。");
-                        // Use native-backed DOM files only. Never accept a path supplied in page JSON.
-                        var objects=e.AdditionalObjects;
-                        string[] dropped=objects==null ? new string[0] : objects.OfType<CoreWebView2File>().Select(f=>f.Path).Where(p=>!String.IsNullOrWhiteSpace(p)).ToArray();
+                        // Use native-backed DOM files only. In Electron bridge mode, preload extracts paths via webUtils.getPathForFile.
+                        string[] dropped;
+                        if(bridgeMode&&e==null){
+                            var raw=a.ContainsKey("paths")?a["paths"] as System.Collections.IEnumerable:null;
+                            dropped=raw==null?new string[0]:raw.Cast<object>().Select(x=>Convert.ToString(x)).Where(p=>!String.IsNullOrWhiteSpace(p)&&Path.IsPathRooted(p)).ToArray();
+                        }else{
+                            var objects=e.AdditionalObjects;
+                            dropped=objects==null ? new string[0] : objects.OfType<CoreWebView2File>().Select(f=>f.Path).Where(p=>!String.IsNullOrWhiteSpace(p)).ToArray();
+                        }
                         if(dropped.Length==0) throw new InvalidDataException("未收到本地文件，请从文件资源管理器拖入，或点击导入文件。");
                         importing=true; Notify("importing",new { count=0 });
                         try { result=await Task.Run(()=>library.ImportDropped(dropped,n=>BeginInvoke((Action)(()=>Notify("importing",new{count=n}))),jobs.CurrentToken)); }
@@ -420,6 +426,7 @@ namespace kok {public partial class MainWindow {
                     
 }while(false);return result;}
  async Task<object> ShellAction69(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
+ if(bridgeMode){result=new { engine="Electron", count=library.Db.items.Count, dataDir=library.DataDir, version=AppVersion.Current, mediaResponseLimit=MediaResponseLimit, logFile=RuntimeLog.FilePath, silentTest=silentTest, bridge="csharp-stdio" }; break;}
  result=new { engine=web.CoreWebView2.Environment.BrowserVersionString, count=library.Db.items.Count, dataDir=library.DataDir, version=AppVersion.Current, mediaResponseLimit=MediaResponseLimit, logFile=RuntimeLog.FilePath, silentTest=silentTest, window=new { handle=Handle.ToInt64(),fullScreen=mediaFullScreen, border=FormBorderStyle.ToString(), state=WindowState.ToString(), bounds=new { x=Left,y=Top,width=Width,height=Height }, screen=Screen.FromControl(this).Bounds,workArea=Screen.FromControl(this).WorkingArea,clientScreen=RectangleToScreen(ClientRectangle), chrome=new { custom=customChrome,color=ColorTranslator.ToHtml(chromeColor),height=ChromeHeight,edge=ChromeEdge,handle=windowChrome.Handle.ToInt64(),content=web.Bounds,buttons=new[]{new {name="minimize",handle=minimizeWindow.Handle.ToInt64(),bounds=minimizeWindow.Bounds},new {name="maximize",handle=maximizeWindow.Handle.ToInt64(),bounds=maximizeWindow.Bounds},new {name="close",handle=closeWindow.Handle.ToInt64(),bounds=closeWindow.Bounds}}} } }; break;
                     
 }while(false);return result;}

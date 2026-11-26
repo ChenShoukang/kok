@@ -20,6 +20,7 @@ namespace kok {
             if(args.Length==2&&args[0]=="--render-ppt-job"){Environment.ExitCode=PresentationRenderer.RunWorker(args[1]);return;}
             if(args.Length>=2&&args[0]=="--sandbox-exec"){Environment.ExitCode=OsSandbox.RunHelper(args[1]);return;}
             if(args.Contains("--mcp")){McpAccessHost.Run(args);return;}
+            if(args.Length>=1&&args[0]=="--bridge"){Environment.ExitCode=ShellBridge.Run(args);return;}
             if(args.Length>=1&&args[0]=="agent"){Environment.ExitCode=AgentHeadless.Run(args);return;}
             LiveEvaluationBudget.Initialize(args);
             AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs e) { var error=e.ExceptionObject as Exception;if(error!=null)RuntimeLog.Write("unhandled",error); };
@@ -53,18 +54,24 @@ namespace kok {
         FormBorderStyle windowedBorder;
         Size windowedMinimum;
         public const int MediaResponseLimit=4*1024*1024;
-        public MainWindow(string[] args) {
+        public MainWindow(string[] args) : this(args, false) { }
+        internal MainWindow(string[] args, bool bridgeMode) {
+            this.bridgeMode = bridgeMode;
             Text="kok"; Width=1440; Height=940; MinimumSize=new Size(760,520);
             StartPosition=FormStartPosition.CenterScreen; BackColor=Color.FromArgb(248,249,251);
-            string iconFile=Path.Combine(appDir,"ui","kok.ico");
-            Icon=File.Exists(iconFile)?new Icon(iconFile):Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            if(!bridgeMode){
+                string iconFile=Path.Combine(appDir,"ui","kok.ico");
+                Icon=File.Exists(iconFile)?new Icon(iconFile):Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            }else{
+                ShowInTaskbar=false;Opacity=0;FormBorderStyle=FormBorderStyle.None;MinimumSize=Size.Empty;Size=new Size(1,1);StartPosition=FormStartPosition.Manual;Location=new Point(-32000,-32000);
+            }
             debug=args.Contains("--debug");
             silentTest=debug&&args.Contains("--test-silent");
             string dataDir=Path.Combine(appDir,"data");
             int dataIndex=Array.IndexOf(args,"--data-dir");
             if(dataIndex>=0 && dataIndex+1<args.Length) dataDir=Path.GetFullPath(args[dataIndex+1]);
             Directory.CreateDirectory(dataDir);
-            RuntimeLog.Configure(dataDir);RuntimeLog.Write("startup","version="+AppVersion.Current+" process="+Process.GetCurrentProcess().Id);
+            RuntimeLog.Configure(dataDir);RuntimeLog.Write("startup","version="+AppVersion.Current+" process="+Process.GetCurrentProcess().Id+(bridgeMode?" mode=bridge":""));
             try { databaseLock=new FileStream(Path.Combine(dataDir,".kok.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
             catch(IOException) { throw new InvalidOperationException("这个资料库已经在另一个 kok 窗口中打开，请使用原窗口。\n如需独立窗口，请通过 --data-dir 指定其他资料库。"); }
             library=new Library(dataDir);
@@ -74,6 +81,7 @@ namespace kok {
             folderTimer.Tick+=async delegate {folderTimer.Interval=45000;if(library.AiEnabled&&!importing&&!closingPending&&library.HasEnabledFolders())try{await ScanSources();}catch(Exception ex){RuntimeLog.Write("folder-scan-error",ex.GetType().Name);}};
             folderTimer.Start();
             FormClosed+=delegate { normalLibrary.StopConnections();ClosePreviewWindows();folderTimer.Dispose(); databaseLock.Dispose(); };
+            if(bridgeMode)return;
             FormClosing+=HandleWindowClosing;
             Activated+=delegate{if(web.CoreWebView2!=null&&!engineUnavailable)Send(new{eventName="workspaceFocus",data=new{}});};
             web.DefaultBackgroundColor=BackColor; web.Dock=DockStyle.Fill; web.AllowExternalDrop=true; Controls.Add(web);
@@ -194,6 +202,7 @@ namespace kok {
             LayoutWindowChrome();
         }
         void Send(object value) {
+            if(bridgeMode){BridgeWrite(value);return;}
             if(IsDisposed||engineUnavailable||web.CoreWebView2==null)return;
             try { web.CoreWebView2.PostWebMessageAsJson(Library.Json.Serialize(value)); }
             catch(Exception error) { RuntimeLog.Write("message-delivery-error",error); }

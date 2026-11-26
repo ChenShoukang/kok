@@ -1,0 +1,63 @@
+param(
+    [string[]]$Suites = @('ui', 'works-navigation', 'agent-home-layout', 'agent-reviews', 'agent-evidence'),
+    [string]$AuditDirectory
+)
+$ErrorActionPreference = 'Stop'
+$projectRoot = Split-Path $PSScriptRoot -Parent
+$electronExe = Join-Path $projectRoot 'shell\node_modules\electron\dist\electron.exe'
+$shellDir = Join-Path $projectRoot 'shell'
+if (-not (Test-Path -LiteralPath $electronExe)) { throw "Electron binary missing: $electronExe. Run 'node node_modules/electron/install.js' in shell/." }
+$bridgeExe = Join-Path $projectRoot 'dist\kok\kok-agent.exe'
+if (-not (Test-Path -LiteralPath $bridgeExe)) { throw "C# bridge binary missing: $bridgeExe. Run build.ps1 first." }
+
+$auditRoot = if ($AuditDirectory) { [IO.Path]::GetFullPath($AuditDirectory) } else { Join-Path $projectRoot ('test-output\electron-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) }
+New-Item -ItemType Directory -Path $auditRoot -Force | Out-Null
+
+foreach ($suite in $Suites) {
+    if ($suite -notmatch '^[a-z0-9-]+$' -or -not (Test-Path -LiteralPath (Join-Path $projectRoot ('tests\' + $suite + '.cjs')))) { throw "Unknown suite: $suite" }
+    $profile = Join-Path $auditRoot $suite
+    New-Item -ItemType Directory -Path $profile -Force | Out-Null
+    $preferences = @{ appMode = 'smart'; smartModeNoticeSeen = $true; theme = 'light'; uiLanguage = 'zh'; startPage = 'overview'; skin = 'graphite' }
+    if ($suite -eq 'app-modes') { $preferences = @{} }
+    if ($suite -eq 'agent-home-layout' -or $suite -eq 'works-navigation') { $preferences.Remove('startPage') }
+    $database = @{ version = 1; items = @(); settings = $preferences; collections = @(); fonts = @(); watchFolders = @(); ignoredAutoPaths = @() }
+    [IO.File]::WriteAllText((Join-Path $profile 'library.json'), ($database | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+
+    $previousAgentRuntime = $env:KOK_AGENT_RUNTIME
+    $env:KOK_AGENT_RUNTIME = if ($suite -in @('agent-research', 'agent-foundation', 'agent-coding', 'agent-browser', 'agent-reviews', 'agent-evidence', 'agent-requirements', 'agent-requirement-change')) { 'research' } else { 'native' }
+    $process = Start-Process -FilePath $electronExe -ArgumentList @('--remote-debugging-port=9225', ('"' + $shellDir + '"'), '--kok-debug', '--test-silent', '--data-dir', ('"' + $profile + '"')) -PassThru -WindowStyle Hidden
+    $env:KOK_TEST_PROFILE = $profile
+    try {
+        $ready = $false
+        for ($attempt = 0; $attempt -lt 120; $attempt++) {
+            if ($process.HasExited) { break }
+            try {
+                $targets = Invoke-RestMethod -Uri 'http://127.0.0.1:9225/json/list' -TimeoutSec 1
+                if (@($targets | Where-Object { $_.type -eq 'page' -and $_.url -match 'app\.kok\.local' }).Count -gt 0) { $ready = $true; break }
+            } catch {}
+            Start-Sleep -Milliseconds 250
+        }
+        if (-not $ready) { throw "Electron window did not expose app.kok.local for suite: $suite" }
+        Push-Location $projectRoot
+        try {
+            & node ('tests/' + $suite + '.cjs')
+            $code = $LASTEXITCODE
+        } finally { Pop-Location }
+        if ($code -ne 0) { throw "Electron suite failed: $suite" }
+        Write-Output ("ELECTRON SUITE PASS: " + $suite)
+    } finally {
+        $env:KOK_AGENT_RUNTIME = $previousAgentRuntime
+        Remove-Item Env:KOK_TEST_PROFILE -ErrorAction SilentlyContinue
+        try {
+            $owned = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+            if ($owned) {
+                $null = $owned.CloseMainWindow()
+                if (-not $owned.WaitForExit(3000)) { Stop-Process -Id $owned.Id -Force -ErrorAction SilentlyContinue }
+            }
+        } catch {}
+        for ($attempt = 0; $attempt -lt 20; $attempt++) {
+            try { Invoke-RestMethod -Uri 'http://127.0.0.1:9225/json/version' -TimeoutSec 1 | Out-Null; Start-Sleep -Milliseconds 150 } catch { break }
+        }
+    }
+}
+Write-Output ("Electron audit completed: " + $auditRoot)

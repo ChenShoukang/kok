@@ -19,6 +19,10 @@ await build({ entryPoints: [path.join(runtime, 'src/worker.ts')], outfile: path.
   bundle: true, platform: 'node', format: 'esm', target: 'node24', minify: true, legalComments: 'eof',
   banner: { js: 'import { createRequire as __kokCreateRequire } from "node:module"; const require = __kokCreateRequire(import.meta.url);' },
 });
+await build({ entryPoints: [path.join(runtime, 'src/daemon.ts')], outfile: path.join(destination, 'daemon.mjs'),
+  bundle: true, platform: 'node', format: 'esm', target: 'node22', minify: true, legalComments: 'eof',
+  banner: { js: 'import { createRequire as __kokCreateRequire } from "node:module"; const require = __kokCreateRequire(import.meta.url);' },
+});
 await fs.writeFile(path.join(destination, 'protocol-v1.json'), JSON.stringify({ version: 1, step: z.toJSONSchema(StepSchema), task: z.toJSONSchema(TaskSpecSchema), asset: z.toJSONSchema(AssetSchema) }, null, 2) + '\n');
 const nodeLicense = await fs.readFile(path.join(root, 'tools/research-node/LICENSE.txt'), 'utf8');
 const notices = ['kok Research Runtime ' + pkg.version, 'Node.js ' + process.version, nodeLicense];

@@ -20,10 +20,11 @@
   - [x] 为 `v0.16.3` 候选打冻结 tag：`v0.16.3-baseline`
   - [x] 旧规划文档归档至 `docs/archive/`，更新双语 `ROADMAP` 与本清单
   - [x] 选定 5 题常驻冒烟集：[tests/fixtures/smoke-v017.json](../tests/fixtures/smoke-v017.json) + 确定性校验 [tools/smoke-eval-check.mjs](../tools/smoke-eval-check.mjs)（0 模型请求）
-- [ ] **M1 · v0.17 Electron 新壳（绞杀式切换）**
-  - [ ] 1–2 天最小原型：Electron 承载 `ui/` + `preload` 兼容桥（`window.chrome.webview` shim）+ headless C# JSON-RPC 后台进程
-  - [ ] Agent 运行时迁入 Electron 常驻 `utilityProcess`
-  - [ ] 资料库、阅读、播放、Agent 写报告/PPT 在新壳跑通；保留旧 WebView2 入口作临时回退
+- [x] **M1 · v0.17 Electron 新壳（绞杀式切换 — 核心闭环已跑通）**
+  - [x] Electron 45.5.0 承载现有 `ui/` + `preload` 兼容桥（`window.kokWebview` shim）+ headless C# JSON-RPC 后台进程（`kok-agent.exe --bridge`）
+  - [x] Agent 研究内核迁入 Electron 常驻 `utilityProcess`（`runtime/research/src/daemon.ts` -> `daemon.mjs`，环回 TCP + 随机令牌，免去按任务冷启动 Node）
+  - [x] 资料库、阅读（EPUB/DOCX/PDF）、音视频播放（含 HTTP 206 分段流）、翻译与 Agent 报告/PPT 任务在 Electron 新壳通过 5 组桌面端回归；旧 WebView2 入口仍保持完整可用作为回退
+  - [ ] M1 收尾项（见下一阶段计划）：自定义标题栏/无边框全屏体验、多预览窗口与拖拽导入细节、启动/内存指标记录与开发一键启动脚本
 - [ ] **M2 · v0.18 表格与数据**
   - [ ] TS 执行器读写 XLSX/CSV + HyperFormula 公式重算 + 可编辑 PPT 图表
   - [ ] 迁移 `AgentCalculator` 及文档/PPT 导出相关 C# 模块

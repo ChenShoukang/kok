@@ -9,6 +9,7 @@ namespace kok {
         [STAThread]
         public static int Main(string[] args) {
             if(args==null||args.Length==0)return AgentHeadless.Run(new[]{"agent","--help"});
+            if(args[0]=="--bridge")return ShellBridge.Run(args);
             var full=new string[args.Length+1];
             full[0]="agent";
             Array.Copy(args,0,full,1,args.Length);

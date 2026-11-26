@@ -25,19 +25,21 @@ function hydrate(root=document){root.querySelectorAll('[data-icon]').forEach(el=
 const kinds=[['video','视频','光影与故事'],['photo','照片','定格的小美好'],['music','音乐','生活的背景音'],['document','文档','灵感与思考'],['book','读书','字里行间的世界']];
 const labels=Object.fromEntries(kinds.map(k=>[k[0],k[1]]));
 const pending=new Map();let requestSequence=0;const requestPrefix=crypto.randomUUID()+'-';
+const hostWebview=()=>window.chrome?.webview||window.kokWebview;
 function native(...args){return Kok.invoke('native',this,args);}
 Kok.define('native',function(action,args={},additionalObjects){
   return new Promise((resolve,reject)=>{
-    if(!window.chrome?.webview){reject(new Error('请从 kok.exe 打开应用，以使用本地文件功能。'));return;}
+    const wv=hostWebview();
+    if(!wv){reject(new Error('请从 kok.exe 打开应用，以使用本地文件功能。'));return;}
     const requestId=requestPrefix+String(++requestSequence);
     pending.set(requestId,{resolve,reject});
     try{
-      if(additionalObjects)window.chrome.webview.postMessageWithAdditionalObjects({requestId,action,args},additionalObjects);
-      else window.chrome.webview.postMessage({requestId,action,args});
+      if(additionalObjects)wv.postMessageWithAdditionalObjects({requestId,action,args},additionalObjects);
+      else wv.postMessage({requestId,action,args});
     }catch(error){pending.delete(requestId);reject(error);}
   }).then(result=>result?.reviewOperation&&result.state==='proposed'?OperationUI.review(result):result);
 });
-window.chrome?.webview?.addEventListener('message',e=>{
+hostWebview()?.addEventListener('message',e=>{
   const m=e.data;
   if(m.eventName==='engineRecovered'){toast('播放界面发生异常，已恢复资料库。可使用系统播放器打开该文件。',true);return;}
   if(m.eventName==='importing'){$('#import-status').classList.remove('hidden');$('#import-status span:last-child').textContent=m.data.count?`已整理 ${m.data.count} 个文件…`:'正在整理你的资料…';return;}

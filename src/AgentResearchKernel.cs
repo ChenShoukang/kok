@@ -2,23 +2,43 @@ using System;
 using System.IO;
 using System.Text;
 using System.Diagnostics;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
 namespace kok {
-    // Long-lived JSONL worker. The SDK owns its model loop; this port returns native-tool interrupts
-    // to kok, where scope, approval, actual writes, evidence and undo remain authoritative.
+    // Long-lived JSONL worker. When running under Electron, connects to the persistent
+    // Node utilityProcess daemon over loopback TCP (zero per-task cold start); otherwise
+    // spawns the bundled node.exe + worker.mjs process.
     internal sealed class AgentResearchKernel : IDisposable {
         readonly Process process;
+        readonly TcpClient socket;
         readonly StreamWriter input;
+        readonly StreamReader output;
         readonly SemaphoreSlim steps=new SemaphoreSlim(1,1);
         bool disposed;
+        static bool DaemonConfigured(out int port,out string token){
+            port=0;token=Environment.GetEnvironmentVariable("KOK_RESEARCH_DAEMON_TOKEN")??"";
+            string rawPort=Environment.GetEnvironmentVariable("KOK_RESEARCH_DAEMON_PORT")??"";
+            return token.Length>=16&&Int32.TryParse(rawPort,out port)&&port>0&&port<65536;
+        }
         internal static bool Available(string appDirectory){
+            int port;string token;if(DaemonConfigured(out port,out token))return true;
             string root=Path.Combine(appDirectory,"runtime","research");
             return File.Exists(Path.Combine(root,"node.exe"))&&File.Exists(Path.Combine(root,"worker.mjs"));
         }
         internal AgentResearchKernel(string appDirectory){
+            int port;string token;
+            if(DaemonConfigured(out port,out token)){
+                socket=new TcpClient();
+                socket.Connect("127.0.0.1",port);
+                var stream=socket.GetStream();
+                input=new StreamWriter(stream,new UTF8Encoding(false)){AutoFlush=true};
+                output=new StreamReader(stream,new UTF8Encoding(false));
+                Send(new{type="auth",token=token});
+                return;
+            }
             string root=Path.Combine(appDirectory,"runtime","research");
             if(!Available(appDirectory))throw new AgentFailure("runtime","研究内核运行组件缺失，请完整解压新版安装包。",true);
             var start=new ProcessStartInfo(Path.Combine(root,"node.exe"),"\""+Path.Combine(root,"worker.mjs")+"\""){
@@ -34,6 +54,7 @@ namespace kok {
             if(!process.Start())throw new AgentFailure("runtime","研究内核无法启动。",true);
             process.BeginErrorReadLine();
             input=new StreamWriter(process.StandardInput.BaseStream,new UTF8Encoding(false)){AutoFlush=true};
+            output=process.StandardOutput;
         }
         void Send(object message){input.WriteLine(Library.Json.Serialize(message));input.Flush();}
         internal async Task<Dictionary<string,object>> Step(Dictionary<string,object> input,Action<Dictionary<string,object>> onModelStart,Action<Dictionary<string,object>> onEvent,CancellationToken token){
@@ -43,7 +64,7 @@ namespace kok {
                 using(token.Register(Dispose)){
                     Send(input);
                     for(;;){
-                        string line=await process.StandardOutput.ReadLineAsync();token.ThrowIfCancellationRequested();
+                        string line=await output.ReadLineAsync();token.ThrowIfCancellationRequested();
                         if(line==null)throw new AgentFailure("runtime","研究内核已退出，已有资料读取和操作记录已保留，请继续任务。",true);
                         if(line.Length>2000000)throw new AgentFailure("runtime","研究内核结果超过大小上限。",false);
                         Dictionary<string,object> message;
@@ -62,9 +83,11 @@ namespace kok {
         }
         public void Dispose(){
             if(disposed)return;disposed=true;
-            try{if(!process.HasExited)process.Kill();}catch{}
-            try{input.Dispose();}catch{}
-            try{process.Dispose();}catch{}
+            try{if(process!=null&&!process.HasExited)process.Kill();}catch{}
+            try{input?.Dispose();}catch{}
+            try{if(socket!=null)output?.Dispose();}catch{}
+            try{socket?.Close();}catch{}
+            try{process?.Dispose();}catch{}
         }
     }
 }

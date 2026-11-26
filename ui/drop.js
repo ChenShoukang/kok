@@ -34,7 +34,7 @@
    if(!hasFiles(event))return;event.preventDefault();event.stopPropagation();hide();
    if(dropping){toast('正在导入，请稍候。');return;}
    const files=Array.from(event.dataTransfer.files);if(!files.length)return;
-   if(typeof window.chrome?.webview?.postMessageWithAdditionalObjects!=='function'){toast('当前运行环境不支持拖入，请更新 WebView2，或点击导入文件。',true);return;}
+   if(typeof (window.chrome?.webview||window.kokWebview)?.postMessageWithAdditionalObjects!=='function'){toast('当前运行环境不支持拖入，请更新 WebView2，或点击导入文件。',true);return;}
    dropping=true;
    try{
      const onAgent=state.route==='agent'&&!viewer.open&&!$('#small-dialog').open&&globalThis.AgentUi?.available?.();
