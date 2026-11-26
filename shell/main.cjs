@@ -227,6 +227,30 @@ function createWindow() {
   win.on('focus', () => {
     if (!win.isDestroyed()) win.webContents.send('kok:message', { eventName: 'workspaceFocus', data: {} });
   });
+  win.on('enter-html-full-screen', () => {
+    if (!win.isDestroyed() && !silentTest) win.setFullScreen(true);
+  });
+  win.on('leave-html-full-screen', () => {
+    if (!win.isDestroyed() && !silentTest) win.setFullScreen(false);
+  });
+  let sessionSaved = false;
+  win.on('close', event => {
+    if (sessionSaved || silentTest || !bridge || bridge.closed) return;
+    event.preventDefault();
+    sessionSaved = true;
+    (async () => {
+      try {
+        const snapshot = await Promise.race([
+          win.webContents.executeJavaScript(
+            '({ agent: typeof window.kokAgentSession === "function" ? window.kokAgentSession() : null, items: typeof window.kokSession === "function" ? window.kokSession() : [] })'
+          ),
+          new Promise(r => setTimeout(() => r(null), 2500))
+        ]);
+        if (snapshot) await Promise.race([bridge.call('bridge.saveSession', snapshot), new Promise(r => setTimeout(r, 2500))]);
+      } catch {}
+      if (!win.isDestroyed()) win.close();
+    })();
+  });
   win.loadURL('https://app.kok.local/index.html?v=0.17.0-electron');
   return win;
 }

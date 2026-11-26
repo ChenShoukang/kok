@@ -1,6 +1,6 @@
 # kok 里程碑跟踪清单：M0 → M8（v0.17 → v1.0）
 
-> 对应总路线：[ROADMAP.md](../ROADMAP.md) · [ROADMAP.en.md](../ROADMAP.en.md)  
+> 对应总路线：[ROADMAP.md](../ROADMAP.md) · [ROADMAP.en.md](../ROADMAP.en.md) · [长期技术与产品规划](LONG_TERM_PLAN_0.17_TO_1.0.md)  
 > 冻结基线：`v0.16.3-baseline`（`ea2e0a5`） · 发布开关：`release.publish = false` · 真实模型请求总账基线：`660`
 
 ## 已锁定架构决策
@@ -20,11 +20,11 @@
   - [x] 为 `v0.16.3` 候选打冻结 tag：`v0.16.3-baseline`
   - [x] 旧规划文档归档至 `docs/archive/`，更新双语 `ROADMAP` 与本清单
   - [x] 选定 5 题常驻冒烟集：[tests/fixtures/smoke-v017.json](../tests/fixtures/smoke-v017.json) + 确定性校验 [tools/smoke-eval-check.mjs](../tools/smoke-eval-check.mjs)（0 模型请求）
-- [x] **M1 · v0.17 Electron 新壳（绞杀式切换 — 核心闭环已跑通）**
+- [x] **M1 · v0.17 Electron 新壳（绞杀式切换 — 已收口）**
   - [x] Electron 45.5.0 承载现有 `ui/` + `preload` 兼容桥（`window.kokWebview` shim）+ headless C# JSON-RPC 后台进程（`kok-agent.exe --bridge`）
   - [x] Agent 研究内核迁入 Electron 常驻 `utilityProcess`（`runtime/research/src/daemon.ts` -> `daemon.mjs`，环回 TCP + 随机令牌，免去按任务冷启动 Node）
-  - [x] 资料库、阅读（EPUB/DOCX/PDF）、音视频播放（含 HTTP 206 分段流）、翻译与 Agent 报告/PPT 任务在 Electron 新壳通过 5 组桌面端回归；旧 WebView2 入口仍保持完整可用作为回退
-  - [ ] M1 收尾项（见下一阶段计划）：自定义标题栏/无边框全屏体验、多预览窗口与拖拽导入细节、启动/内存指标记录与开发一键启动脚本
+  - [x] 补齐退出前会话落盘（`bridge.saveSession`）、视频无边框全屏切换、一键开发/测试脚本（`npm run dev:electron` / `npm run test:electron`）
+  - [x] 资料库、阅读（EPUB/DOCX/PDF）、音视频播放（含 HTTP 206 分段流）、翻译与 Agent 报告/PPT 任务在 Electron 新壳通过 8 组桌面端回归；旧 WebView2 入口仍保持完整可用作为回退
 - [ ] **M2 · v0.18 表格与数据**
   - [ ] TS 执行器读写 XLSX/CSV + HyperFormula 公式重算 + 可编辑 PPT 图表
   - [ ] 迁移 `AgentCalculator` 及文档/PPT 导出相关 C# 模块

@@ -2,7 +2,7 @@
 
 中文 · [English](ROADMAP.en.md)
 
-> 更新于 2026-11-26。产品定位不变：**通用个人 Agent**；当前暂不发布（`release.publish: false`），专注本地架构重构与多领域能力扩展。详细里程碑跟踪见 [M0–M8 里程碑清单](docs/MILESTONES_0.17_TO_1.0.md)。
+> 更新于 2026-11-26。产品定位不变：**通用个人 Agent**；当前暂不发布（`release.publish: false`），专注本地架构重构与多领域能力扩展。详细规划见 [长期技术与产品规划](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) 与 [M0–M8 里程碑清单](docs/MILESTONES_0.17_TO_1.0.md)。
 
 ## 四项核心原则
 

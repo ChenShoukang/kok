@@ -134,6 +134,30 @@ namespace kok {
                     BridgeWrite(new { requestId = requestId, result = ResolveBridgeMedia(a) });
                     return;
                 }
+                if (action == "bridge.saveSession") {
+                    string agentText = a.ContainsKey("agent") && a["agent"] != null ? Convert.ToString(a["agent"]) : null;
+                    if (agentText != null) library.SaveAgentSessions(agentText);
+                    var items = a.ContainsKey("items") ? a["items"] as System.Collections.IEnumerable : null;
+                    if (items != null) {
+                        foreach (var raw in items) {
+                            var edit = raw as Dictionary<string, object>;
+                            if (edit == null) continue;
+                            string id = StringArg(edit, "id");
+                            var entry = library.Find(id);
+                            var patch = edit.ContainsKey("patch") ? edit["patch"] as Dictionary<string, object> : null;
+                            if (entry != null && patch != null) {
+                                if (entry.ownedDocument && new[] { "MD", "DOCX", "TXT" }.Contains(entry.ext) && patch.ContainsKey("editDraft")) {
+                                    var draft = Library.Json.Deserialize<Dictionary<string, object>>(Library.Json.Serialize(patch["editDraft"]));
+                                    library.SaveDocumentSession(id, draft);
+                                    patch.Remove("editDraft");
+                                }
+                                if (patch.Count > 0) library.Update(id, patch);
+                            }
+                        }
+                    }
+                    BridgeWrite(new { requestId = requestId, result = true });
+                    return;
+                }
                 if (action == "bridge.shutdown") {
                     BridgeWrite(new { requestId = requestId, result = true });
                     ShutdownBridge();
