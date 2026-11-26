@@ -1,0 +1,15 @@
+{
+  "format": "kok.agent.smoke.v017",
+  "version": 1,
+  "sourceFixture": "tests/fixtures/reliability-v0161.json",
+  "ledgerBaseline": 660,
+  "maxRequestsPerRun": 40,
+  "policy": "Single-pass 5-case smoke gate per milestone; failures are logged to backlog and do not block forward progress.",
+  "caseIds": [
+    "research-conflict",
+    "document-length",
+    "presentation-create",
+    "code-fix",
+    "combined-switch-report"
+  ]
+}

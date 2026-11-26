@@ -1,5 +1,5 @@
 import {AgentUi} from './agent-runtime.mjs';
-for(const id of ['video','photo','music','translation','editing','reading','organizer','ai']){
+for(const id of ['video','photo','music','translation','speech','editing','reading','organizer','ai']){
  const config={id,catalogActions:true,flush:async()=>{if(id==='music'){audio.pause();return;}if(['editing','reading'].includes(id)&&creative?.session)await closeCreative();if(viewer.open&&((id==='video'||id==='photo')&&state.viewer?.kind===id||id==='reading'&&['book','document'].includes(state.viewer?.kind)))await closeViewer();},card:{kind:id==='reading'?'book':id,ratio:id==='reading'?'.7':id==='video'?'1.78':'1'},inspector:[]};
  if(['video','photo','music','reading'].includes(id)){const kind=id==='reading'?'book':id,label={video:'视频',photo:'照片',music:'音乐',book:'读书'}[kind];config.nav=[{id:kind,route:kind,label,icon:kind,mediaIcon:true,order:{video:1,photo:2,music:3,book:5}[kind],count:()=>(state.navigation?.items||state.items).filter(i=>i.kind===kind).length}];}
  if(id==='organizer')config.nav=[{id:'organize',route:'organize',label:'智能整理',icon:'layers',place:'extra',order:2,when:()=>isSmartMode()&&(!Kok.enabled('agent')||!AgentUi.available())}];

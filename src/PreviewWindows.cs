@@ -23,7 +23,7 @@ namespace kok {
             var preview=new PreviewWindow(this,item,library);previewWindows.Add(preview);
             if(args.ContainsKey("origin")&&args["origin"] is Dictionary<string,object>){var origin=(Dictionary<string,object>)args["origin"];double x=CreativeEdits.Number(origin,"x",.5,-2,3),y=CreativeEdits.Number(origin,"y",.5,-2,3),width=CreativeEdits.Number(origin,"width",.2,.01,2),height=CreativeEdits.Number(origin,"height",.2,.01,2);var center=web.PointToScreen(new Point((int)(x*web.ClientSize.Width),(int)(y*web.ClientSize.Height)));preview.LaunchOrigin=new Rectangle(center.X-(int)(width*web.ClientSize.Width/2),center.Y-(int)(height*web.ClientSize.Height/2),(int)(width*web.ClientSize.Width),(int)(height*web.ClientSize.Height));}
             preview.Activated+=delegate{if(preview.Ready&&preview.Browser.CoreWebView2!=null)SendTo(preview.Browser.CoreWebView2,new{eventName="workspaceFocus",data=new{}});};
-            preview.FormClosed+=delegate{previewWindows.Remove(preview);PreviewListChanged();};
+            preview.FormClosed+=delegate{CancelSpeechOwner(preview);previewWindows.Remove(preview);PreviewListChanged();};
             try{preview.Show();await preview.Initialize(!args.ContainsKey("play")||Convert.ToBoolean(args["play"]));PreviewListChanged();return new{handle=preview.Handle.ToInt64()};}
             catch{preview.CloseWithoutSaving();throw;}
         }

@@ -87,7 +87,7 @@ namespace kok {
             closingPending=true;CancelAgentRun();
             folderTimer.Stop();if(folderCancellation!=null)folderCancellation.Cancel();if(organizationCancellation!=null)organizationCancellation.Cancel();
             if(fileChatCancellation!=null)fileChatCancellation.Cancel();if(modelListCancellation!=null)modelListCancellation.Cancel();
-            foreach(var job in translationJobs.Values)job.Cancel();
+            foreach(var job in translationJobs.Values)job.Cancel();CancelSpeechJobs();
             CancelCreativeJobs();if(musicLookupCancellation!=null)musicLookupCancellation.Cancel();
             try {
                 await SaveCurrentSession();
@@ -150,7 +150,7 @@ namespace kok {
             RuntimeLog.Write("engine-failure","kind="+kind+" reason="+e.Reason+" exit="+e.ExitCode);
             if(kind!=CoreWebView2ProcessFailedKind.RenderProcessExited&&kind!=CoreWebView2ProcessFailedKind.BrowserProcessExited)return;
             engineUnavailable=true;
-            foreach(var job in translationJobs.Values)job.Cancel();
+            foreach(var job in translationJobs.Values)job.Cancel();CancelSpeechJobs();
             if(IsDisposed||Disposing||!IsHandleCreated)return;
             BeginInvoke((Action)(()=>{
                 if(IsDisposed||Disposing)return;

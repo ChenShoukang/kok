@@ -16,6 +16,8 @@ namespace kok {
    {"importFolder",new JobRule{title="导入资料",resume=false}},
    {"importSamples",new JobRule{title="导入资料",resume=false}},
    {"translate",new JobRule{title="翻译",cancel="cancelTranslation",resume=true}},
+   {"generateSubtitles",new JobRule{title="生成字幕",cancel="cancelSpeech",resume=true}},
+   {"installSpeech",new JobRule{title="准备语音组件",cancel="cancelSpeech",resume=true}},
    {"organizeFiles",new JobRule{title="AI 整理",cancel="cancelOrganization",resume=true}},
    {"scanSources",new JobRule{title="扫描文件夹",cancel="cancelSourceScan",resume=true}},
    {"exportMediaEdit",new JobRule{title="导出媒体",cancel="cancelMediaEdit",resume=false}},

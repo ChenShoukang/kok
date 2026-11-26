@@ -34,7 +34,7 @@ TypeScript / 运行时 **32 项通过**，包括需求随消息顺序改变、�
 - 渲染是独立 STA 工作进程，超时或取消停止本任务工作进程。Office 自身失去响应时可能需要用户处理残留会话；不会按名称杀死个人 Office。
 - `rendered=true` 只表示有实际图片；`visualReviewed=false` 明确表示没有完成视觉评审。结构检查不验证事实、引用支撑、图片审美、实际字体替换或所有高级 Office 对象。
 - 密集文字容量和交叠属于估算警告，避免将合理设计直接视为错误；可确定的完整页面外对象需修复后交付。未解析对象会说明限制。
-- 本版没有宣称已完成所有高质量 PPT 要求；图表/素材工具、专业视觉自动评审与更广的兼容样例仍在[详细规划](PROJECT_PLAN_0.14_TO_1.0.md)中。
+- 本版没有宣称已完成所有高质量 PPT 要求；图表/素材工具、专业视觉自动评审与更广的兼容样例仍在[详细规划](archive/PROJECT_PLAN_0.14_TO_1.0.md)中。
 - 语言迁移不会自动提高模型能力或令任意任务成功；任务质量仍由模型、工具、实际验证和可用资源共同决定。照片、视频、音乐、表格和通用电脑操作按各自里程碑继续推进。
 
 Office 适配依据 Microsoft [Presentations.Open](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.presentations.open) 与 [Slide.Export](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slide.export) 接口实现；本机实测范围见上文。

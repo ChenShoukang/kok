@@ -11,7 +11,7 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 namespace kok {public partial class MainWindow {
  internal static readonly string[] LegacyDirectActions={"setWindowAppearance","openPreview","previewWindows","focusPreview","previewReady","previewItemChanged","sendPreviewBehind","dragPreview","resizePreview","maximizePreview","minimizePreview","closePreview","appModeState","setAppMode","library","runVisualEdit","readHelp","importSamples","importDropped","importFiles","importFolder","update","remove","settings","saveVideoCover","fileProperties","aiConfig","runStudyTask","generateVideoOutline","fileDates","bulkClassify","fileChatHistory","clearFileChat","cancelFileChat","chatWithFile","sources","addSource","changeSource","scanSources","cancelSourceScan","organizeFiles","cancelOrganization","applyOrganization","editOrganization","saveAiConfig","aiModels","splitTranslationText","cancelTranslation","translate","exportTranslation","addCollection","deleteCollection","importFont","subtitles","chooseSubtitle","exportReadingNotes","exportReading","read","openExternal","reveal","export","diagnostics","formats"};
- internal static IEnumerable<string> LegacyNames(){return LegacyDirectActions.Concat(ReadingSessionActions).Concat(DocumentTranslationActions).Concat(MusicActions).Concat(CreativeActions);}
+ internal static IEnumerable<string> LegacyNames(){return LegacyDirectActions.Concat(ReadingSessionActions).Concat(SpeechActions).Concat(DocumentTranslationActions).Concat(MusicActions).Concat(CreativeActions);}
  delegate Task<object> ShellAction(MainWindow host,string action,Dictionary<string,object> args,Form owner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs message);
  static readonly Dictionary<string,ShellAction> ShellActions=new Dictionary<string,ShellAction>{{"setWindowAppearance",(host,action,args,owner,preview,message)=>host.ShellAction0(action,args,owner,preview,message)},
 {"openPreview",(host,action,args,owner,preview,message)=>host.ShellAction1(action,args,owner,preview,message)},
@@ -79,6 +79,7 @@ namespace kok {public partial class MainWindow {
  async Task<object> ExecuteLegacy(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){
   ShellAction handler;if(ShellActions.TryGetValue(action,out handler))return await handler(this,action,a,dialogOwner,preview,e);
   if(ReadingSessionActions.Contains(action))return await HandleReadingSessionAction(action,a);
+  if(SpeechActions.Contains(action))return await HandleSpeechAction(action,a,dialogOwner);
   if(DocumentTranslationActions.Contains(action))return await HandleDocumentTranslationAction(action,a,dialogOwner);
   if(MusicActions.Contains(action))return await HandleMusicAction(action,a);
   if(CreativeActions.Contains(action))return await HandleCreativeAction(action,a,dialogOwner);
@@ -139,7 +140,7 @@ namespace kok {public partial class MainWindow {
  async Task<object> ShellAction13(string action,Dictionary<string,object> a,Form dialogOwner,PreviewWindow preview,CoreWebView2WebMessageReceivedEventArgs e){object result=null;do {
  {
                         library.SetAppMode(StringArg(a,"mode"),a.ContainsKey("acknowledged")&&Convert.ToBoolean(a["acknowledged"]));
-                        if(!library.AiEnabled){if(jobs!=null)jobs.StopScope();CancelAgentRun();if(musicLookupCancellation!=null)musicLookupCancellation.Cancel();foreach(var job in translationJobs.Values.ToArray())job.Cancel();if(fileChatCancellation!=null)fileChatCancellation.Cancel();if(organizationCancellation!=null)organizationCancellation.Cancel();if(modelListCancellation!=null)modelListCancellation.Cancel();if(folderCancellation!=null)folderCancellation.Cancel();organizationPreview=null;}
+                        if(!library.AiEnabled){if(jobs!=null)jobs.StopScope();CancelAgentRun();CancelSpeechJobs();if(musicLookupCancellation!=null)musicLookupCancellation.Cancel();foreach(var job in translationJobs.Values.ToArray())job.Cancel();if(fileChatCancellation!=null)fileChatCancellation.Cancel();if(organizationCancellation!=null)organizationCancellation.Cancel();if(modelListCancellation!=null)modelListCancellation.Cancel();if(folderCancellation!=null)folderCancellation.Cancel();organizationPreview=null;}
                         result=library.ModeState();break;
                     }
                     

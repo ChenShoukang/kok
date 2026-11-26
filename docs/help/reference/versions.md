@@ -4,7 +4,7 @@
 
 ## v0.16.3 开发候选（未发布）
 
-当前暂停发行，先完成 [v0.16 整体收尾](../../V016_COMPLETION_CHECKLIST.md)。最近公开版为 v0.16.2。
+当前暂停发行，先完成 [v0.16 整体收尾](../../archive/V016_COMPLETION_CHECKLIST.md)。最近公开版为 v0.16.2。
 
 - 复杂文件表达、长度和自定义章节可补入当前要求；中途修改保留未提及要求，暂停恢复沿用已保存的版本。
 - 默认新任务通过原生工具保存成品，框架临时文件不能代替实际交付。
@@ -34,7 +34,7 @@
 - 工作区后台命令需逐项批准，可查看真实完成状态、退出码与文件结果；中断后不自动重跑。
 - 能力与权限中显示九类能力的实际状态，视频、音乐生成和电脑操作等按后续计划推进。
 
-[本版验证与边界](../../VALIDATION_0.14.0.md) · [后续计划](../../PROJECT_PLAN_0.14_TO_1.0.md) · [发布页](https://github.com/ChenShoukang/kok/releases)
+[本版验证与边界](../../VALIDATION_0.14.0.md) · [后续计划](../../archive/PROJECT_PLAN_0.14_TO_1.0.md) · [发布页](https://github.com/ChenShoukang/kok/releases)
 
 ## v0.13.0 Preview
 

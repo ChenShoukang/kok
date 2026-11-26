@@ -2,7 +2,7 @@
 
 ## v0.16.3 · In development, unpublished
 
-- Publication is on hold at the user's request. The main branch disables publishing while the [v0.16 completion checklist](docs/V016_COMPLETION_CHECKLIST.md) is implemented and verified.
+- Publication is on hold at the user's request. The main branch disables publishing while the [v0.16 completion checklist](docs/archive/V016_COMPLETION_CHECKLIST.md) is implemented and verified.
 
 - OS01 first batch reuses existing LangChain tools and one Zod schema for optional typed refinements grounded in the latest user message, with independent revisions and no mandatory extra planner round.
 - Canceling or replacing an active deliverable requires individual confirmation of the host's before-and-after preview. A paused task restores the same proposal. Later refinements respect previously canceled files.
@@ -59,7 +59,7 @@
 - Add individually approved background command jobs with durable IDs, local waits, cancellation, actual exit codes and declared output assets. Results are encrypted; interrupted jobs never replay automatically after restart.
 - Show truthful status for all nine capability domains, including music. Engines that are still planned are not advertised as available.
 - Prevent delayed memory refreshes from reopening a closed dialog; wrap command output and show declared output paths in the job view.
-- Add migration, actual process execution, output asset and desktop integration coverage. See [validation and limits](docs/VALIDATION_0.14.0.md) and the [development plan](docs/PROJECT_PLAN_0.14_TO_1.0.md).
+- Add migration, actual process execution, output asset and desktop integration coverage. See [validation and limits](docs/VALIDATION_0.14.0.md) and the [development plan](docs/archive/PROJECT_PLAN_0.14_TO_1.0.md).
 
 ## v0.13.0 · Preview
 

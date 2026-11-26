@@ -36,11 +36,11 @@ namespace kok {
   static Task<object> AgentStorage(ModuleContext c,string name,Dictionary<string,object> a){object result;if(name=="agentSessions")result=c.Library.ReadAgentSessions();else if(name=="saveAgentSessions"){c.Library.SaveAgentSessions(ModuleContext.Text(a,"text"));result=true;}else if(name=="agentPatch"){c.Library.ApplyAgentChanges(AgentTaskState.Get<List<AgentChange>>(a,"changes"));result=true;}else if(name=="agentCreatedStamp")result=c.Library.AgentCreatedStamp(ModuleContext.Text(a,"id"));else{c.Library.UndoAgentCreated(ModuleContext.Text(a,"id"),ModuleContext.Text(a,"stamp"));result=true;}return Task.FromResult(result);}
  }
  internal static class LegacyRequirements {
-  static readonly string[] ai={"aiConfig","saveAiConfig","aiModels","translate","organizeFiles","chatWithFile","applyOrganization","runStudyTask","generateVideoOutline","runVisualEdit","lookupMusic"};
-  static readonly string[] network={"aiModels","translate","organizeFiles","chatWithFile","runStudyTask","generateVideoOutline","runVisualEdit","lookupMusic"};
+  static readonly string[] ai={"aiConfig","saveAiConfig","aiModels","translate","organizeFiles","chatWithFile","applyOrganization","runStudyTask","generateVideoOutline","runVisualEdit","lookupMusic","speechConfig","saveSpeechConfig","chooseSpeechFile","installSpeech","generateSubtitles"};
+  static readonly string[] network={"aiModels","translate","organizeFiles","chatWithFile","runStudyTask","generateVideoOutline","runVisualEdit","lookupMusic","installSpeech","generateSubtitles"};
   static readonly string[] normal={"sources","addSource","changeSource","scanSources"};
   public static bool Emergency(string n){return n.StartsWith("cancel",StringComparison.Ordinal)||n=="diagnostics";}
   public static Need For(string n){if(Emergency(n))return Need.None;Need need=Need.None;if(ai.Contains(n))need|=Need.Ai|Need.NormalLibrary;if(network.Contains(n))need|=Need.Network|Need.NormalLibrary;if(normal.Contains(n))need|=Need.NormalLibrary;return need;}
-  public static bool Writes(string n){return !new[]{"diagnostics","library","formats","previewWindows","fileProperties","readHelp","appModeState","aiConfig","sources","subtitles","creativeSource","creativeMediaState","fileChatHistory","musicOrganizationInput","readTranslationView","translationDocument","probeCreativeMedia"}.Contains(n);}
+  public static bool Writes(string n){return !new[]{"diagnostics","library","formats","previewWindows","fileProperties","readHelp","appModeState","aiConfig","sources","subtitles","speechConfig","creativeSource","creativeMediaState","fileChatHistory","musicOrganizationInput","readTranslationView","translationDocument","probeCreativeMedia"}.Contains(n);}
  }
 }

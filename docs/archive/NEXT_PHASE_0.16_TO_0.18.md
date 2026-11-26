@@ -10,7 +10,7 @@
 
 ## 首批实施进展：v0.16.1
 
-已实施需求取消/替换修复、未执行提案取代、严格模型工具恢复协议、稳定读取循环防护、完全相同成功回执的 HTTP 投影和时间/用量诊断。18 项确定性规划检查由 11/18 到 18/18；3 个真实 DeepSeek 调整场景最终交付通过，本轮累计 16 次请求，含前期 3 次协议错误。范围、测试和限制见[v0.16.1 验证](VALIDATION_0.16.1.md)。
+已实施需求取消/替换修复、未执行提案取代、严格模型工具恢复协议、稳定读取循环防护、完全相同成功回执的 HTTP 投影和时间/用量诊断。18 项确定性规划检查由 11/18 到 18/18；3 个真实 DeepSeek 调整场景最终交付通过，本轮累计 16 次请求，含前期 3 次协议错误。范围、测试和限制见[v0.16.1 验证](../VALIDATION_0.16.1.md)。
 
 这是 R01/R02/R03/R05/R06 的首批实现及 R07 的测量结果；完整两轮真实评测、更广的缺项修复和上下文优化继续推进。下文的整体阶段门槛保持待验收，不能因本批修复通过而全部勾选。
 
@@ -41,7 +41,7 @@ kok 已有可用的 TypeScript Agent 内核、原生文件/进程工具、代码
 | 照片导出与提示存在 8192/4096 px 不一致 | I02 用真实图片打通预览、导出、提示及格式文档 |
 | 本地网页仅支持受约束的本机来源 | 远程网页、下载、上传与桌面操作需要单独实现和验证 |
 
-依据：[v0.16 验证](VALIDATION_0.16.0.md)、[业务迁移](AGENT_TYPESCRIPT_0.16.0.md)、[v0.15 边界](VALIDATION_0.15.0.md)。性能瓶颈、模型之间的效率差异、新壳的资源收益都属于待测假设。
+依据：[v0.16 验证](../VALIDATION_0.16.0.md)、[业务迁移](../AGENT_TYPESCRIPT_0.16.0.md)、[v0.15 边界](../VALIDATION_0.15.0.md)。性能瓶颈、模型之间的效率差异、新壳的资源收益都属于待测假设。
 
 ## 3. 目标架构和实际修改入口
 
@@ -67,16 +67,16 @@ flowchart TD
 
 | 工作 | 已有入口 | 修改原则 |
 | --- | --- | --- |
-| 需求与工具范围 | [planning.ts](../runtime/research/src/business/planning.ts)、[contracts.ts](../runtime/research/src/contracts.ts) | 基于已有契约演进；新字段有默认值和兼容样例 |
-| 成果、来源与验收 | [review.ts](../runtime/research/src/business/review.ts)、[completion.ts](../runtime/research/src/business/completion.ts) | 接收真实事实；明确哪些是测量、估计或模型评审 |
-| 模型与上下文 | [kernel.ts](../runtime/research/src/kernel.ts)、[worker.ts](../runtime/research/src/worker.ts)、[checkpoints.ts](../runtime/research/src/checkpoints.ts) | 保留公开 SDK 接口、用量许可和中断恢复 |
-| 业务桥 | [business-worker.ts](../runtime/research/src/business-worker.ts)、[AgentBusinessCore.cs](../src/AgentBusinessCore.cs) | 先测量，再改进程生命周期；不增加模型循环 |
-| 任务接续 | [AgentContinuation.cs](../src/AgentContinuation.cs) | 只继承可信分支和当前作用域；重新核对当前文件版本 |
-| 后台命令 | [AgentCommandJobs.cs](../src/AgentCommandJobs.cs)、[AgentExecution.cs](../src/AgentExecution.cs) | 等待/取消不消耗额外模型调用；确认真实输出 |
-| PPT | [AgentPresentationXml.cs](../src/AgentPresentationXml.cs)、[PresentationRenderer.cs](../src/PresentationRenderer.cs) | 定点修改保留无关内容；渲染与源版本绑定 |
-| 照片 | 保留照片浏览与基础缩放旋转；旧照片编辑器已于 v0.17.0 精简移除，PDF 标注仍复用 [canvas-editing.js](../ui/canvas-editing.js) | 如后续需要修图能力，再以独立执行器按需接入 |
-| 媒体 | [MediaSequence.cs](../src/MediaSequence.cs)、[media-timeline.js](../ui/media-timeline.js) | 复用探测/导出，逐步加入结构化时间线与作业 |
-| 界面与结果 | [agent.mjs](../ui/modules/agent.mjs)、[agent-presentation-view.mjs](../ui/modules/agent-presentation-view.mjs) | 展示已保存成果、缺项与可继续修改的入口 |
+| 需求与工具范围 | [planning.ts](../../runtime/research/src/business/planning.ts)、[contracts.ts](../../runtime/research/src/contracts.ts) | 基于已有契约演进；新字段有默认值和兼容样例 |
+| 成果、来源与验收 | [review.ts](../../runtime/research/src/business/review.ts)、[completion.ts](../../runtime/research/src/business/completion.ts) | 接收真实事实；明确哪些是测量、估计或模型评审 |
+| 模型与上下文 | [kernel.ts](../../runtime/research/src/kernel.ts)、[worker.ts](../../runtime/research/src/worker.ts)、[checkpoints.ts](../../runtime/research/src/checkpoints.ts) | 保留公开 SDK 接口、用量许可和中断恢复 |
+| 业务桥 | [business-worker.ts](../../runtime/research/src/business-worker.ts)、[AgentBusinessCore.cs](../../src/AgentBusinessCore.cs) | 先测量，再改进程生命周期；不增加模型循环 |
+| 任务接续 | [AgentContinuation.cs](../../src/AgentContinuation.cs) | 只继承可信分支和当前作用域；重新核对当前文件版本 |
+| 后台命令 | [AgentCommandJobs.cs](../../src/AgentCommandJobs.cs)、[AgentExecution.cs](../../src/AgentExecution.cs) | 等待/取消不消耗额外模型调用；确认真实输出 |
+| PPT | [AgentPresentationXml.cs](../../src/AgentPresentationXml.cs)、[PresentationRenderer.cs](../../src/PresentationRenderer.cs) | 定点修改保留无关内容；渲染与源版本绑定 |
+| 照片 | 保留照片浏览与基础缩放旋转；旧照片编辑器已于 v0.17.0 精简移除，PDF 标注仍复用 [canvas-editing.js](../../ui/canvas-editing.js) | 如后续需要修图能力，再以独立执行器按需接入 |
+| 媒体 | [MediaSequence.cs](../../src/MediaSequence.cs)、[media-timeline.js](../../ui/media-timeline.js) | 复用探测/导出，逐步加入结构化时间线与作业 |
+| 界面与结果 | [agent.mjs](../../ui/modules/agent.mjs)、[agent-presentation-view.mjs](../../ui/modules/agent-presentation-view.mjs) | 展示已保存成果、缺项与可继续修改的入口 |
 
 新增逻辑目录可在必要时设为 `runtime/research/src/capabilities/`、`services/` 和 `adapters/`，它们是建议位置，目前不代表已经存在。暂保留 `runtime/research` 路径和已发布协议名称，避免无收益的全仓更名。
 
@@ -171,11 +171,11 @@ R01 先固定评价口径；R02–R06 依据基线中的真实失败逐项实施
 
 ## 5. v0.16.2–v0.17：报告和 PPT 的实际质量
 
-v0.16.3 落实 OS01 的首批有类型需求补齐、版本与用户原话校验、幂等恢复及当前验收保护，并通过公开 SDK 中间件限制临时文件成品替代；见[实现与边界](VALIDATION_0.16.3.md)。不是 OS01 全面替换或 OS02 Pi 运行时接入。
+v0.16.3 落实 OS01 的首批有类型需求补齐、版本与用户原话校验、幂等恢复及当前验收保护，并通过公开 SDK 中间件限制临时文件成品替代；见[实现与边界](../VALIDATION_0.16.3.md)。不是 OS01 全面替换或 OS02 Pi 运行时接入。
 
 实施方法按[开源复用优先路线](OPEN_SOURCE_REUSE_PLAN.md)调整：先推进 OS01 有类型的需求变更和 OS02 公开会话机制对照，专业工具优先复用 SDK/worker；以真实评测选择替换项，避免继续把关键词规则作为长期主架构。
 
-v0.16.2 首批实现：Q01 的当前文本引文定位、版本及真实阅读记录校验，含已保存报告原句定位；Q02 的必需章节标题/正文检查和主机缺项反馈。新增完整任务真实模型评测入口。各项实测、旧任务兼容与剩余限制见 [v0.16.2 验证](VALIDATION_0.16.2.md)。语义支撑判读、用途/受众的完整契约、PPT 设计/图表/视觉评审仍待后续，不将 Q01/Q02 整体标为完成。
+v0.16.2 首批实现：Q01 的当前文本引文定位、版本及真实阅读记录校验，含已保存报告原句定位；Q02 的必需章节标题/正文检查和主机缺项反馈。新增完整任务真实模型评测入口。各项实测、旧任务兼容与剩余限制见 [v0.16.2 验证](../VALIDATION_0.16.2.md)。语义支撑判读、用途/受众的完整契约、PPT 设计/图表/视觉评审仍待后续，不将 Q01/Q02 整体标为完成。
 
 | ID / 优先级 | 工作与可交付结果 | 依赖 | 验收 |
 | --- | --- | --- | --- |

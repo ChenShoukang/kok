@@ -8,7 +8,7 @@
 
 [下载已发布版本](https://github.com/ChenShoukang/kok/releases) · [帮助中心](docs/help/index.md) · [使用指南](docs/GUIDE.md) · [English](README.en.md) · [格式支持](docs/FORMATS.md)
 
-**v0.16 开发中，当前候选 0.16.3，暂不发布。** 最近公开版本为 v0.16.2。按[整体收尾清单](docs/V016_COMPLETION_CHECKLIST.md)继续完善完成率、效率和成品质量；当前已用现有 LangChain / Zod 接通结构化要求、用户原话、版本与恢复，简单任务不固定增加规划回合。[当前实现与边界](docs/VALIDATION_0.16.3.md) · [开源复用路线](docs/OPEN_SOURCE_REUSE_PLAN.md) · [近期执行计划](docs/NEXT_PHASE_0.16_TO_0.18.md) · [版本记录](CHANGELOG.md)
+**v0.17 开发中，暂不发布。** `v0.16.3-baseline` 已冻结为基线；当前按[新路线图（v0.17 → v1.0）](ROADMAP.md)与[M0–M8 里程碑清单](docs/MILESTONES_0.17_TO_1.0.md)推进代码瘦身、Electron 新壳切换与多领域 TypeScript 执行器建设。[历史验证记录](docs/VALIDATION_0.16.3.md) · [版本记录](CHANGELOG.md)
 
 ![kok 我的作品，使用内置原创示例](docs/screenshots/works-zh.png)
 
