@@ -10,12 +10,13 @@ export interface PlanningInput {
   requirementsVersion?: number; requirementUpdates?: RequirementUpdate[];
   scope: { mode: string; ids?: string[] }; explicitTools: string[] | null;
   features: { memory: boolean; delegation: boolean; sandbox: boolean; search: boolean; parent: boolean };
-  environment: { workspace: boolean; rendering: boolean; tools: string[]; selectedFormats: string[] };
+  environment: { workspace: boolean; rendering: boolean; imageProject?: boolean; tools: string[]; selectedFormats: string[] };
   context: { taskId: string; goal: string; domain: string; workspaceId: string; files: string[] };
 }
 export const actions = (text: string): string => text.replace(/(?:不要|请勿|无需|无须|不必|不得|禁止|不再|避免|不用|不需要|不创建|不新建|不新增|不生成|不制作|不输出|不导出|不保存|不做|不写|不改|不修改|不编辑|不渲染|别(?=[做创写用生保改加删动])|\bdo\s+not\b|\bdon['’]t\b|\bnever\b|\bwithout\b|\bno\s+need\s+to\b)[^。！？；;，,\.\r\n]*?(?=而是|但是|但要|instead|\bbut\b|\bhowever\b|[。！？；;，,\.\r\n]|$)/gi, clause => ' '.repeat(clause.length));
 const pres = /PPTX?|PowerPoint|presentations?|slides?|\bdeck\b|幻灯|演示文稿|演示稿|课件|演示/i;
 const doc = /报告|文档|文章|纪要|总结|摘要|笔记|方案|简报|讲稿|说明|手册|备忘|记录|清单|report|document|essay|summary|memo|brief|notes?|article|proposal/i;
+const spreadsheet = /工作簿|工作表|电子表格|单元格|表格|\b(?:xlsx|csv|excel|spreadsheet|workbook|worksheet)\b/i;
 const create = /生成|制作|创建|新建|起草|撰写|写|整理成|汇总成|输出|保存|另存|导出|做成|交付|convert|create|make|build|generate|save|export|write|draft|compose|produce|deliver/i;
 const edit = /修改|改成|改为|改到|替换|修订|更正|编辑|改写|重写|润色|排版|扩写|精简|缩短|删除|插入|追加|添加|增加|补充|更新|调整|续写|replace|revise|edit|change|update|remove|delete|insert|append|rewrite|polish|adjust/i;
 const metadata = /标签|分类|收藏|备注|重命名|文件名|移入|移出|归档|\b(?:notes?|tags?|collections?|favorites?)\b/i;
@@ -32,6 +33,15 @@ const number = (value: string): number => {
   const parts = value.split('十'); return parts.length === 2 ? (parts[0] ? digits[parts[0]] || 0 : 1) * 10 + (digits[parts[1]] || 0) : digits[value] || 0;
 };
 const empty = (allowed: string[]): Contract => ({ RequiresDocument: false, RequiresPresentation: false, RequiredDocumentFormat: '', RequestedPages: 0, MinLength: 0, MaxLength: 0, LengthUnit: 0, RequiresTargetedEdit: false, EditVersionHint: '', RequiresFullSourceCoverage: false, RequiredSourceIds: [...allowed], RequiredSections: [], ForbiddenArtifacts: [], ChatOnly: false, RequiredCount: 1, CodeVerification: null, Purpose: '', Audience: '' });
+
+function createsSpreadsheet(clause: string): boolean {
+  const verb = create.exec(clause);
+  if (!verb) return false;
+  const target = clause.slice(verb.index + verb[0].length)
+    .split(/根据|基于|参考|来自|包含|附带|\b(?:from|based on|using|containing|with)\b/i, 1)[0];
+  return /工作簿|电子表格|\b(?:xlsx|csv|spreadsheet|workbook)\b/i.test(target)
+    && !/\b(?:DOCX|MD|TXT|Markdown)\b/i.test(target);
+}
 
 // Only explicit section lists become acceptance criteria. Ordinary lists of facts are not headings.
 function sectionEvents(raw: string) {
@@ -95,9 +105,13 @@ export function deriveContract(input: PlanningInput): Contract {
     if (!raw) continue;
     const positive = actions(raw).replace(/(?:已经|刚刚|刚才|上次|之前|此前|已)(?:生成|创建|制作|保存|导出|写好|写完)|\b(?:already|previously)\s+(?:created|generated|saved|exported|written)\b/gi, reference => ' '.repeat(reference.length));
     const clauses = positive.split(/[，,。；;\n]|并|同时|以及|另外|\band\b|\balso\b/i);
-    const positiveDoc = clauses.some(clause => create.test(clause) && doc.test(clause) && !pres.test(clause)) || /(?:保存|创建|生成|写|导出|create|write|save|export)[^。\n]{0,40}\b(?:DOCX|Markdown|MD|TXT)\b/i.test(positive);
+    const positiveDoc = clauses.some(clause => create.test(clause) && doc.test(clause) && !pres.test(clause) && !createsSpreadsheet(clause)) || /(?:保存|创建|生成|写|导出|create|write|save|export)[^。\n]{0,40}\b(?:DOCX|Markdown|MD|TXT)\b/i.test(positive);
     const requestedPages = deckPageCount(positive, input.requirementsVersion === 1);
-    const bodyAction = positive.split(/[，,。；;、\n]/).some(part => { const action = part.replace(/最终修订|最新修订|修订版/g, '资料版本'); return !specificationOnly(action) && edit.test(action) && (!metadata.test(action) || body.test(action)) && (/这份|该份|上述|刚才|已有|现有|原文|文档|报告|幻灯片|第\s*\d+\s*(?:页|段|章)|existing|current|this|selected/i.test(action) || body.test(action)); });
+    const bodyAction = positive.split(/[，,。；;、\n]/).some(part => {
+      const action = part.replace(/最终修订|最新修订|修订版/g, '资料版本');
+      if (spreadsheet.test(action) && !doc.test(action) && !pres.test(action)) return false;
+      return !specificationOnly(action) && edit.test(action) && (!metadata.test(action) || body.test(action)) && (/这份|该份|上述|刚才|已有|现有|原文|文档|报告|幻灯片|第\s*\d+\s*(?:页|段|章)|existing|current|this|selected/i.test(action) || body.test(action));
+    }) || Boolean(input.environment?.imageProject && /修改|调整|移动|上移|下移|改字|换成|\b(?:move|edit|adjust|change|revise|replace)\b/i.test(positive));
     const readingReference = /读取|阅读|读完|回读|检查|核对|分析|解读|\b(?:read|inspect|check|review|analy[sz]e)\b/i.test(positive);
     const makePresentation = clauses.some(clause => pres.test(clause) && (create.test(clause) || /做\s*(?:一[份套个]|[0-9一二三四五六七八九十两]+\s*页)?\s*(?:PPT|幻灯片|演示文稿)|^\s*(?:请|帮我|给我)?\s*(?:要|来)[^。；;\n]{0,20}(?:PPT|幻灯片|演示文稿)/i.test(clause)));
     const positivePres = pres.test(positive) && (makePresentation || requestedPages > 0 && !bodyAction && !readingReference);
@@ -157,7 +171,13 @@ export function deriveContract(input: PlanningInput): Contract {
       result = applyRequirementChanges(result, update.changes); if (update.changes.fullRead !== undefined) fullRead = update.changes.fullRead;
     }
   }
-  result.RequiresFullSourceCoverage = fullRead ?? ((result.RequiresDocument || result.RequiresPresentation) && input.scope.mode === 'selected' && input.allowed.length > 0 && source.test(messages.join('\n')) && !sample.test(messages.join('\n')));
+  const requestedText = messages.join('\n');
+  const formats = input.environment?.selectedFormats || [];
+  const anchoredWorkbook = formats.length > 0
+    && formats.every(format => format === 'XLSX' || format === 'CSV')
+    && /单元格|工作表|选区|(?<![A-Za-z])(?:cell|worksheet|range)\b/i.test(requestedText);
+  result.RequiresFullSourceCoverage = fullRead ?? ((result.RequiresDocument || result.RequiresPresentation) && input.scope.mode === 'selected'
+    && input.allowed.length > 0 && source.test(requestedText) && !sample.test(requestedText) && !anchoredWorkbook);
   if (!result.RequiresDocument) { result.RequiredDocumentFormat = ''; result.RequiredSections = []; } if (!result.RequiresTargetedEdit) result.EditVersionHint = '';
   if (input.intent === 'discuss' || input.approvalPolicy === 'read_only') result = { ...empty(input.allowed), RequiresFullSourceCoverage: result.RequiresFullSourceCoverage, RequiredSourceIds: result.RequiredSourceIds, Purpose: result.Purpose, Audience: result.Audience };
   return result;
@@ -189,6 +209,10 @@ export function planTask(input: PlanningInput) {
   if (isDoc) selected.add('inspect_document'); if (isDeck) selected.add('inspect_presentation');
   const pureCode = isCode && !contract.RequiresDocument && !contract.RequiresPresentation && !input.environment.selectedFormats.length && !isDeck && !/资料库|所选资料|所选文档|根据[^。\n]{0,50}(?:资料|报告|文档)/.test(text);
   if (pureCode) { selected.clear(); add(['calculate', 'recall_result', 'update_plan', 'finish_task']); }
+  if (spreadsheet.test(text) || input.environment.selectedFormats.some(format => format === 'XLSX' || format === 'CSV')) {
+    selected.add('read_spreadsheet');
+    if (!readonly && !contract.ChatOnly) add(['create_spreadsheet', 'edit_spreadsheet', 'recalculate_sheet']);
+  }
   if (input.features.memory) add(readonly ? ['search_memory'] : ['search_memory', 'remember_memory']);
   if (input.features.delegation && !readonly && !input.features.parent) add(['delegate_task', 'delegate_parallel']);
   if (input.features.sandbox && !readonly) selected.add('run_code'); if (input.features.search) add(['web_search', 'fetch_url']);
@@ -198,6 +222,11 @@ export function planTask(input: PlanningInput) {
   add(readonly ? ['list_mcp_tools'] : ['list_mcp_tools', 'mcp_call']);
   if (!contract.RequiresDocument && !contract.RequiresTargetedEdit) selected.delete('create_document');
   if (!contract.RequiresPresentation && !contract.RequiresTargetedEdit) for (const name of ['create_presentation', 'copy_presentation']) selected.delete(name);
+  if (input.environment.imageProject) {
+    selected.clear();
+    add(['read_image_project', 'update_plan', 'finish_task']);
+    if (!readonly && !contract.ChatOnly) selected.add('edit_image_project');
+  }
   let tools = input.explicitTools ? [...new Set(input.explicitTools)] : [...selected]; tools = tools.filter(name => input.environment.tools.includes(name));
   return { version: 1, language: 'TypeScript', contract, tools, context, coding: pureCode, renderingRequired: renderingRequired([input.goal, ...input.adjustments]) };
 }

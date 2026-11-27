@@ -1,5 +1,5 @@
 param(
-    [string[]]$Suites = @('ui', 'works-navigation', 'agent-home-layout', 'agent-reviews', 'agent-evidence'),
+    [string[]]$Suites = @('ui', 'works-navigation', 'agent-home-layout', 'agent-reviews', 'agent-evidence', 'spreadsheet', 'spreadsheet-links', 'image-projects', 'image-agent'),
     [string]$AuditDirectory
 )
 $ErrorActionPreference = 'Stop'
@@ -24,15 +24,22 @@ foreach ($suite in $Suites) {
     [IO.File]::WriteAllText((Join-Path $profile 'library.json'), ($database | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
 
     $previousAgentRuntime = $env:KOK_AGENT_RUNTIME
-    $env:KOK_AGENT_RUNTIME = if ($suite -in @('agent-research', 'agent-foundation', 'agent-coding', 'agent-browser', 'agent-reviews', 'agent-evidence', 'agent-requirements', 'agent-requirement-change')) { 'research' } else { 'native' }
-    $process = Start-Process -FilePath $electronExe -ArgumentList @('--remote-debugging-port=9225', ('"' + $shellDir + '"'), '--kok-debug', '--test-silent', '--data-dir', ('"' + $profile + '"')) -PassThru -WindowStyle Hidden
+    $previousCdpEndpoint = $env:KOK_TEST_CDP_ENDPOINT
+    $env:KOK_AGENT_RUNTIME = if ($suite -in @('agent-research', 'agent-foundation', 'agent-coding', 'agent-browser', 'agent-reviews', 'agent-evidence', 'agent-requirements', 'agent-requirement-change', 'spreadsheet', 'spreadsheet-links', 'image-agent')) { 'research' } else { 'native' }
+    $chromiumProfile = Join-Path $profile 'chromium'
+    $portFile = Join-Path $chromiumProfile 'DevToolsActivePort'
+    $process = Start-Process -FilePath $electronExe -ArgumentList @('--remote-debugging-port=0', ('--user-data-dir="' + $chromiumProfile + '"'), ('"' + $shellDir + '"'), '--kok-debug', '--test-silent', '--data-dir', ('"' + $profile + '"')) -PassThru -WindowStyle Hidden
     $env:KOK_TEST_PROFILE = $profile
     try {
         $ready = $false
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             if ($process.HasExited) { break }
             try {
-                $targets = Invoke-RestMethod -Uri 'http://127.0.0.1:9225/json/list' -TimeoutSec 1
+                if (-not (Test-Path -LiteralPath $portFile)) { Start-Sleep -Milliseconds 250; continue }
+                $port = Get-Content -LiteralPath $portFile -TotalCount 1
+                if ($port -notmatch '^\d{1,5}$') { Start-Sleep -Milliseconds 250; continue }
+                $env:KOK_TEST_CDP_ENDPOINT = "http://127.0.0.1:$port"
+                $targets = Invoke-RestMethod -Uri "$env:KOK_TEST_CDP_ENDPOINT/json/list" -TimeoutSec 1
                 if (@($targets | Where-Object { $_.type -eq 'page' -and $_.url -match 'app\.kok\.local' }).Count -gt 0) { $ready = $true; break }
             } catch {}
             Start-Sleep -Milliseconds 250
@@ -47,6 +54,7 @@ foreach ($suite in $Suites) {
         Write-Output ("ELECTRON SUITE PASS: " + $suite)
     } finally {
         $env:KOK_AGENT_RUNTIME = $previousAgentRuntime
+        $env:KOK_TEST_CDP_ENDPOINT = $previousCdpEndpoint
         Remove-Item Env:KOK_TEST_PROFILE -ErrorAction SilentlyContinue
         try {
             $owned = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
@@ -55,9 +63,6 @@ foreach ($suite in $Suites) {
                 if (-not $owned.WaitForExit(3000)) { Stop-Process -Id $owned.Id -Force -ErrorAction SilentlyContinue }
             }
         } catch {}
-        for ($attempt = 0; $attempt -lt 20; $attempt++) {
-            try { Invoke-RestMethod -Uri 'http://127.0.0.1:9225/json/version' -TimeoutSec 1 | Out-Null; Start-Sleep -Milliseconds 150 } catch { break }
-        }
     }
 }
 Write-Output ("Electron audit completed: " + $auditRoot)

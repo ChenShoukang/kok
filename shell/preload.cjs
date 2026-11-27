@@ -40,3 +40,4 @@ const webviewShim = {
 };
 
 contextBridge.exposeInMainWorld('kokWebview', webviewShim);
+contextBridge.exposeInMainWorld('kokImageProjects', true);

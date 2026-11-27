@@ -7,6 +7,7 @@ export interface Shape { id: string; kind: string; text: string; x: number; y: n
 export interface SectionCheck { title: string; status: 'present' | 'missing' | 'empty'; line: number; bodyCharacters: number }
 export interface ReviewInput {
   id: string; kind: 'document' | 'presentation'; fileVersion: string; text?: string; recovery?: boolean; sections?: string[];
+  wordHeadings?: { title: string; start: number; depth: number }[] | null;
   format?: string; measurements?: { hanzi: number; characters: number; words: number };
   requirement?: { minChars: number; maxChars: number; lengthUnit: number; requiredFormat: string; purpose?: string; audience?: string } | null;
   deck?: { width: number; height: number; unsupported: number; slides: { shapes: Shape[] }[] };
@@ -39,15 +40,22 @@ export function reviewArtifact(input: ReviewInput) {
     report.scope = '结构与文本检查，不验证事实正确性或 DOCX 分页外观。';
     const sections = [...new Set(input.sections || [])], key = (value: string) => value.trim().replace(/[：:]$/, '').replace(/\s+/g, ' ').toLowerCase();
     const lines = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+    const wordHeadings = new Map(input.wordHeadings?.map(heading => [heading.start, heading]));
+    const lineStarts = wordHeadings.size ? [0, ...Array.from(text.matchAll(/\r\n|\r|\n/g), match => match.index + match[0].length)] : [];
     const headings: { title: string; line: number; level: number }[] = []; let fence = '', fenceLength = 0;
     lines.forEach((raw, index) => {
       const line = raw.trim(), fenced = line.match(/^(`{3,}|~{3,})/);
       if (fenced) { if (!fence) { fence = fenced[1][0]; fenceLength = fenced[1].length; } else if (fenced[1][0] === fence && fenced[1].length >= fenceLength) fence = ''; return; }
       if (fence) return;
+      const wordHeading = wordHeadings.get(lineStarts[index]);
+      if (wordHeading && key(wordHeading.title) === key(line)) {
+        headings.push({ title: wordHeading.title, line: index, level: wordHeading.depth + 1 });
+        return;
+      }
       const markdown = line.match(/^(#{1,6})\s+(.+?)(?:\s+#+)?$/);
       const numbered = line.match(/^(?:第[一二三四五六七八九十百\d]+[章节]\s*|[一二三四五六七八九十百]+[、.．]\s*|[（(][一二三四五六七八九十百\d]+[）)]\s*|\d+(?:\.\d+)*[.．、]\s+)(.+)$/);
       if (markdown) headings.push({ title: markdown[2].trim(), line: index, level: markdown[1].length });
-      else if (numbered) headings.push({ title: numbered[1].trim(), line: index, level: 2 });
+      else if (numbered && !wordHeadings.size) headings.push({ title: numbered[1].trim(), line: index, level: 2 });
       // DOCX/TXT often have plain headings. A standalone exact required title is still required.
       else if (sections.some(section => key(section) === key(line))) headings.push({ title: line, line: index, level: 2 });
     });

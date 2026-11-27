@@ -29,6 +29,26 @@ test('business: requested delivery of a DOCX report and PPT retains both actual 
  const contract=deriveContract(input('交付一份400-600汉字的DOCX活动报告，以及8页可编辑PPT（含封面）。'));
  assert.equal(contract.RequiresDocument,true);assert.equal(contract.RequiresPresentation,true);assert.equal(contract.RequiredDocumentFormat,'DOCX');assert.equal(contract.RequestedPages,8);assert.equal(contract.MinLength,400);assert.equal(contract.MaxLength,600);
 });
+test('business: a CSV checklist uses spreadsheet tools without demanding a DOCX artifact',()=>{
+ const goal='把所选 XLSX 的预算工作表 B2 改为 35，最后创建报价清单 CSV。';
+ const scenario=input(goal,{environment:{workspace:false,rendering:false,tools:[...names,'read_spreadsheet','edit_spreadsheet','create_spreadsheet','recalculate_sheet'],selectedFormats:['XLSX']}});
+ const plan=planTask(scenario);
+ assert.equal(plan.contract.RequiresDocument,false);
+ assert.equal(plan.contract.RequiresTargetedEdit,false);
+ for(const tool of ['read_spreadsheet','edit_spreadsheet','create_spreadsheet','recalculate_sheet'])assert(plan.tools.includes(tool));
+ assert(!plan.tools.includes('create_document'));
+ assert.equal(deriveContract(input('根据 CSV 生成一份活动报告。')).RequiresDocument,true);
+ assert.equal(deriveContract(input('创建一份 DOCX 报告，同时创建报价清单 CSV。')).RequiresDocument,true);
+});
+test('business: an attached image project exposes scoped caption edits and supports read-only mode',()=>{
+ const scenario=input('把尺寸 2 的标题向上移动到 14%。',{environment:{workspace:true,rendering:true,imageProject:true,tools:[...names,'read_image_project','edit_image_project'],selectedFormats:['PNG']}});
+ const edit=planTask(scenario);
+ assert.equal(edit.contract.RequiresTargetedEdit,true);
+ assert.deepEqual(edit.tools,['read_image_project','update_plan','finish_task','edit_image_project']);
+ const readonly=planTask({...scenario,approvalPolicy:'read_only'});
+ assert.equal(readonly.contract.RequiresTargetedEdit,false);
+ assert.deepEqual(readonly.tools,['read_image_project','update_plan','finish_task']);
+});
 test('business: reading existing page counts never demands recreating the presentation',()=>{
  const read=deriveContract(input('完整读完所选DOCX报告和8页PPT的实际正文，检查结构，不新建、不修改文件。'));
  assert.equal(read.RequiresPresentation,false);assert.equal(read.RequiresDocument,false);assert.equal(read.RequiresTargetedEdit,false);

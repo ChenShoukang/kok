@@ -1,6 +1,7 @@
 import {AgentPlatformUi} from './agent-platform.mjs';
 import {AgentOperations} from './agent-operations.mjs';
 import {AgentArtifacts,piEditorKeyDown,piSplitStyle} from './pi-agent-view.mjs';
+import {openSavedImageProject,previewAgentCaption} from './image-projects.mjs';
 // Migrated intact from agent-ui.js
 'use strict';
 // Interaction patterns: assistant-ui tool groups/sources/reviewable diffs, OpenHands event grouping,
@@ -64,14 +65,17 @@ function agentEntries(){
  }).join('');
  return entries+(!agent.job?AgentPlatformUi.continuation(agent.recovery)+AgentPlatformUi.workspaceFiles(agent.recovery):'')+(agent.job&&!agent.job.id?`<div class="agent-entry" data-entry="pending-goal">${agentMessage({role:'user',text:agent.job.goal})}</div><div class="agent-entry" data-entry="pending-progress">${agentMessage({role:'thinking'})}</div>`:'');
 }
+const spreadsheetWrites = ['create_spreadsheet', 'edit_spreadsheet', 'recalculate_sheet'];
+const agentBatchable = tool => !spreadsheetWrites.includes(tool) && tool !== 'edit_image_project'
+  && !['mcp_call','delegate_task','delegate_parallel','run_code','start_command_job','open_browser','browser_action','render_presentation','propose_task_spec'].includes(tool);
 function agentBatch(){
  const pending=agent.messages.filter(m=>m.status==='pending');if(!pending.length)return '';
  if(pending.length===1){const m=pending[0],tool=AGENT_TOOLS[m.tool]||{label:m.tool};return `<div class="agent-batch agent-single-review" role="status"><button type="button" class="agent-review-target text-button" data-agent-review-target="${m.id}">${svg('info')}<span>${I18n.text('等待确认')} · ${esc(I18n.text(tool.label))}</span>${svg('chevron')}</button><div class="agent-dock-actions"><button type="button" class="button secondary" data-agent-dock-skip="${m.id}">${I18n.text('跳过')}</button><button type="button" class="button primary" data-agent-dock-run="${m.id}">${svg('check')}${I18n.text('执行')}</button></div></div>`;}
- const rows=pending.filter(m=>!['mcp_call','delegate_task','run_code','start_command_job','open_browser','browser_action','render_presentation'].includes(m.tool)),chosen=rows.filter(m=>m.selected!==false),selected=chosen.length,external=pending.length-rows.length;
+ const rows=pending.filter(m=>agentBatchable(m.tool)),chosen=rows.filter(m=>m.selected!==false),selected=chosen.length,individual=pending.length-rows.length;
  // Summarize exactly what the batch will change before the user confirms it.
  const groups=new Map();for(const m of chosen){const label=I18n.text((AGENT_TOOLS[m.tool]||{label:m.tool}).label);groups.set(label,(groups.get(label)||0)+1);}
  const change=`${I18n.text('将修改')} ${selected} ${I18n.text('项')}${groups.size?' · '+[...groups].map(([label,count])=>label+(count>1?' × '+count:'')).join(' · '):''}`;
- return `<div class="agent-batch"><div class="agent-batch-summary"><button type="button" class="text-button" data-agent-review-target="${pending[0].id}">${pending.length} ${I18n.text('项待确认')}${external?' · '+I18n.text(pending.some(m=>m.tool==='mcp_call')?'外部调用请逐项确认':'计算和子任务需逐项确认'):''}${svg('chevron')}</button><small class="agent-batch-change">${esc(change)}</small></div>${rows.length?`<button type="button" class="text-button" data-agent-toggle-selection>${I18n.text(selected===rows.length?'取消全选':'全选')}</button><button type="button" class="button primary" data-agent-run-selected ${!selected?'disabled':''}>${I18n.text('执行所选')} · ${selected}</button>`:''}<button type="button" class="button secondary" data-agent-skip-all>${I18n.text('全部跳过')}</button></div>`;
+ return `<div class="agent-batch"><div class="agent-batch-summary"><button type="button" class="text-button" data-agent-review-target="${pending[0].id}">${pending.length} ${I18n.text('项待确认')}${individual?' · '+I18n.text('部分操作需逐项确认'):''}${svg('chevron')}</button><small class="agent-batch-change">${esc(change)}</small></div>${rows.length?`<button type="button" class="text-button" data-agent-toggle-selection>${I18n.text(selected===rows.length?'取消全选':'全选')}</button><button type="button" class="button primary" data-agent-run-selected ${!selected?'disabled':''}>${I18n.text('执行所选')} · ${selected}</button>`:''}<button type="button" class="button secondary" data-agent-skip-all>${I18n.text('全部跳过')}</button></div>`;
 }
 function agentComposerControls(){
  const busy=!!agent.job,hasText=!!agent.draft.trim(),label=busy?'补充要求':agent.recovery?.respondable?'补充并继续':'发送';
@@ -152,8 +156,8 @@ document.addEventListener('click',event=>{
  const t=event.target;
  const summary=t.closest('.agent-tool-group>summary');if(summary){const details=summary.parentElement;agentGroupOpen.set(details.dataset.groupId,!details.open);}
  if(t.closest('[data-agent-latest]')){const stream=$('#agent-stream');stream.scrollTo({top:stream.scrollHeight,behavior:reducedMotion()?'instant':'smooth'});$('#agent-input')?.focus({preventScroll:true});return;}
- if(t.closest('[data-agent-toggle-selection]')){const rows=agent.messages.filter(m=>m.status==='pending'&&!['mcp_call','delegate_task','run_code','start_command_job','open_browser','browser_action','render_presentation'].includes(m.tool)),value=!rows.every(m=>m.selected!==false);rows.forEach(m=>m.selected=value);agentPaint({scroll:false});return;}
- if(t.closest('[data-agent-run-selected]')){const ids=agent.messages.filter(m=>m.status==='pending'&&!['mcp_call','delegate_task','run_code','start_command_job','open_browser','browser_action','render_presentation'].includes(m.tool)&&m.selected!==false).map(m=>m.id);(async()=>{for(const id of ids)await agentDecide(id,true,true);})().catch(fail);return;}
+ if(t.closest('[data-agent-toggle-selection]')){const rows=agent.messages.filter(m=>m.status==='pending'&&agentBatchable(m.tool)),value=!rows.every(m=>m.selected!==false);rows.forEach(m=>m.selected=value);agentPaint({scroll:false});return;}
+ if(t.closest('[data-agent-run-selected]')){const ids=agent.messages.filter(m=>m.status==='pending'&&agentBatchable(m.tool)&&m.selected!==false).map(m=>m.id);(async()=>{for(const id of ids)await agentDecide(id,true,true);})().catch(fail);return;}
  const copy=t.closest('[data-agent-copy]');if(copy){const m=agent.messages.find(m=>m.id===copy.dataset.agentCopy);if(m)navigator.clipboard.writeText(m.text).then(()=>toast('回答已复制。')).catch(fail);return;}
  const save=t.closest('[data-agent-save-answer]');if(save){agentSaveAnswer(save.dataset.agentSaveAnswer).catch(fail);return;}
  const retry=t.closest('[data-agent-edit-request]');if(retry){const m=agent.messages.find(m=>m.id===retry.dataset.agentEditRequest);if(m&&!agent.job){agent.draft=m.goal||'';agentPaint({scroll:false});const input=$('#agent-input');if(input){input.value=agent.draft;input.focus();input.setSelectionRange(0,input.value.length);}}}
@@ -178,10 +182,12 @@ const AGENT_TOOLS={
  search_library:{icon:'search',label:'搜索资料库'},read_items:{icon:'document',label:'阅读资料'},review_sources:{icon:'check',label:'资料阅读状态'},list_collections:{icon:'folder',label:'查看分类'},
  inspect_document:{icon:'check',label:'检查文档成果'},inspect_presentation:{icon:'check',label:'检查演示文稿'},render_presentation:{icon:'slide',label:'渲染演示文稿'},
  read_document:{icon:'document',label:'读取文档原文'},replace_document_text:{icon:'edit',label:'修改文档正文'},read_presentation:{icon:'slide',label:'读取幻灯片'},copy_presentation:{icon:'copy',label:'复制演示文稿'},edit_presentation:{icon:'slide',label:'修改演示文稿'},
+ read_spreadsheet:{icon:'document',label:'读取表格'},create_spreadsheet:{icon:'plus',label:'新建表格'},edit_spreadsheet:{icon:'edit',label:'修改表格单元格'},recalculate_sheet:{icon:'refresh',label:'重算工作簿'},
+ read_image_project:{icon:'photo',label:'读取图片工程'},edit_image_project:{icon:'edit',label:'修改海报标题'},
  set_collection:{icon:'folder',label:'移入分类'},add_tags:{icon:'tag',label:'添加标签'},write_note:{icon:'edit',label:'写入笔记'},
  create_document:{icon:'document',label:'新建文档'},create_presentation:{icon:'slide',label:'新建演示文稿'},open_item:{icon:'external',label:'打开文件'}
 };
-const AGENT_READ=['search_library','read_items','list_collections'];
+const AGENT_READ=['search_library','read_items','list_collections','read_spreadsheet','read_image_project'];
 const AGENT_SUGGESTIONS={
  library:[['帮我把一个想法整理成可执行的方案','edit','整理思路'],['帮我制定一份计划','list','制定计划'],['制作一份演示文稿','slide','制作演示']],
  document:[['总结要点','document'],['提取待办','check'],['生成一页笔记','edit']],
@@ -288,7 +294,7 @@ if(!location.search.includes('preview=')){
  Kok.on('*',(_,name)=>{if(['navigated','librarySwitched','modulesChanged'].includes(name))agentPresence(false).catch(()=>{});},{module:'agent'});
 }
 function agentSnapshot(){
- return {approvalPolicy:agent.approvalPolicy,semanticCompression:agent.semanticCompression,contextTokens:agent.contextTokens,reserveTokens:Number(agent.reserveTokens)||0,keepRecentTokens:Number(agent.keepRecentTokens)||0,useMemory:agent.useMemory,allowDelegation:agent.allowDelegation,allowSandbox:agent.allowSandbox,allowedTools:agent.allowedTools,taskId:agent.watch||'',protocol:agent.protocol,handoff:agent.handoff,sessionArtifacts:agentArtifactRows(agent.sessionArtifacts),projectId:agent.project?.id||'',projectName:String(agent.project?.name||'').slice(0,100),projectGoal:String(agent.project?.goal||'').slice(0,300),id:agent.sessionId,title:(String(agent.titleOverride||'').trim()||(agent.messages.find(m=>m.role==='user')?.text||agent.draft||I18n.text('新任务'))).slice(0,48),titleOverride:String(agent.titleOverride||'').slice(0,64),updated:new Date().toISOString(),messages:AgentModel.storedMessages(agent.messages),history:agent.history.slice(-40),draft:agent.draft,context:agent.context.slice(0,24),scope:agent.scope,collection:agent.collection,budget:agent.budget,skill:agent.skill,requestLimit:agent.requestLimit,costLimit:agent.costLimit,inputRate:agent.inputRate,outputRate:agent.outputRate,intent:agent.intent,usage:agent.usage,queue:agent.queue.slice(0,5),lastScope:agent.lastScope};
+ return {imageProject:agent.imageProject||null,approvalPolicy:agent.approvalPolicy,semanticCompression:agent.semanticCompression,contextTokens:agent.contextTokens,reserveTokens:Number(agent.reserveTokens)||0,keepRecentTokens:Number(agent.keepRecentTokens)||0,useMemory:agent.useMemory,allowDelegation:agent.allowDelegation,allowSandbox:agent.allowSandbox,allowedTools:agent.allowedTools,taskId:agent.watch||'',protocol:agent.protocol,handoff:agent.handoff,sessionArtifacts:agentArtifactRows(agent.sessionArtifacts),projectId:agent.project?.id||'',projectName:String(agent.project?.name||'').slice(0,100),projectGoal:String(agent.project?.goal||'').slice(0,300),id:agent.sessionId,title:(String(agent.titleOverride||'').trim()||(agent.messages.find(m=>m.role==='user')?.text||agent.draft||I18n.text('新任务'))).slice(0,48),titleOverride:String(agent.titleOverride||'').slice(0,64),updated:new Date().toISOString(),messages:AgentModel.storedMessages(agent.messages),history:agent.history.slice(-40),draft:agent.draft,context:agent.context.slice(0,24),scope:agent.scope,collection:agent.collection,budget:agent.budget,skill:agent.skill,requestLimit:agent.requestLimit,costLimit:agent.costLimit,inputRate:agent.inputRate,outputRate:agent.outputRate,intent:agent.intent,usage:agent.usage,queue:agent.queue.slice(0,5),lastScope:agent.lastScope};
 }
 // Keep user compaction settings inside the host's accepted range: 0 = auto, otherwise 1024..window/2.
 function agentCompactionSetting(key){
@@ -396,6 +402,7 @@ async function agentReloadPlugins(){
 }
 function agentRestore(id){
  const row=agent.sessions.find(s=>s.id===id);if(!row)return;
+ agent.imageProject=/^[a-f0-9]{32}$/.test(row.imageProject?.id||'')?{id:row.imageProject.id,name:String(row.imageProject.name||'').slice(0,80)}:null;
  agent.sessionArtifacts=agentArtifactRows(row.sessionArtifacts);
  for(const key of ['draft','collection','skill','lastScope'])agent[key]=String(row[key]||'');
  agent.titleOverride=String(row.titleOverride||'').slice(0,64);
@@ -409,6 +416,7 @@ function agentRestore(id){
 }
 async function agentNew(id){
  if(agent.job||agent.inputFlight)return;agentSessionText();if(id)agentRestore(id);else{agent.sessionId=uid();agent.messages=[];agent.history=[];agent.draft='';agent.titleOverride='';agent.context=[];agent.scope='all';agent.usage=null;agent.lastScope='';agent.phase='';agent.queue=[];agent.watch='';agent.recovery=null;agent.handoff=null;}
+ if(!id)agent.imageProject=null;
  agent.historyOpen=false;agent.historyQuery='';agent.queueOpen=!!agent.queue.length;agentHideSuggest();
  AgentArtifacts.reset();
  if(!id)agent.sessionArtifacts=[];
@@ -592,7 +600,8 @@ function agentContextChips(){
  const modeChip=agent.intent==='discuss'?`<span class="agent-chip agent-mode-chip"><b>${I18n.text('仅讨论')}</b><button type="button" data-agent-clear-mode aria-label="${esc(I18n.text('移除'))}">${svg('close')}</button></span>`:'';
  const skillObj=agent.skill&&agent.skill!=='auto'?([...AgentModel.presets,...AgentSkills.custom(),...agent.nativeSkills].find(s=>s.name===agent.skill)||{name:agent.skill}):null;
  const skillChip=skillObj?`<span class="agent-chip agent-mode-chip" data-user-content><b>${I18n.text('技能')} · ${esc(I18n.text(skillObj.title||skillObj.name))}</b><button type="button" data-agent-clear-skill aria-label="${esc(I18n.text('移除'))}">${svg('close')}</button></span>`:'';
- return modeChip+skillChip+agent.context.map(id=>`<span class="agent-chip" data-user-content>${svg(byId(id)?.kind||'document')}<b>${esc(agentItemName(id))}</b><button type="button" data-agent-unpin="${esc(id)}" aria-label="移除">${svg('close')}</button></span>`).join('');
+ const imageProject=agent.imageProject?`<span class="agent-chip" data-user-content>${svg('photo')}<b>${esc(agent.imageProject.name||I18n.text('图片工程'))}</b><button type="button" data-agent-clear-image-project aria-label="${I18n.text('移除图片工程')}">${svg('close')}</button></span>`:'';
+ return modeChip+skillChip+imageProject+agent.context.map(id=>`<span class="agent-chip" data-user-content>${svg(byId(id)?.kind||'document')}<b>${esc(agentItemName(id))}</b><button type="button" data-agent-unpin="${esc(id)}" aria-label="移除">${svg('close')}</button></span>`).join('');
 }
 function agentSummary(tool,args){
  const names=ids=>(ids||[]).slice(0,3).map(agentItemName).join('、')+((ids||[]).length>3?I18n.text(' 等 ')+ids.length+I18n.text(' 份'):'');
@@ -600,6 +609,8 @@ function agentSummary(tool,args){
   case 'search_library':return [args.query,args.kind&&labels[args.kind],args.collection,args.tag&&'#'+args.tag].filter(Boolean).join(' · ')||I18n.text('全部资料');
   case 'read_items':return names(args.ids);
   case 'read_document':case 'replace_document_text':case 'read_presentation':case 'edit_presentation':return agentItemName(args.id);
+  case 'read_spreadsheet':case 'edit_spreadsheet':case 'recalculate_sheet':return [agentItemName(args.id),args.sheet,args.range].filter(Boolean).join(' · ');
+  case 'create_spreadsheet':return args.name + (args.name?.toLowerCase().endsWith('.'+args.format)?'':'.'+args.format);
   case 'copy_presentation':return args.name;
   case 'list_collections':return I18n.text('全部分类');
   case 'set_collection':return names(args.ids)+' → '+args.collection;
@@ -657,12 +668,28 @@ function agentInlineDiff(beforeText,afterText){
  return `<details class="agent-diff"><summary><span>${I18n.text('查看修改前后')}</span><small class="agent-diff-stat">${summary}</small></summary><div class="agent-diff-unified">${body}</div></details>`;
 }
 function agentPreview(m){
+ if(spreadsheetWrites.includes(m.tool)){
+  const target=m.args.id?byId(m.args.id):null;
+  const copy=m.status==='pending'&&target&&!target.ownedDocument?`<p>${I18n.text('将保存为 kok 管理的表格副本。')}</p>`:'';
+  const changes=m.tool==='recalculate_sheet'
+   ? `<p>${I18n.text('重新计算工作簿中所有工作表的公式。')}</p>`
+   : agentInlineDiff(m.beforeText,m.afterText);
+  const errors=m.result?.diagnostics?.length?`<ul class="agent-preview">${m.result.diagnostics.map(d=>`<li data-user-content>${esc(d.sheet+'!'+d.cell+' '+d.error)}</li>`).join('')}</ul>`:'';
+  return copy+changes+errors;
+ }
+ if(m.tool==='edit_image_project'){
+  const diff=agentInlineDiff(m.beforeText,m.afterText);
+  if(m.status==='pending'&&m.imageProject)return diff+`<button type="button" class="text-button agent-slide-preview-action" data-agent-preview-caption="${m.id}">${svg('photo')}${I18n.text('预览海报修改')}</button>`;
+  if(m.status==='done'&&m.result?.imageProjectId)return diff+`<button type="button" class="text-button agent-slide-preview-action" data-agent-open-image-project="${m.id}">${svg('external')}${I18n.text('打开图片工程')}</button>`;
+  return diff;
+ }
  const platform=AgentPlatformUi.preview(m);if(platform)return platform;
  if(m.tool==='edit_presentation')return m.status==='pending'?`<button type="button" class="text-button agent-slide-preview-action" data-agent-preview-slides="${m.id}">${svg('slide')}${I18n.text('预览幻灯片')} · ${m.args.edits.length} ${I18n.text('项修改')}</button>`:'';
  const a=m.args;if(m.tool==='mcp_call')return `<div class="agent-external-warning">${I18n.text('外部工具可访问当前账户的文件和网络，不受资料库范围沙箱限制，且不能自动撤销。')}</div><dl class="agent-external-target"><dt>${I18n.text('服务 ID')}</dt><dd data-user-content>${esc(a.serverId)}</dd><dt>${I18n.text('工具')}</dt><dd data-user-content>${esc(a.tool)}</dd></dl><pre class="agent-preview" data-user-content>${esc(JSON.stringify(a.arguments,null,2))}</pre>`;if(m.changes?.length)return agentMetadataDiff(m);if(['write_note','replace_document_text'].includes(m.tool)){const before=String(m.beforeText??byId(a.id)?.notes??''),after=String(m.afterText??a.text??'');return agentInlineDiff(before,after);}
  if(['create_document','create_presentation'].includes(m.tool)){
   const preview=m.tool==='create_document'?`<div class="agent-preview agent-rich-text" data-user-content>${agentRichText(a.text.slice(0,1200)+(a.text.length>1200?'…':''))}</div>${m.status==='pending'?`<button type="button" class="text-button agent-slide-preview-action" data-agent-preview-doc="${m.id}">${svg('panel')}${I18n.text('预览排版')}</button>`:''}`:`<ol class="agent-preview agent-slides" data-user-content>${a.slides.map(s=>`<li><b>${esc(s.title)}</b>${(s.bullets||[]).length?`<span>${esc(s.bullets.join(' / '))}</span>`:''}</li>`).join('')}</ol>${m.status==='pending'?`<button type="button" class="text-button agent-slide-preview-action" data-agent-preview-slides="${m.id}">${svg('slide')}${I18n.text('预览幻灯片')}</button>`:''}`;
-  return m.status==='done'?`<details class="agent-completed-preview"><summary>${I18n.text('查看内容')}</summary>${preview}</details>`:preview;
+  const bindings=m.status==='pending'&&m.afterText?`<details open class="agent-completed-preview"><summary>${I18n.text('表格来源和值')}</summary><pre class="agent-preview" data-user-content>${esc(m.afterText)}</pre></details>`:'';
+  return m.status==='done'?`<details class="agent-completed-preview"><summary>${I18n.text('查看内容')}</summary>${preview}</details>`:preview+bindings;
  }
  return '';
 }
@@ -678,7 +705,7 @@ function agentTaskResult(job,snap){
  const sourceId=id=>hex(id)&&!createdIds.has(id);
  const sourceIds=[...new Set(calls.flatMap(m=>(m.sourceIds||[]).filter(sourceId)))];if(!sourceIds.length)for(const m of calls)for(const r of m.result?.references||[])if(sourceId(r?.fileId)&&!sourceIds.includes(r.fileId))sourceIds.push(r.fileId);
  const citations=[...new Set(messages.filter(m=>m.role==='agent'&&!m.meta&&!m.interrupted).flatMap(m=>(m.sourceIds||[]).filter(sourceId)))];
- const artifact=[...calls].reverse().find(m=>['create_document','create_presentation','copy_presentation','edit_presentation','replace_document_text'].includes(m.tool)&&m.status==='done'&&hex(m.result?.id));
+ const artifact=[...calls].reverse().find(m=>['create_document','create_presentation','copy_presentation','edit_presentation','replace_document_text',...spreadsheetWrites].includes(m.tool)&&m.status==='done'&&hex(m.result?.id));
  const reply=[...messages].reverse().find(m=>m.role==='agent'&&!m.meta&&!m.interrupted);
  return {id:uid(),role:'result',kind:'task',local:false,errorKind:String(snap.errorKind||''),status:String(snap.status||'stopped'),title:String(artifact?(artifact.result.name||artifact.args?.name||artifact.args?.title||''):'').slice(0,200),summary:String(snap.verification?.summary||reply?.text||'').slice(0,600),sourceCount:sourceIds.length,citationCount:citations.length,sourceIds:sourceIds.slice(0,24),artifactId:artifact?.result?.id||'',goal:job.goal||''};
 }
@@ -724,7 +751,7 @@ function agentMessage(m){
   :m.status==='undone'?`<div class="agent-card-actions"><span class="agent-status">${I18n.text('已撤销')}</span></div>`
   :m.status==='failed'?`<div class="agent-card-actions"><span class="agent-status bad">${esc(m.error||I18n.text('执行失败'))}</span></div>`
   :m.status==='running'?`<div class="agent-card-actions"><span class="agent-status"><span class="spinner"></span>${I18n.text('执行中')}</span></div>`:'';
- return `<article class="agent-card ${read?'agent-card-read':''} agent-${m.status}" data-agent-card="${m.id}"><header>${m.status==='pending'&&!['mcp_call','delegate_task','run_code','start_command_job','open_browser','browser_action','render_presentation'].includes(m.tool)?`<input type="checkbox" data-agent-select="${m.id}" ${m.selected!==false?'checked':''} aria-label="${I18n.text('选择此修改')}">`:''}${svg(tool.icon)}<b>${I18n.text(tool.label)}</b><span data-user-content>${esc(agentSummary(m.tool,m.args))}</span></header>${m.why?`<p data-user-content>${esc(m.why)}</p>`:''}${read?'':agentPreview(m)}${m.tool==='mcp_call'&&m.readPreview?`<details class="agent-external-result"><summary>${I18n.text('外部返回')}</summary><pre data-user-content>${esc(m.readPreview)}</pre>${m.resultEventId?`<button type="button" class="text-button" data-agent-full-result="${m.id}">${I18n.text('完整外部结果')}</button>`:''}</details>`:''}${read?(m.status==='done'?`<small>${I18n.text('已自动读取，未修改任何内容')}</small><div class="agent-sources">${agentSourceButtons(m.sourceIds)}</div>${m.readPreview?`<details class="agent-read-preview"><summary>${I18n.text('查看读取节选')}</summary><pre data-user-content>${esc(m.readPreview)}</pre>${m.resultEventId?`<button type="button" class="text-button" data-agent-full-result="${m.id}">${I18n.text('完整读取结果')}</button>`:''}</details>`:''}`:m.status==='failed'?`<small class="agent-read-error">${esc(m.error)}</small>`:''):controls}${AgentPlatformUi.result(m)}</article>`;
+ return `<article class="agent-card ${read?'agent-card-read':''} agent-${m.status}" data-agent-card="${m.id}"><header>${m.status==='pending'&&agentBatchable(m.tool)?`<input type="checkbox" data-agent-select="${m.id}" ${m.selected!==false?'checked':''} aria-label="${I18n.text('选择此修改')}">`:''}${svg(tool.icon)}<b>${I18n.text(tool.label)}</b><span data-user-content>${esc(agentSummary(m.tool,m.args))}</span></header>${m.why?`<p data-user-content>${esc(m.why)}</p>`:''}${read?'':agentPreview(m)}${m.tool==='mcp_call'&&m.readPreview?`<details class="agent-external-result"><summary>${I18n.text('外部返回')}</summary><pre data-user-content>${esc(m.readPreview)}</pre>${m.resultEventId?`<button type="button" class="text-button" data-agent-full-result="${m.id}">${I18n.text('完整外部结果')}</button>`:''}</details>`:''}${read?(m.status==='done'?`<small>${I18n.text('已自动读取，未修改任何内容')}</small><div class="agent-sources">${agentSourceButtons(m.sourceIds)}</div>${m.readPreview?`<details class="agent-read-preview"><summary>${I18n.text('查看读取节选')}</summary><pre data-user-content>${esc(m.readPreview)}</pre>${m.resultEventId?`<button type="button" class="text-button" data-agent-full-result="${m.id}">${I18n.text('完整读取结果')}</button>`:''}</details>`:''}`:m.status==='failed'?`<small class="agent-read-error">${esc(m.error)}</small>`:''):controls}${AgentPlatformUi.result(m)}</article>`;
 }
 // Bespoke editorial flat studio icons for Agent starters & branch tree.
 const AGENT_STUDIO_ICONS={
@@ -920,7 +947,7 @@ function agentPaint({scroll=true}={}){
 }
 // The native task engine owns the loop, tool execution, approvals and the encrypted journal. This page renders
 // its snapshots and forwards decisions, adjustments and stops; it never schedules model turns itself.
-function agentNativeUndo(m){return m.status==='done'&&(m.undoChanges||m.undoCreated||m.undoMemory)?'native':null;}
+function agentNativeUndo(m){return m.status==='done'&&(m.undoChanges||m.undoCreated||m.undoMemory||m.undoImageProject)?'native':null;}
 function agentApplySnapshot(snap){
  if(!snap?.id||state.isPrivate||snap.sessionId!==agent.sessionId)return;agent.recovery=snap;const id=snap.id,job=agent.job&&agent.job.id===id?agent.job:null;
  // A task started inside a creative project restores the project chip even after a reload.
@@ -977,7 +1004,7 @@ async function agentDecide(id,run,batch=false,grant=false){
  const m=agent.messages.find(x=>x.id===id);if(!m||m.status!=='pending')return;
  // A card from a task that is no longer running cannot be approved; resuming re-plans instead of replaying it.
  if(!m.taskId||agent.job?.id!==m.taskId){m.status='skipped';agentPaint({scroll:false});return;}
- if(run&&(!agentAvailable()||batch&&['mcp_call','delegate_task','run_code','start_command_job','open_browser','browser_action','render_presentation'].includes(m.tool)))return;
+ if(run&&(!agentAvailable()||batch&&!agentBatchable(m.tool)))return;
  if(run&&grant)await agentPresence(true);m.status=run?'running':'skipped';agentPaint({scroll:false});
  const session=agent.sessionId;
  try{agentApplySnapshot(await native('agentTaskDecide',{taskId:m.taskId,callId:id,approve:run,batch,grant}));if(run){await refresh();const approved=agent.messages.find(row=>row.id===id&&['create_document','replace_document_text','create_presentation','copy_presentation','edit_presentation'].includes(row.tool)&&row.status==='done');if(approved&&agent.sessionId===session)await AgentArtifacts.open(approved.result?.id);}}
@@ -1126,13 +1153,14 @@ async function runAgent(goal,skillOverride=null){
  const skill=AgentModel.skill(agent.skill,goal,AgentSkills.custom()),preset=!!skill&&AgentModel.presets.includes(skill);
  const nativeSkill=skillOverride||(skill||!agent.skill||agent.skill==='auto'?null:agent.nativeSkills.find(s=>s.name===agent.skill)||null);
  // Local deterministic answers never reach the model and never consume the request budget.
- const local=skillOverride||nativeSkill?null:await agentLocalPlan(goal.trim(),scope);
+ const local=skillOverride||nativeSkill||agent.imageProject?null:await agentLocalPlan(goal.trim(),scope);
  if(job.cancelled){if(agent.job===job)agent.job=null;agentSetPhase('任务已停止');agentPaint();renderNav();return;}
  if(local?.handled){if(agent.job===job)agent.job=null;await agentLocalAnswer(goal.trim(),local);return;}
  const scopeKey=agentScopeKey();if(agent.lastScope!==scopeKey){agent.history=[];agent.lastScope=scopeKey;}
  const instruction=skillOverride?agentNativeSkillInstruction(skillOverride.name):nativeSkill?agentNativeSkillInstruction(nativeSkill.name):skill&&!preset?('[Skill: '+skill.name+'] '+skill.instructions).slice(0,800):'';
  const options={approvalPolicy:agent.approvalPolicy,semanticCompression:agent.semanticCompression,contextTokens:agent.contextTokens,reserveTokens:agentCompactionSetting('reserveTokens'),keepRecentTokens:agentCompactionSetting('keepRecentTokens'),useMemory:agent.useMemory,allowDelegation:agent.allowDelegation,allowSandbox:agent.allowSandbox,...(agent.allowedTools?{allowedTools:agent.allowedTools}:{}),sessionId:agent.sessionId,sessionLeafId:[...agent.messages].reverse().find(m=>['user','agent'].includes(m.role)&&/^[a-f0-9]{32}$/.test(String(m.id||'')))?.id||'',goal:goal.trim(),intent:agent.intent,protocol:agent.protocol,handoff:agent.handoff,...(agent.project?.id?{projectId:agent.project.id}:{}),workflow:!skillOverride&&preset?skill.name:'',instruction,scope,history:AgentModel.history(agent.history,Math.min(6000,Math.floor(agent.budget/3))).slice(-10),budget:agent.budget,requestLimit:agent.requestLimit,costLimit:agent.costLimit,inputRate:agent.inputRate,outputRate:agent.outputRate};
  options.runtime='auto';
+ if(agent.imageProject?.id)options.imageProjectId=agent.imageProject.id;
  agent.handoff=null;agent.recovery=null;agent.usage=null;
  if(nativeSkill)agent.messages.push({id:uid(),role:'agent',meta:true,text:I18n.text('使用技能')+' · '+nativeSkill.name+(nativeSkill.description?' — '+String(nativeSkill.description).slice(0,200):'')});
  else if(skill&&!preset)agent.messages.push({id:uid(),role:'agent',meta:true,text:I18n.text('使用技能')+' · '+I18n.text(skill.title||skill.name)+' — '+I18n.text(skill.description||'')});
@@ -1171,7 +1199,9 @@ Kok.on('*',(data,eventName)=>{
  const job=agent.job;if(m.data.request!==job.request){job.request=m.data.request;job.raw='';}job.format=m.data.format;job.raw=(job.raw||'')+m.data.text;if(job.raw.length>26000)job.raw=job.raw.slice(-26000);
  if(agentStreamFrame)return;agentStreamFrame=requestAnimationFrame(()=>{agentStreamFrame=null;if(agent.job!==job||job.cancelled||!agentAvailable())return;job.partial=job.format==='tools'?job.raw.slice(-4000):AgentModel.partialReply(job.raw);const stream=$('#agent-stream'),el=$('#agent-live-reply');if(el&&job.partial){const follow=stream.scrollHeight-stream.scrollTop-stream.clientHeight<90;el.textContent=job.partial;if(follow)stream.scrollTop=stream.scrollHeight;}});
 },{module:'agent'});
-function openAgent({ids=[],prompt=''}={}){
+function openAgent({ids=[],prompt='',replaceContext=false,imageProject=null}={}){
+ if(replaceContext)agent.context=[];
+ agent.imageProject=imageProject;
  for(const id of ids)if(byId(id)&&!agent.context.includes(id))agent.context.push(id);
  agent.context=agent.context.slice(-24);if(ids.length)agent.scope='selected';if(prompt)agent.draft=prompt;
  if(viewer?.open)closeViewer().then(()=>navigate('agent'));else navigate('agent');
@@ -1280,7 +1310,12 @@ document.addEventListener('click',event=>{
  if(t.closest('[data-agent-clear-skill]')){if(agent.job)return;agent.skill='';agentPaint({scroll:false});return;}
  if(t.closest('[data-agent-pick]')){if(!agent.job)agentPickItems();return;}
  if(t.closest('[data-agent-project-clear]')){agent.project=null;agentPaint({scroll:false});toast(I18n.text('已清除项目'));return;}
+ if(t.closest('[data-agent-clear-image-project]')){if(!agent.job){agent.imageProject=null;agentSaveSoon();agentPaint({scroll:false});}return;}
  if(t.closest('[data-agent-settings]')){$('#settings-button').click();return;}
+ const captionPreview=t.closest('[data-agent-preview-caption]');
+ if(captionPreview){const message=agent.messages.find(row=>row.id===captionPreview.dataset.agentPreviewCaption&&row.status==='pending');if(message)previewAgentCaption(message).catch(fail);return;}
+ const imageProject=t.closest('[data-agent-open-image-project]');
+ if(imageProject){const message=agent.messages.find(row=>row.id===imageProject.dataset.agentOpenImageProject);if(message?.result?.imageProjectId)openSavedImageProject(message.result.imageProjectId,message.args.output).catch(fail);return;}
  if(t.closest('[data-agent-run]')){const id=t.closest('[data-agent-run]').dataset.agentRun,grant=document.querySelector(`[data-agent-grant="${id}"]`)?.checked||false;return agentDecide(id,true,false,grant);}
  if(t.closest('[data-agent-dock-run]')){const id=t.closest('[data-agent-dock-run]').dataset.agentDockRun,grant=document.querySelector(`[data-agent-grant="${id}"]`)?.checked||false;return agentDecide(id,true,false,grant);}
  if(t.closest('[data-agent-skip]'))return agentDecide(t.closest('[data-agent-skip]').dataset.agentSkip,false);

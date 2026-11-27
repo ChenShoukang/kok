@@ -378,11 +378,12 @@ namespace kok {
             bool presentationObject=presentation&&Match(actions,PresentationObject);
             // A document deliverable needs a CREATION verb bound to a document noun ("生成一份报告",
             // "保存为一个新的文档"); "修改这份现有报告…保存后核对" is a revision and must not become a new artifact.
-            bool documentObject=Match(actions,DocumentObject);
+            bool sheetTarget=SpreadsheetTools.IsIntent(actions)&&!presentation&&!Regex.IsMatch(actions,@"报告|文档|文章|纪要|笔记|DOCX|Markdown|\breport\b|\bdocument\b",Opt);
+            bool documentObject=!sheetTarget&&Match(actions,DocumentObject);
             bool inlineOnly=Match(actions,InlineOnly)&&!Match(actions,InlineSave);
             bool document=documentObject&&!inlineOnly&&!convert;
             int pages=RequestedPages(actions);
-            bool edit=IsBodyEdit(actions);
+            bool edit=!sheetTarget&&IsBodyEdit(actions);
             // "改成/改为 + another deliverable kind": replacement target
             string replaceTarget="";
             if(Match(actions,ReplaceKind))replaceTarget="presentation";

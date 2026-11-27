@@ -145,6 +145,7 @@ namespace kok {
    var tableObj=row.ContainsKey("table")?AgentTaskState.Get<Dictionary<string,object>>(row,"table"):null;
    var chartObj=row.ContainsKey("chart")?AgentTaskState.Get<Dictionary<string,object>>(row,"chart"):null;
 
+   if(row.ContainsKey("sheet_chart"))layout="sheet_chart";
    if(layout==""){
     if(page==1)layout="cover";
     else if(tableObj!=null)layout="table";
@@ -189,7 +190,9 @@ namespace kok {
     return y+0.26;
    };
 
-   if(layout=="cover"){
+   if(layout=="sheet_chart"){
+    renderHeader();
+   }else if(layout=="cover"){
     // Editorial architectural poster cover (emit Title as first text shape)
     box("Accent field","rect",9.65,0,3.683333,7.5,p.Accent,null);
     box("Inset field","roundRect",10.0,0.42,2.98,6.66,p.Card,null);

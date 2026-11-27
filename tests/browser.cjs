@@ -8,7 +8,7 @@ function silencePage(){
  document.addEventListener('play',event=>{if(event.target instanceof HTMLMediaElement)event.target.muted=true;},true);
 }
 module.exports={chromium:{async connectOverCDP(...args){
- const browser=await playwright.chromium.connectOverCDP(...args);
+ const browser=await playwright.chromium.connectOverCDP(process.env.KOK_TEST_CDP_ENDPOINT||args[0],...args.slice(1));
  try{
    for(const context of browser.contexts()){
      await context.addInitScript(silencePage);

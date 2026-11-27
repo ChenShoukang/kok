@@ -3,8 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
-const { app, BrowserWindow, ipcMain, net, protocol, session, utilityProcess } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net, protocol, session, utilityProcess } = require('electron');
 const { BridgeClient } = require('./bridge-client.cjs');
+const { spreadsheetRead } = require('./executors.cjs');
+const { createImageProjects, imageActions } = require('./image-projects.cjs');
 
 const argv = process.argv.slice(1);
 const debugMode = argv.includes('--kok-debug');
@@ -26,6 +28,7 @@ const uiRoot = fs.existsSync(path.join(distDir, 'ui', 'index.html'))
   : path.join(repoRoot, 'ui');
 const bridgeExecutable = path.join(distDir, 'kok-agent.exe');
 const daemonEntry = path.join(distDir, 'runtime', 'research', 'daemon.mjs');
+const spreadsheetEntry = path.join(distDir, 'runtime', 'research', 'spreadsheet.cjs');
 const dataDir = path.resolve(readArg('--data-dir') || path.join(distDir, 'data'));
 
 const MEDIA_CHUNK_LIMIT = 4 * 1024 * 1024;
@@ -71,6 +74,7 @@ function parseRange(rangeHeader, size) {
 
 let mainWindow = null;
 let bridge = null;
+let imageProjects = null;
 let researchDaemon = null;
 let researchDaemonPort = 0;
 let researchDaemonToken = '';
@@ -271,6 +275,15 @@ ipcMain.on('kok:postMessage', async (event, payload) => {
       reply({ requestId, result: true });
       return;
     }
+    if (action === 'spreadsheetRead' || imageActions.has(action)) {
+      const frame = event.senderFrame;
+      if (!frame || frame !== event.sender.mainFrame || new URL(frame.url).origin !== 'https://app.kok.local') {
+        throw new Error('Local processing is available from the library window.');
+      }
+      const result = action === 'spreadsheetRead' ? await spreadsheetRead(bridge, spreadsheetEntry, args) : await imageProjects(action, args);
+      reply({ requestId, result });
+      return;
+    }
     let result = await bridge.call(action, args, requestId);
     if (action === 'diagnostics' && result && typeof result === 'object') {
       const win = BrowserWindow.fromWebContents(event.sender);
@@ -310,6 +323,15 @@ app.whenReady().then(async () => {
     }
   });
   await bridge.start();
+  imageProjects = createImageProjects(bridge, path.join(distDir, 'runtime', 'research', 'image.cjs'), dataDir, async () => {
+    if (silentTest) {
+      const testFolder = path.join(dataDir, 'image-exports');
+      await fs.promises.mkdir(testFolder, { recursive: true });
+      return testFolder;
+    }
+    const selection = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'] });
+    return selection.canceled ? null : selection.filePaths[0];
+  });
   registerProtocols();
   mainWindow = createWindow();
 }).catch(err => {

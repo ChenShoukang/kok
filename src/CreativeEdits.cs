@@ -76,6 +76,7 @@ namespace kok {
             if(action=="exportEditedAsset"){
                 string format=StringArg(args,"format");byte[] bytes;
                 if(format=="pdf"){string encoded=StringArg(args,"base64");if(encoded.Length>44*1024*1024)throw new InvalidDataException("此 PDF 超过轻量编辑的大小限制。");bytes=Convert.FromBase64String(encoded);if(bytes.Length<8||Encoding.ASCII.GetString(bytes,0,5)!="%PDF-")throw new InvalidDataException("PDF 内容无效。");}
+                else if(format=="docx"&&entry.ext=="DOCX"&&!args.ContainsKey("text"))bytes=SpreadsheetArtifactXml.ExportLinked(entry.path,true);
                 else if(new[]{"md","txt","docx","epub"}.Contains(format)){string text=StringArg(args,"text");if(text.Length>16*1024*1024)throw new InvalidDataException("编辑正文过大。");bytes=format=="docx"||format=="epub"?TextDocumentExport.Export(text,entry.name,format,(int)CreativeEdits.Number(args,"columns",1,1,2)):new UTF8Encoding(false).GetBytes(text);}
                 else throw new InvalidDataException("请选择支持的导出格式。");
                 string destination=ChooseEditDestination(owner,entry,"."+format,format.ToUpperInvariant()+"|*."+format);if(destination==null)return new{cancelled=true};

@@ -32,7 +32,7 @@ namespace kok {
                 var selected=new HashSet<string>(chronological.AsEnumerable().Reverse().OrderByDescending(op=>!String.IsNullOrEmpty(VersionLabelFor(itemId,op.id))).Take(MaxVersionEntries).Select(op=>op.id));
                 for(int n=chronological.Count-1;n>=0;n--){
                     var op=chronological[n];if(!selected.Contains(op.id))continue;FileVersion version;
-                    bool available=TryReadFileVersion(op.fileVersion,out version)&&version!=null&&version.itemId==itemId&&!String.IsNullOrEmpty(version.before);
+                    bool available=TryReadFileVersion(FileVersionFor(op,itemId),out version)&&version!=null&&version.itemId==itemId&&!String.IsNullOrEmpty(version.before);
                     result.Add(new Dictionary<string,object>{{"operationId",op.id},{"created",op.created??""},{"title",op.title??""},{"source",op.source??""},{"state",op.state??""},{"current",false},{"available",available},{"label",VersionLabelFor(itemId,op.id)}});
                 }
                 return result;
@@ -45,13 +45,13 @@ namespace kok {
                 if(IsPrivate)throw new InvalidDataException(PrivateVersions);
                 var item=ManagedOwnedFile(itemId,"MD","TXT","DOCX","PPTX");
                 var op=VersionOperation(itemId,operationId);
-                FileVersion version;if(!TryReadFileVersion(op.fileVersion,out version)||version==null||version.itemId!=itemId||String.IsNullOrEmpty(version.before))throw new InvalidDataException(VersionUnavailable);
+                FileVersion version;if(!TryReadFileVersion(FileVersionFor(op,itemId),out version)||version==null||version.itemId!=itemId||String.IsNullOrEmpty(version.before))throw new InvalidDataException(VersionUnavailable);
                 byte[] beforeBytes;
                 try{beforeBytes=Convert.FromBase64String(version.before);}catch{throw new InvalidDataException(VersionCorrupt);}
                 var chronological=OrderedVersionOps(itemId);int index=chronological.FindIndex(candidate=>candidate.id==operationId);
                 byte[] afterBytes=null;
                 if(index>=0&&index+1<chronological.Count){
-                    FileVersion newer;if(TryReadFileVersion(chronological[index+1].fileVersion,out newer)&&newer!=null&&!String.IsNullOrEmpty(newer.before)){
+                    FileVersion newer;if(TryReadFileVersion(FileVersionFor(chronological[index+1],itemId),out newer)&&newer!=null&&!String.IsNullOrEmpty(newer.before)){
                         try{afterBytes=Convert.FromBase64String(newer.before);}catch{afterBytes=null;}
                     }
                 }
@@ -76,7 +76,7 @@ namespace kok {
                 if(IsPrivate)throw new InvalidDataException(PrivateVersions);
                 var item=ManagedOwnedFile(itemId,"MD","TXT","DOCX","PPTX");
                 var op=VersionOperation(itemId,operationId);
-                FileVersion version;if(!TryReadFileVersion(op.fileVersion,out version)||version==null||version.itemId!=itemId||String.IsNullOrEmpty(version.before))throw new InvalidDataException(VersionUnavailable);
+                FileVersion version;if(!TryReadFileVersion(FileVersionFor(op,itemId),out version)||version==null||version.itemId!=itemId||String.IsNullOrEmpty(version.before))throw new InvalidDataException(VersionUnavailable);
                 if(!File.Exists(item.path))throw new FileNotFoundException("文档文件已移动或删除。");
                 byte[] targetBytes;try{targetBytes=Convert.FromBase64String(version.before);}catch{throw new InvalidDataException(VersionCorrupt);}
                 string targetHash=BytesHash(targetBytes);
@@ -120,14 +120,14 @@ namespace kok {
         }
 
         List<Operation> OrderedVersionOps(string itemId){
-            return OperationRows.Where(op=>op!=null&&!String.IsNullOrEmpty(op.fileVersion)&&op.patches!=null&&op.patches.Any(patch=>patch!=null&&patch.id==itemId))
+            return OperationRows.Where(op=>op!=null&&!String.IsNullOrEmpty(FileVersionFor(op,itemId))&&op.patches!=null&&op.patches.Any(patch=>patch!=null&&patch.id==itemId))
                 .Select((op,index)=>new{op,index}).OrderBy(entry=>entry.op.created??"",StringComparer.Ordinal).ThenBy(entry=>entry.index)
                 .Select(entry=>entry.op).ToList();
         }
         Operation VersionOperation(string itemId,string operationId){
             if(!AgentJournal.ValidId(operationId))throw new InvalidDataException("操作记录无效。");
             var op=FindOperation(operationId);
-            if(op==null||String.IsNullOrEmpty(op.fileVersion)||op.patches==null||!op.patches.Any(patch=>patch!=null&&patch.id==itemId))throw new InvalidDataException(VersionInvalid);
+            if(op==null||String.IsNullOrEmpty(FileVersionFor(op,itemId))||op.patches==null||!op.patches.Any(patch=>patch!=null&&patch.id==itemId))throw new InvalidDataException(VersionInvalid);
             return op;
         }
         bool TryReadFileVersion(string versionId,out FileVersion version){

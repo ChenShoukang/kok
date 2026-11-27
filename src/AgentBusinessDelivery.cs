@@ -36,7 +36,13 @@ namespace kok {
             var deck=requirement.requiresPresentationArtifact?FinalArtifact(task,PresentationFinalTools):null;
             object docFacts=BusinessArtifactFacts(task,doc,requirement,false),deckFacts=BusinessArtifactFacts(task,deck,requirement,true),editFacts=null;
             if(requirement.requiresTargetedEdit&&task.options.workspaceVersion!=1){
-                var edit=LastCurrentEdit(task);if(edit!=null){var item=normalLibrary.Find(ResultId(edit));editFacts=BusinessArtifactFacts(task,edit,requirement,item!=null&&item.ext=="PPTX");}
+                string imageProject=AgentImageProjectTools.Target(task.options);
+                if(imageProject!=""){
+                    var imageEdit=task.calls.LastOrDefault(call=>call.tool==AgentImageProjectTools.Edit&&call.status=="done"&&EvidenceCurrentFor(call,task));
+                    if(imageEdit!=null)editFacts=new{id=imageProject,readBack=AgentTaskState.Get<bool>(imageEdit.result,"readBackVerified"),readable=true,qualityErrors=Array.Empty<string>()};
+                }else{
+                    var edit=LastCurrentEdit(task);if(edit!=null){var item=normalLibrary.Find(ResultId(edit));editFacts=BusinessArtifactFacts(task,edit,requirement,item!=null&&item.ext=="PPTX");}
+                }
             }
             bool sourcesFull=true;string sourceDetail="";
             if(requirement.requiresFullSourceCoverage&&requirement.requiredSourceIds.Count>0)try{sourcesFull=AgentReading.FullCoverage(normalLibrary,task,requirement.requiredSourceIds,out sourceDetail);}catch(Exception error){sourcesFull=false;sourceDetail=AgentWorkspaceTools.Redact(error.Message);}

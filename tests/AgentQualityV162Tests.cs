@@ -43,6 +43,12 @@ static class AgentQualityV162Tests {
         edit.sequence=state.calls.Count+1;library.WriteAgentTool(state,edit,CancellationToken.None);
         var repaired=AgentArtifactReview.Document(new Library(root),artifact.id,requirement.requiredSections,requirement);
         check(repaired.errors==0&&library.DocumentSource(artifact.id).text.Contains("## 目标\n依照最终修订执行。"),"v162: exact section repair survives library reopen and preserves unrelated report text");
+        var numberedBody=TextDocumentExport.Export("# 预算报告\n## 结论\n1. 纸张占预算三分之一。\n2. 采购金额按实际支出复核。\n## 待确认", "预算报告", "docx");
+        var savedBudget=library.CreateDocument("预算报告","docx","",linkedContent:numberedBody);
+        var budgetReview=AgentArtifactReview.Document(library,savedBudget.id,new[]{"结论","待确认"});
+        check(budgetReview.errors==1&&budgetReview.headings.SequenceEqual(new[]{"预算报告","结论","待确认"})
+            &&ModuleContext.Text(budgetReview.sectionChecks[0],"status")=="present"&&ModuleContext.Text(budgetReview.sectionChecks[1],"status")=="empty",
+            "native DOCX heading styles distinguish numbered section text from a genuinely empty section");
         var roster=library.CreateDocument("轮班交接","md","","# 最终排班\n预计读者75人。\n");
         var report=library.CreateDocument("到馆交接","docx","","# 到馆交接\n实际到场读者75人。\n");
         options.artifactReviewVersion=3;options.allowed.Add(roster.id);options.allowed.Add(report.id);state.createdArtifactIds.Add(report.id);

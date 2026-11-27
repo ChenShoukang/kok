@@ -28,6 +28,7 @@
     "test:desktop": "powershell -ExecutionPolicy Bypass -File tools/test-desktop.ps1",
     "dev:electron": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& './shell/node_modules/electron/dist/electron.exe' './shell' --kok-debug\"",
     "test:electron": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-electron.ps1",
+    "test:spreadsheet": "node --test tests/spreadsheet-unit.cjs",
     "test:package": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-package.ps1",
     "audit:release": "powershell -ExecutionPolicy Bypass -File tools/audit-release.ps1",
     "check:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-powershell.ps1",
@@ -53,10 +54,14 @@
     "pptxgenjs": "4.0.1"
   },
   "dependencies": {
+    "@ironcalc/wasm": "0.9.1",
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "decimal.js": "10.6.0",
+    "exceljs": "4.4.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "6.4.299",
-    "quickjs-emscripten-core": "0.32.0"
+    "quickjs-emscripten-core": "0.32.0",
+    "sharp": "0.35.5"
   },
   "release": {
     "publish": false,

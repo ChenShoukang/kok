@@ -91,6 +91,8 @@ namespace kok {
                 if(State.options.approvalPolicy=="read_only")throw new AgentFailure("approval","只读任务不允许执行修改。");
                 if(!approve){RevokeGrants("rejected");Emit("tool.skipped",new{callId=call.id,reason="user"});Signal();return;}
                 if(call.tool=="propose_task_spec"&&(batch||grant||automatic))throw new AgentFailure("approval","需求变更需要单独确认。");
+                if(SpreadsheetTools.IsWrite(call.tool)&&(batch||grant||automatic))throw new AgentFailure("approval","表格修改需要单独确认。");
+                if(call.tool==AgentImageProjectTools.Edit&&(batch||grant||automatic))throw new AgentFailure("approval","海报修改需要单独确认。");
                 if(new[]{"mcp_call","delegate_task","delegate_parallel","run_code","start_command_job","open_browser","browser_action","render_presentation"}.Contains(call.tool)&&batch)throw new AgentFailure("approval","外部工具需要逐项确认。");
                 if(grant&&(batch||automatic||!AgentApproval.Eligible(State,call)||automaticAllowed==null||!automaticAllowed()))throw new AgentFailure("approval","此操作不能授予本任务许可。");
                 if(automatic){var permit=AgentApproval.Find(State,call);if(permit==null||!CanAutoApprove(call))return;Emit("approval.used",new{grantId=permit.id,callId=call.id});}
@@ -103,7 +105,8 @@ namespace kok {
                 }
                 bool applied=false;try{var receipt=await write(State,call,Cancellation.Token);var result=Patched(call,receipt.result);Emit("tool.completed",new{callId=call.id,result,stamp=receipt.stamp});applied=true;}
                 catch(OperationCanceledException){throw;}catch(Exception error){RevokeGrants("failed");var f=AgentFailure.Classify(error);var toolFailure=error as AgentToolFailure;Emit("tool.failed",new{callId=call.id,kind=f.kind,message=f.Message,retryable=false,result=toolFailure==null?null:toolFailure.result});}
-                if(applied&&State.options.kernelVersion>=3&&read!=null){
+                // Spreadsheet receipts already verify the saved cells through the workbook reader.
+                if(applied&&State.options.kernelVersion>=3&&read!=null&&!SpreadsheetTools.IsWrite(call.tool)){
                     // This is an actual host read, with its own durable outcome; afterText is never a read receipt.
                     // P0-1: createdAtifact receipts are read back too, so the model (and delivery acceptance) sees
                     // the real saved content instead of guessing; scope validation uses the updated task scope.

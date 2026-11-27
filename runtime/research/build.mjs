@@ -23,6 +23,17 @@ await build({ entryPoints: [path.join(runtime, 'src/daemon.ts')], outfile: path.
   bundle: true, platform: 'node', format: 'esm', target: 'node22', minify: true, legalComments: 'eof',
   banner: { js: 'import { createRequire as __kokCreateRequire } from "node:module"; const require = __kokCreateRequire(import.meta.url);' },
 });
+const spreadsheet = await build({ absWorkingDir: root, entryPoints: ['runtime/executors/spreadsheet/executor.ts'],
+  outfile: path.join(destination, 'spreadsheet.cjs'), bundle: true, platform: 'node', format: 'cjs',
+  target: 'node22', minify: true, legalComments: 'eof', metafile: true, define: { 'import.meta.url': 'undefined' } });
+await fs.copyFile(path.join(root, 'node_modules/@ironcalc/wasm/wasm_bg.wasm'), path.join(destination, 'spreadsheet-engine.wasm'));
+await build({ absWorkingDir: root, entryPoints: ['runtime/executors/image/executor.ts'], outfile: path.join(destination, 'image.cjs'),
+  bundle: true, platform: 'node', format: 'cjs', target: 'node22', minify: true, legalComments: 'eof', external: ['sharp'] });
+const imagePackages = ['sharp', '@img/sharp-win32-x64', '@img/colour', 'detect-libc', 'semver'];
+for (const name of imagePackages) {
+  const source = path.join(root, 'node_modules', name);
+  await fs.cp(source, path.join(destination, 'node_modules', name), { recursive: true });
+}
 await fs.writeFile(path.join(destination, 'protocol-v1.json'), JSON.stringify({ version: 1, step: z.toJSONSchema(StepSchema), task: z.toJSONSchema(TaskSpecSchema), asset: z.toJSONSchema(AssetSchema) }, null, 2) + '\n');
 const nodeLicense = await fs.readFile(path.join(root, 'tools/research-node/LICENSE.txt'), 'utf8');
 const notices = ['kok Research Runtime ' + pkg.version, 'Node.js ' + process.version, nodeLicense];
@@ -33,13 +44,21 @@ for (const dir of await fs.readdir(path.join(runtime, 'node_modules'), { withFil
     for (const item of await fs.readdir(path.join(runtime, 'node_modules', dir.name))) dependencies.push(path.join(dir.name, item));
   } else dependencies.push(dir.name);
 }
-for (const name of dependencies.sort()) {
-  const directory = path.join(runtime, 'node_modules', name);
+const spreadsheetPackages = new Set();
+for (const input of Object.keys(spreadsheet.metafile.inputs)) {
+  const parts = input.split('/');
+  const modules = parts.lastIndexOf('node_modules');
+  if (modules < 0) continue;
+  spreadsheetPackages.add(path.join(root, ...parts.slice(0, modules + (parts[modules + 1].startsWith('@') ? 3 : 2))));
+}
+const packageDirectories = [...new Set([...dependencies.map(name => path.join(runtime, 'node_modules', name)), ...spreadsheetPackages,
+  ...imagePackages.map(name => path.join(root, 'node_modules', name))])].sort();
+for (const directory of packageDirectories) {
   let dependency;
   try { dependency = JSON.parse(await fs.readFile(path.join(directory, 'package.json'), 'utf8')); } catch { continue; }
   notices.push('\n\n' + dependency.name + ' ' + dependency.version + ' (' + dependency.license + ')\n');
   for (const file of await fs.readdir(directory)) {
-    if (/^(licen[cs]e|notice)(\.|$)/i.test(file) && (await fs.stat(path.join(directory, file))).isFile()) notices.push(await fs.readFile(path.join(directory, file), 'utf8'));
+    if (/^(licen[cs]e|notice|third-party-notices)([.-]|$)/i.test(file) && (await fs.stat(path.join(directory, file))).isFile()) notices.push(await fs.readFile(path.join(directory, file), 'utf8'));
   }
 }
 await fs.writeFile(path.join(destination, 'THIRD_PARTY_NOTICES.txt'), notices.join('\n'), 'utf8');

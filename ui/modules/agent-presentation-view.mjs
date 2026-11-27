@@ -1,5 +1,6 @@
 // Read-only native-deck preview. It uses the same editable shape coordinates as
 // the built-in presentation viewer, with no generated HTML or remote resources.
+import { chartPreview } from './spreadsheet-chart.mjs';
 const color=(value,fallback='FFFFFF')=>/^[a-f0-9]{6}$/i.test(value||'')?value:fallback;
 const number=(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback;
 export function presentationOutline(deck){return (deck?.slides||[]).map((slide,index)=>`${index+1}. ${slide.title||''}\n${slide.shapes.filter(shape=>shape.kind!=='image').map(shape=>shape.text||'').filter(Boolean).join('\n')}${slide.notes?'\n\n'+slide.notes:''}`).join('\n\n');}
@@ -13,7 +14,7 @@ export function presentationArtifactView(deck,page=0){
   const justify=align==='center'?'center':align==='right'?'flex-end':'flex-start';
   const px=number(shape.padX,0)/width*100,py=number(shape.padY,0)/height*100;
   const radius=shape.kind==='ellipse'?'50%':shape.kind==='roundRect'?'1.1cqw':'0';
-  return `<div class="agent-deck-shape" style="box-sizing:border-box;display:flex;align-items:${valign};justify-content:${justify};padding:${py}% ${px}%;left:${number(shape.x)/width*100}%;top:${number(shape.y)/height*100}%;width:${number(shape.w,1)/width*100}%;height:${number(shape.h,1)/height*100}%;font-size:${number(shape.fontSize,24)/width/72*100}cqw;line-height:1.28;font-family:${/^[\w\u3400-\u9fff -]{1,80}$/.test(shape.fontFamily||'')?shape.fontFamily:'Microsoft YaHei'};font-weight:${shape.bold?700:400};font-style:${shape.italic?'italic':'normal'};color:#${color(shape.color,'222222')};background:${shape.fill?'#'+color(shape.fill):'transparent'};text-align:${align};transform:rotate(${number(shape.rotation)}deg);border:${shape.line?'1px solid #'+color(shape.line):'0'};border-radius:${radius}">${image?`<img src="${esc(shape.image)}" alt="" draggable="false">`:`<span style="width:100%">${esc(shape.text||'')}</span>`}</div>`;
+  return `<div class="agent-deck-shape" style="box-sizing:border-box;display:flex;align-items:${valign};justify-content:${justify};padding:${py}% ${px}%;left:${number(shape.x)/width*100}%;top:${number(shape.y)/height*100}%;width:${number(shape.w,1)/width*100}%;height:${number(shape.h,1)/height*100}%;font-size:${number(shape.fontSize,24)/width/72*100}cqw;line-height:1.28;font-family:${/^[\w\u3400-\u9fff -]{1,80}$/.test(shape.fontFamily||'')?shape.fontFamily:'Microsoft YaHei'};font-weight:${shape.bold?700:400};font-style:${shape.italic?'italic':'normal'};color:#${color(shape.color,'222222')};background:${shape.fill?'#'+color(shape.fill):'transparent'};text-align:${align};transform:rotate(${number(shape.rotation)}deg);border:${shape.line?'1px solid #'+color(shape.line):'0'};border-radius:${radius}">${shape.kind==='chart'&&shape.chart?chartPreview(shape.chart):image?`<img src="${esc(shape.image)}" alt="" draggable="false">`:`<span style="width:100%">${esc(shape.text||'')}</span>`}</div>`;
  }).join('');
  const miniThumb=row=>{
   const bg=color(row.background,'FFFFFF');

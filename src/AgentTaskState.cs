@@ -15,7 +15,7 @@ namespace kok {
         public bool allowedToolsAuto;
         public string parentTaskId="",parentCallId="",sessionLeafId="",skillsIndex="";public int parentSteering;
         public int budget=14000,requestLimit=6,kernelVersion,workspaceVersion,reserveTokens,keepRecentTokens;public double costLimit,inputRate,outputRate;public AgentHandoff handoff;
-        public string projectId="",projectBrief="";
+        public string projectId="",projectBrief="",imageProjectId="";
         public string continuationTaskId="",continuationGoal="",continuationDomain="",continuationWorkspaceId="";
         public List<string> continuationFiles=new List<string>();
         public int artifactReviewVersion;
@@ -32,7 +32,7 @@ namespace kok {
     public class AgentCall {
         public string childTaskId;public string id,providerId,turnId,tool,why,status="queued",error="",errorKind="",resultEventId,stamp,externalStamp;
         public Dictionary<string,object> args=new Dictionary<string,object>(),result;
-        public List<AgentChange> changes;public string beforeText,afterText,documentSignature,documentBeforeStamp;
+        public List<AgentChange> changes;public string beforeText,afterText,documentSignature,documentBeforeStamp,bindingSignature,projectSignature;
         public int sequence,attempt,steering,requirementRevision;public bool retryable,hostGenerated;public Dictionary<string,string> sources=new Dictionary<string,string>();
     }
     public class AgentDialogue {public string id,role,text,turnId,requestId;public int sequence;public bool meta,interrupted;public List<string> sourceIds=new List<string>();}
@@ -54,7 +54,7 @@ namespace kok {
         public List<string> createdArtifactIds=new List<string>();
         // Repaired failures map the failed call to its successful retry.
         public Dictionary<string,string> resolvedBy=new Dictionary<string,string>();
-        public static readonly string[] ArtifactTools={"create_document","create_presentation","copy_presentation"};
+        public static readonly string[] ArtifactTools={"create_document","create_presentation","copy_presentation","create_spreadsheet"};
         // Writes that edit an existing artifact in place: their receipt id identifies the edited item and the
         // host must read it back after approval, but it never joins createdArtifactIds (it already has a scope).
         public static readonly string[] EditTargetTools={"replace_document_text","edit_presentation"};
@@ -63,12 +63,12 @@ namespace kok {
         // A host write receipt id is the only accepted artifact identity: control/presentation ids are checked
         // with the journal id format and unknown or model-supplied values are ignored.
         public static string ArtifactId(AgentCall call){
-            if(call==null||!IsArtifactTool(call.tool)||call.result==null)return null;
+            if(call==null||call.result==null||!IsArtifactTool(call.tool)&&!(SpreadsheetTools.IsWrite(call.tool)&&Get<bool>(call.result,"created")))return null;
             object value;if(!call.result.TryGetValue("id",out value))return null;
             string id=Convert.ToString(value);return AgentJournal.ValidId(id)?id:null;
         }
         public static string EditTargetId(AgentCall call){
-            if(call==null||!IsEditTargetTool(call.tool)||call.result==null)return null;
+            if(call==null||call.result==null||!IsEditTargetTool(call.tool)&&!(SpreadsheetTools.IsWrite(call.tool)&&!Get<bool>(call.result,"created")))return null;
             object value;if(!call.result.TryGetValue("id",out value))return null;
             string id=Convert.ToString(value);return AgentJournal.ValidId(id)?id:null;
         }

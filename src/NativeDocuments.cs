@@ -17,11 +17,14 @@ namespace kok {
   }
   internal static async Task<object> Presentation(ModuleContext ctx,string action,Dictionary<string,object> a){
    var lib=ctx.Library;if(action=="readPresentation"){var e=Entry(ctx,a);if(e.ext!="PPTX")throw new InvalidDataException("请使用 PPTX 格式；旧版 PPT 请先转换。");var deck=await Task.Run(()=>PresentationFiles.Read(e.path));ctx.Policy.Ensure(Need.None,"presentations");deck.name=e.name;return deck;}
-   if(action=="previewPresentation"){string tool=ModuleContext.Text(a,"tool");if(tool!="create_presentation"&&tool!="edit_presentation")throw new InvalidDataException("Agent 修改无效。");var args=AgentTaskState.Get<Dictionary<string,object>>(a,"args");AgentRules.ValidateAction(new AgentAction{tool=tool,args=args},id=>lib.Find(id)!=null);return await Task.Run(()=>{byte[] preview=tool=="create_presentation"?AgentSlides.Build(args):lib.PresentationEditPreview(args);using(var memory=new MemoryStream(preview))return (object)PresentationFiles.Read(memory);});}
-   byte[] bytes=PresentationFiles.Decode(ModuleContext.Text(a,"base64"));using(ctx.BeginWrite()){
+   if(action=="previewPresentation"){string tool=ModuleContext.Text(a,"tool");if(tool!="create_presentation"&&tool!="edit_presentation")throw new InvalidDataException("Agent 修改无效。");var args=AgentTaskState.Get<Dictionary<string,object>>(a,"args");AgentRules.ValidateAction(new AgentAction{tool=tool,args=args},id=>lib.Find(id)!=null);return await Task.Run(()=>{byte[] preview=tool=="create_presentation"?lib.PreviewLinkedPresentation(args):lib.PresentationEditPreview(args);using(var memory=new MemoryStream(preview))return (object)PresentationFiles.Read(memory);});}
+   var original=action=="exportPresentation"?Entry(ctx,a):null;
+   byte[] bytes=original!=null&&!a.ContainsKey("base64")&&original.ext=="PPTX"
+       ?SpreadsheetArtifactXml.ExportLinked(original.path,false):PresentationFiles.Decode(ModuleContext.Text(a,"base64"));
+   using(ctx.BeginWrite()){
     if(action=="newPresentation"){var item=await Task.Run(()=>lib.CreatePresentation(ModuleContext.Text(a,"name"),ModuleContext.Text(a,"collection"),bytes,Guid.NewGuid().ToString("N"),"user"));ctx.Notify("libraryChanged",null);return item;}
     if(action=="savePresentation"){var saved=await Task.Run(()=>lib.SavePresentation(ModuleContext.Text(a,"id"),bytes,ModuleContext.Text(a,"signature")));ctx.Notify("libraryChanged",null);return saved;}
-    var original=Entry(ctx,a);string output=ctx.ChooseDestination(original,".pptx","PowerPoint|*.pptx");if(output==null)return new{cancelled=true};string temp=output+"."+Guid.NewGuid().ToString("N")+".tmp";
+    string output=ctx.ChooseDestination(original,".pptx","PowerPoint|*.pptx");if(output==null)return new{cancelled=true};string temp=output+"."+Guid.NewGuid().ToString("N")+".tmp";
     try{File.WriteAllBytes(temp,bytes);if(File.Exists(output))File.Replace(temp,output,null);else File.Move(temp,output);}finally{if(File.Exists(temp))File.Delete(temp);}
     lib.Import(new[]{output},null);
     var exported=lib.Db.items.Find(item=>String.Equals(item.path,output,StringComparison.OrdinalIgnoreCase));

@@ -46,6 +46,11 @@ namespace kok {
             // An explicit caller allow-list wins; only drop names that are no longer registered. An automatic
             // profile is re-derived so a mid-task adjustment can open the newly needed tool group (#13).
             if(!o.allowedToolsAuto&&o.allowedTools!=null)return o.allowedTools.Where(Registered).Distinct().ToList();
+            if(AgentImageProjectTools.Target(o)!=""){
+                var imageTools=new List<string>{AgentImageProjectTools.Read,"update_plan","finish_task"};
+                if(o.intent!="discuss"&&o.approvalPolicy!="read_only")imageTools.Add(AgentImageProjectTools.Edit);
+                return imageTools.Where(name=>Registered(name)&&(library==null||ModuleRegistry.Builtins.ToolEnabled(name,library))).ToList();
+            }
             var adjustmentList=(adjustments??Enumerable.Empty<string>()).Where(item=>!String.IsNullOrWhiteSpace(item)).ToList();
             string goal=o.goal??"";
             string actions;
@@ -97,6 +102,8 @@ namespace kok {
             if(chatOnly)tools=tools.Where(name=>!CreationTools.Contains(name)).ToList();
             bool pureCoding=coding&&!AgentWorkspaceTools.NeedsLibrary(actions)&&!deck&&(contract==null||!contract.RequiresDocument&&!contract.RequiresPresentation)&&!(o.scope!=null&&o.scope.mode=="selected"&&o.scope.ids!=null&&o.scope.ids.Count>0);
             if(pureCoding){tools.Clear();Add(tools,library,new[]{"calculate","recall_result","update_plan","finish_task"});}
+            if(SpreadsheetTools.IsIntent(actions)||ScopeHas(o.allowed,"XLSX",library)||ScopeHas(o.allowed,"CSV",library))
+                Add(tools,library,discuss||readOnly||chatOnly?new[]{"read_spreadsheet"}:SpreadsheetTools.Names);
             if(o.useMemory)Add(tools,library,discuss||readOnly?MemReadTools:MemReadTools.Concat(MemWriteTools).ToArray());
             if(!discuss&&!readOnly&&o.allowDelegation&&String.IsNullOrEmpty(o.parentTaskId))Add(tools,library,DelegateTools);
             if(!discuss&&!readOnly&&o.allowSandbox)Add(tools,library,new[]{"run_code"});

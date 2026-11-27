@@ -34,6 +34,10 @@ namespace kok {
             try{requirement=AgentDeliveryRules.Derive(t.options,t.adjustments??Enumerable.Empty<string>());}
             catch{return "";}
             if(requirement==null)return "";
+            if(requirement.requiresTargetedEdit&&AgentImageProjectTools.Target(t.options)!=""){
+                return t.calls.Any(c=>c.tool==AgentImageProjectTools.Edit&&c.status=="done"&&EvidenceCurrentFor(c,t))
+                    ?"":"当前海报工程还没有经过审批并保存的标题修改。";
+            }
             string codeProblem=AgentCodeDelivery.Problem(normalLibrary,t);if(codeProblem.Length>0)return codeProblem;
             var operations=t.calls.Where(c=>!AgentCognition.IsControl(c.tool)).ToList();
 

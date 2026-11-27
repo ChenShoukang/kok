@@ -59,12 +59,21 @@ Kok.extend('documents','documents.js:setupTextBeforeDocuments','setupCreativeTex
  $('[data-creative-save]').insertAdjacentHTML('beforebegin',`<button type="button" class="text-button" data-document-versions aria-label="${I18n.text('版本记录')}" title="${I18n.text('版本记录')}">${svg('clock')}<span>${I18n.text('版本')}</span></button><button type="button" class="text-button" data-agent-revise-selection disabled aria-label="${I18n.text('让 Agent 改这段')}" title="${I18n.text('让 Agent 改这段')}">${svg('agent')}<span>${I18n.text('让 Agent 改这段')}</span></button>`);
  documentSyncReviseSelection();
  if(s.item.ext==='MD'){$('#creative-text').hidden=false;$('#creative-rich-text').hidden=true;}
+ if(s.documentLinked){
+  $('#creative-text').readOnly=true;
+  $('#creative-rich-text').contentEditable='false';
+  $('#creative-format').value='docx';
+  $('.creative-format-toolbar').hidden=true;
+  $('[data-creative-save]').hidden=true;
+  $('[data-agent-revise-selection]').hidden=true;
+  $('.creative-footer>span:first-child').textContent=I18n.text('已绑定表格数据 · 使用 Office 编辑');
+ }
  const toggle=$('[data-text-source]');toggle.setAttribute('aria-pressed',String(!$('#creative-text').hidden));toggle.title=I18n.text('切换源码与编辑视图');
  setDocumentStatus(s,s.documentRecovery?'上次修改尚未写入，请重试保存或另存副本。':'已保存');I18n.localize(dialog);const input=$('#creative-text').hidden?$('#creative-rich-text'):$('#creative-text');input.focus();if(input.tagName==='TEXTAREA')input.setSelectionRange(input.value.length,input.value.length);
 });
 Kok.extend('documents','documents.js:openEditorBeforeDocuments','openCreativeEditor',openEditorBeforeDocuments=>async function(id){$('#creative-dialog')?.classList.remove('managed-document-editor');return openEditorBeforeDocuments(id);});
 async function persistManagedDocument(s,{explicit=false}={}){
- if(!managedTextSession(s)||creative.session!==s)return;clearTimeout(s.documentTimer);
+ if(!managedTextSession(s)||creative.session!==s||s.documentLinked)return;clearTimeout(s.documentTimer);
  if(s.documentSaving){await s.documentSaving;if(creative.session===s&&(s.documentDirty||explicit))return persistManagedDocument(s,{explicit});return;}
  if(!s.documentDirty&&!s.documentRecovery){setDocumentStatus(s,'已保存');return;}
  const text=$('#creative-text').value,revision=s.documentRevision,recipe=creativeRecipe();
@@ -234,7 +243,7 @@ async function documentApplyRestoredVersion(s,result){
  else toast(I18n.text('已恢复到该版本'));
 }
 async function documentRequestExplicitSave(s){
- if(!managedTextSession(s)||creative.session!==s)return;
+ if(!managedTextSession(s)||creative.session!==s||s.documentLinked)return;
  const textarea=$('#creative-text'),text=textarea?textarea.value:(s.documentSavedText??'');
  if(text===s.documentSavedText){await persistManagedDocument(s,{explicit:true});return;}
  clearTimeout(s.documentTimer);

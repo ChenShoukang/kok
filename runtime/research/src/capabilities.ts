@@ -1,10 +1,12 @@
 import type { NativeTool, TaskSpec } from './contracts.ts';
 
 const groups: Record<string, string[]> = {
+  spreadsheet: ['read_spreadsheet', 'create_spreadsheet', 'edit_spreadsheet', 'recalculate_sheet'],
   presentation: ['render_presentation', 'create_presentation', 'read_presentation', 'edit_presentation', 'copy_presentation', 'design_presentation', 'inspect_presentation'],
   coding: ['workspace_info', 'search_workspace', 'read_workspace_file', 'git_workspace', 'apply_workspace_patch', 'list_folder', 'read_text_file', 'write_text_file', 'run_command', 'start_command_job', 'read_command_job', 'wait_command_job', 'cancel_command_job'],
   computer: ['open_browser', 'read_browser', 'browser_action'],
   document: ['inspect_document', 'create_document', 'replace_document_text'],
+  image: ['read_image_project', 'edit_image_project', 'read_image'],
   research: ['review_claims', 'review_sources', 'search_library', 'search_items', 'read_items', 'read_document', 'web_search', 'fetch_url', 'index_pdf_pages'],
   video: ['index_video_frames'],
 };
@@ -13,7 +15,7 @@ const guidance: Record<string, string> = {
   document: 'Create an actual editable native document. Use hostReadBacks directly when they cover the current saved version.',
   presentation: 'Create/edit an actual PPTX. Preserve other slides and object identity; text-only outlines do not satisfy a requested deck.',
   coding: 'Work only in the configured workspace. Preserve existing user changes. Use paged reads and exact SHA-256 guarded patches. Run applicable checks and report actual exit codes. Pass an executable name or its discovered absolute path as command and each argument separately. Keep one separator between Windows path segments after JSON decoding. Declare changed source files in command job inputs; a successful check only proves those exact versions. Wait for approved jobs before claiming success.',
-  image: 'Use an actual image executor when available. Describe unavailable generation/editing abilities honestly; do not substitute an editing plan for pixels.',
+  image: 'For a selected saved image project, read its numbered sizes with read_image_project. Use edit_image_project for the requested caption properties on that size and wait for the approved save receipt. Describe unavailable generation abilities honestly.',
   video: 'A requested video needs an actual playable output; scripts and frame indexes are intermediate evidence, not a rendered video.',
   music: 'A requested audio/music deliverable needs playable sound from an available engine; lyrics, instructions and unrendered MIDI are intermediate work.',
   spreadsheet: 'Use verified data and actual computations. Do not invent spreadsheet values or claim a workbook was saved without a real tool receipt.',
