@@ -1,6 +1,7 @@
 param(
     [string[]]$Suites = @('ui', 'works-navigation', 'agent-home-layout', 'agent-reviews', 'agent-evidence', 'spreadsheet', 'spreadsheet-links', 'image-projects', 'image-agent'),
-    [string]$AuditDirectory
+    [string]$AuditDirectory,
+    [string]$MediaToolsDirectory
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
@@ -22,10 +23,20 @@ foreach ($suite in $Suites) {
     if ($suite -eq 'agent-home-layout' -or $suite -eq 'works-navigation') { $preferences.Remove('startPage') }
     $database = @{ version = 1; items = @(); settings = $preferences; collections = @(); fonts = @(); watchFolders = @(); ignoredAutoPaths = @() }
     [IO.File]::WriteAllText((Join-Path $profile 'library.json'), ($database | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+    if ($suite -eq 'video-projects') {
+        $mediaFolder = if ($MediaToolsDirectory) { [IO.Path]::GetFullPath($MediaToolsDirectory) } else {
+            $encoder = Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($encoder) { Split-Path $encoder.Source -Parent }
+        }
+        if (!$mediaFolder -or !(Test-Path -LiteralPath (Join-Path $mediaFolder 'ffmpeg.exe') -PathType Leaf) -or !(Test-Path -LiteralPath (Join-Path $mediaFolder 'ffprobe.exe') -PathType Leaf)) {
+            throw 'The video-projects suite needs FFmpeg and FFprobe together on PATH or in -MediaToolsDirectory.'
+        }
+        [IO.File]::WriteAllText((Join-Path $profile 'downloads.json'), (@{ffmpegFolder=$mediaFolder} | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+    }
 
     $previousAgentRuntime = $env:KOK_AGENT_RUNTIME
     $previousCdpEndpoint = $env:KOK_TEST_CDP_ENDPOINT
-    $env:KOK_AGENT_RUNTIME = if ($suite -in @('agent-research', 'agent-foundation', 'agent-coding', 'agent-browser', 'agent-reviews', 'agent-evidence', 'agent-requirements', 'agent-requirement-change', 'spreadsheet', 'spreadsheet-links', 'image-agent')) { 'research' } else { 'native' }
+    $env:KOK_AGENT_RUNTIME = if ($suite -in @('agent-research', 'agent-foundation', 'agent-coding', 'agent-browser', 'agent-reviews', 'agent-evidence', 'agent-requirements', 'agent-requirement-change', 'spreadsheet', 'spreadsheet-links', 'image-agent', 'video-projects')) { 'research' } else { 'native' }
     $chromiumProfile = Join-Path $profile 'chromium'
     $portFile = Join-Path $chromiumProfile 'DevToolsActivePort'
     $process = Start-Process -FilePath $electronExe -ArgumentList @('--remote-debugging-port=0', ('--user-data-dir="' + $chromiumProfile + '"'), ('"' + $shellDir + '"'), '--kok-debug', '--test-silent', '--data-dir', ('"' + $profile + '"')) -PassThru -WindowStyle Hidden

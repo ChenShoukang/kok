@@ -26,6 +26,10 @@ namespace kok {
         internal string DeliveryProblem(AgentTaskState t){
             // t.status is still the pre-finish running/paused state here, so it is never gated on.
             if(t==null||t.options==null)return "";
+            if(t.options.videoSubtitleGeneration&&t.options.intent!="discuss"&&t.options.approvalPolicy!="read_only"
+                &&!AgentDeliveryRules.Derive(t.options,t.adjustments).chatOnly
+                &&!t.calls.Any(c=>c.tool==AgentVideoProjectTools.Apply&&c.status=="done"&&EvidenceCurrentFor(c,t)))
+                return "请先确认识别结果并将字幕写入当前视频工程。";
             if(t.options.businessVersion>=1)return BusinessDeliveryProblem(t);
             // Compatibility: a task journaled by a pre-0.12 host has no persisted requirement. Deriving one
             // now would suddenly block a resumed legacy task, so keep the old finish behavior.
@@ -37,6 +41,10 @@ namespace kok {
             if(requirement.requiresTargetedEdit&&AgentImageProjectTools.Target(t.options)!=""){
                 return t.calls.Any(c=>c.tool==AgentImageProjectTools.Edit&&c.status=="done"&&EvidenceCurrentFor(c,t))
                     ?"":"当前海报工程还没有经过审批并保存的标题修改。";
+            }
+            if(requirement.requiresTargetedEdit&&AgentVideoProjectTools.Target(t.options)!=""){
+                return t.calls.Any(c=>c.tool==AgentVideoProjectTools.ExpectedSave(t.options)&&c.status=="done"&&EvidenceCurrentFor(c,t))
+                    ?"":"当前视频工程还没有经过审批并保存的字幕修改。";
             }
             string codeProblem=AgentCodeDelivery.Problem(normalLibrary,t);if(codeProblem.Length>0)return codeProblem;
             var operations=t.calls.Where(c=>!AgentCognition.IsControl(c.tool)).ToList();

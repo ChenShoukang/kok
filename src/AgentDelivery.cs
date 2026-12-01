@@ -186,7 +186,10 @@ namespace kok {
             if(contract.RequiresPresentation){
                 parts.Add("DELIVERY ACCEPTANCE (host-verified): the CURRENT requirement needs a real editable PPTX; the FINAL deliverable is the LAST deck this task creates and its actual slide count must be"+(contract.RequestedPages>0?" exactly "+contract.RequestedPages+" pages (including a cover)":" whatever the current requirement asks")+". A completed result needs a full-page read-back via read_presentation (cover every page; max_pages must reach the end) or a full-text read_items/read_document read-back of that same deck.");
             }
-            if(contract.RequiresTargetedEdit)parts.Add(AgentImageProjectTools.Target(task.options)!=""
+            if(task.options.videoSubtitleGeneration&&!contract.ChatOnly)parts.Add("For the attached timeline, call transcribe_video_project and then apply_video_subtitles. Wait for individual approval of recognition and the verified save receipt for its result.");
+            else if(contract.RequiresTargetedEdit)parts.Add(AgentVideoProjectTools.Target(task.options)!=""
+                ?"DELIVERY ACCEPTANCE (host-verified): read_video_project for the exact cue, then edit_video_subtitle. Wait for individual approval and the verified save receipt."
+                :AgentImageProjectTools.Target(task.options)!=""
                 ?"DELIVERY ACCEPTANCE (host-verified): read the selected image project, use edit_image_project for the exact requested output and caption properties, and wait for approval and its verified save receipt."
                 :"DELIVERY ACCEPTANCE (host-verified): this is a targeted revision; completed requires a successful, still-current replace_document_text/edit_presentation on the target AND a current read-back AFTER the edit (document coverage for docs, every page for decks). No automatic read-back means you must read the edited file yourself. Preserve unrelated text; never create a new file merely to revise one.");
             if(contract.RequiresFullSourceCoverage&&contract.RequiredSourceIds.Count>0)parts.Add(FullCoverageInstruction());

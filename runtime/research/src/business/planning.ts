@@ -10,7 +10,7 @@ export interface PlanningInput {
   requirementsVersion?: number; requirementUpdates?: RequirementUpdate[];
   scope: { mode: string; ids?: string[] }; explicitTools: string[] | null;
   features: { memory: boolean; delegation: boolean; sandbox: boolean; search: boolean; parent: boolean };
-  environment: { workspace: boolean; rendering: boolean; imageProject?: boolean; tools: string[]; selectedFormats: string[] };
+  environment: { workspace: boolean; rendering: boolean; imageProject?: boolean; videoProject?: boolean; videoSubtitleGeneration?: boolean; tools: string[]; selectedFormats: string[] };
   context: { taskId: string; goal: string; domain: string; workspaceId: string; files: string[] };
 }
 export const actions = (text: string): string => text.replace(/(?:不要|请勿|无需|无须|不必|不得|禁止|不再|避免|不用|不需要|不创建|不新建|不新增|不生成|不制作|不输出|不导出|不保存|不做|不写|不改|不修改|不编辑|不渲染|别(?=[做创写用生保改加删动])|\bdo\s+not\b|\bdon['’]t\b|\bnever\b|\bwithout\b|\bno\s+need\s+to\b)[^。！？；;，,\.\r\n]*?(?=而是|但是|但要|instead|\bbut\b|\bhowever\b|[。！？；;，,\.\r\n]|$)/gi, clause => ' '.repeat(clause.length));
@@ -111,7 +111,7 @@ export function deriveContract(input: PlanningInput): Contract {
       const action = part.replace(/最终修订|最新修订|修订版/g, '资料版本');
       if (spreadsheet.test(action) && !doc.test(action) && !pres.test(action)) return false;
       return !specificationOnly(action) && edit.test(action) && (!metadata.test(action) || body.test(action)) && (/这份|该份|上述|刚才|已有|现有|原文|文档|报告|幻灯片|第\s*\d+\s*(?:页|段|章)|existing|current|this|selected/i.test(action) || body.test(action));
-    }) || Boolean(input.environment?.imageProject && /修改|调整|移动|上移|下移|改字|换成|\b(?:move|edit|adjust|change|revise|replace)\b/i.test(positive));
+    }) || Boolean((input.environment?.imageProject || input.environment?.videoProject) && /修改|调整|移动|上移|下移|改字|换成|改成|改为|替换|\b(?:move|edit|adjust|change|revise|replace)\b/i.test(positive));
     const readingReference = /读取|阅读|读完|回读|检查|核对|分析|解读|\b(?:read|inspect|check|review|analy[sz]e)\b/i.test(positive);
     const makePresentation = clauses.some(clause => pres.test(clause) && (create.test(clause) || /做\s*(?:一[份套个]|[0-9一二三四五六七八九十两]+\s*页)?\s*(?:PPT|幻灯片|演示文稿)|^\s*(?:请|帮我|给我)?\s*(?:要|来)[^。；;\n]{0,20}(?:PPT|幻灯片|演示文稿)/i.test(clause)));
     const positivePres = pres.test(positive) && (makePresentation || requestedPages > 0 && !bodyAction && !readingReference);
@@ -227,7 +227,14 @@ export function planTask(input: PlanningInput) {
     add(['read_image_project', 'update_plan', 'finish_task']);
     if (!readonly && !contract.ChatOnly) selected.add('edit_image_project');
   }
-  let tools = input.explicitTools ? [...new Set(input.explicitTools)] : [...selected]; tools = tools.filter(name => input.environment.tools.includes(name));
+  if (input.environment.videoProject) {
+    selected.clear();
+    add(['read_video_project', 'update_plan', 'finish_task']);
+    if (!readonly && !contract.ChatOnly) add(input.environment.videoSubtitleGeneration
+      ? ['transcribe_video_project', 'apply_video_subtitles'] : ['edit_video_subtitle']);
+  }
+  let tools = input.explicitTools ? [...new Set(input.explicitTools)] : [...selected];
+  tools = tools.filter(name => input.environment.tools.includes(name) && (!input.environment.videoProject || selected.has(name)));
   return { version: 1, language: 'TypeScript', contract, tools, context, coding: pureCode, renderingRequired: renderingRequired([input.goal, ...input.adjustments]) };
 }
 export function renderingRequired(messages: string[]): boolean {

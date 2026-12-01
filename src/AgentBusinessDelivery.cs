@@ -36,10 +36,11 @@ namespace kok {
             var deck=requirement.requiresPresentationArtifact?FinalArtifact(task,PresentationFinalTools):null;
             object docFacts=BusinessArtifactFacts(task,doc,requirement,false),deckFacts=BusinessArtifactFacts(task,deck,requirement,true),editFacts=null;
             if(requirement.requiresTargetedEdit&&task.options.workspaceVersion!=1){
-                string imageProject=AgentImageProjectTools.Target(task.options);
-                if(imageProject!=""){
-                    var imageEdit=task.calls.LastOrDefault(call=>call.tool==AgentImageProjectTools.Edit&&call.status=="done"&&EvidenceCurrentFor(call,task));
-                    if(imageEdit!=null)editFacts=new{id=imageProject,readBack=AgentTaskState.Get<bool>(imageEdit.result,"readBackVerified"),readable=true,qualityErrors=Array.Empty<string>()};
+                string videoProject=AgentVideoProjectTools.Target(task.options),imageProject=AgentImageProjectTools.Target(task.options);
+                if(videoProject!=""||imageProject!=""){
+                    string tool=videoProject!=""?AgentVideoProjectTools.ExpectedSave(task.options):AgentImageProjectTools.Edit;
+                    var projectEdit=task.calls.LastOrDefault(call=>call.tool==tool&&call.status=="done"&&EvidenceCurrentFor(call,task));
+                    if(projectEdit!=null)editFacts=new{id=videoProject!=""?videoProject:imageProject,readBack=AgentTaskState.Get<bool>(projectEdit.result,"readBackVerified"),readable=true,qualityErrors=Array.Empty<string>()};
                 }else{
                     var edit=LastCurrentEdit(task);if(edit!=null){var item=normalLibrary.Find(ResultId(edit));editFacts=BusinessArtifactFacts(task,edit,requirement,item!=null&&item.ext=="PPTX");}
                 }

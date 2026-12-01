@@ -183,7 +183,7 @@ function registerProtocols() {
         status = 206;
       }
       let count = size === 0 ? 0 : Math.max(0, end - start + 1);
-      if (!isHead && type === 'file' && (meta.kind === 'video' || meta.kind === 'music') && count > MEDIA_CHUNK_LIMIT) {
+      if (!isHead && (type === 'file' || type === 'video-preview') && (meta.kind === 'video' || meta.kind === 'music') && count > MEDIA_CHUNK_LIMIT) {
         if (!rangeHeader) return new Response(null, { status: 413, headers });
         count = MEDIA_CHUNK_LIMIT;
         end = start + count - 1;

@@ -281,15 +281,16 @@ namespace kok {
                     var font=library.Db.fonts.FirstOrDefault(f=>f.id==parts[1]);if(font==null||!File.Exists(font.path)){RespondError(e,404,"Not Found");return;}
                     e.Response=web.CoreWebView2.Environment.CreateWebResourceResponse(File.OpenRead(font.path),200,"OK","Content-Type: font/ttf\r\nAccess-Control-Allow-Origin: https://app.kok.local\r\n");return;
                 }
-                Entry item=library.Find(parts[1]); if(item==null) { if(parts[0]=="thumb"){NoThumbnail(e);return;}RespondError(e,404,"Not Found"); return; }
+                bool videoPreview=parts[0]=="video-preview";
+                Entry item=videoPreview?null:library.Find(parts[1]); if(!videoPreview&&item==null) { if(parts[0]=="thumb"){NoThumbnail(e);return;}RespondError(e,404,"Not Found"); return; }
                 if(parts[0]=="file"&&(item.kind=="video"||item.kind=="music")&&lastMediaId!=item.id) {
                     lastMediaId=item.id;RuntimeLog.Write("media-open","id="+item.id+" type="+item.ext+" bytes="+item.size);
                 }
-                string path=parts[0]=="thumb" ? library.ThumbnailPath(item) : parts[0]=="file" ? item.path : null;
+                string path=videoPreview?VideoPreviewPath(parts[1]):parts[0]=="thumb" ? library.ThumbnailPath(item) : parts[0]=="file" ? item.path : null;
                 if(path==null || !File.Exists(path)) { if(parts[0]=="thumb"){NoThumbnail(e);return;}RespondError(e,404,"Not Found"); return; }
                 Stream file=parts[0]=="thumb"?library.OpenThumbnail(item):(Stream)new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
                 long size=file.Length,start=0,end=size-1;
-                string mime=parts[0]=="thumb" ? "image/jpeg" : Mime(item.ext);
+                string mime=videoPreview?"video/mp4":parts[0]=="thumb" ? "image/jpeg" : Mime(item.ext);
                 string headers="Content-Type: "+mime+"\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: https://app.kok.local\r\nAccess-Control-Expose-Headers: Content-Range, Accept-Ranges, Content-Length\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n";
                 string range=e.Request.Headers.Contains("Range") ? e.Request.Headers.GetHeader("Range") : null;
                 bool partial=!String.IsNullOrEmpty(range);
@@ -297,7 +298,7 @@ namespace kok {
                 // The WebView2 response bridge can buffer the response even when the .NET
                 // source is a FileStream. Never hand it an entire multi-gigabyte movie.
                 long count=Math.Max(0,end-start+1);
-                if(!head&&parts[0]=="file"&&(item.kind=="video"||item.kind=="music")&&count>MediaResponseLimit) {
+                if(!head&&(videoPreview||parts[0]=="file"&&(item.kind=="video"||item.kind=="music"))&&count>MediaResponseLimit) {
                     if(!partial) { file.Dispose(); RespondError(e,413,"Range Required"); return; }
                     count=MediaResponseLimit;end=start+count-1;
                 }

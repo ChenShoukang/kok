@@ -66,7 +66,7 @@ function agentEntries(){
  return entries+(!agent.job?AgentPlatformUi.continuation(agent.recovery)+AgentPlatformUi.workspaceFiles(agent.recovery):'')+(agent.job&&!agent.job.id?`<div class="agent-entry" data-entry="pending-goal">${agentMessage({role:'user',text:agent.job.goal})}</div><div class="agent-entry" data-entry="pending-progress">${agentMessage({role:'thinking'})}</div>`:'');
 }
 const spreadsheetWrites = ['create_spreadsheet', 'edit_spreadsheet', 'recalculate_sheet'];
-const agentBatchable = tool => !spreadsheetWrites.includes(tool) && tool !== 'edit_image_project'
+const agentBatchable = tool => !spreadsheetWrites.includes(tool) && !['edit_image_project','edit_video_subtitle','transcribe_video_project','apply_video_subtitles'].includes(tool)
   && !['mcp_call','delegate_task','delegate_parallel','run_code','start_command_job','open_browser','browser_action','render_presentation','propose_task_spec'].includes(tool);
 function agentBatch(){
  const pending=agent.messages.filter(m=>m.status==='pending');if(!pending.length)return '';
@@ -294,7 +294,7 @@ if(!location.search.includes('preview=')){
  Kok.on('*',(_,name)=>{if(['navigated','librarySwitched','modulesChanged'].includes(name))agentPresence(false).catch(()=>{});},{module:'agent'});
 }
 function agentSnapshot(){
- return {imageProject:agent.imageProject||null,approvalPolicy:agent.approvalPolicy,semanticCompression:agent.semanticCompression,contextTokens:agent.contextTokens,reserveTokens:Number(agent.reserveTokens)||0,keepRecentTokens:Number(agent.keepRecentTokens)||0,useMemory:agent.useMemory,allowDelegation:agent.allowDelegation,allowSandbox:agent.allowSandbox,allowedTools:agent.allowedTools,taskId:agent.watch||'',protocol:agent.protocol,handoff:agent.handoff,sessionArtifacts:agentArtifactRows(agent.sessionArtifacts),projectId:agent.project?.id||'',projectName:String(agent.project?.name||'').slice(0,100),projectGoal:String(agent.project?.goal||'').slice(0,300),id:agent.sessionId,title:(String(agent.titleOverride||'').trim()||(agent.messages.find(m=>m.role==='user')?.text||agent.draft||I18n.text('新任务'))).slice(0,48),titleOverride:String(agent.titleOverride||'').slice(0,64),updated:new Date().toISOString(),messages:AgentModel.storedMessages(agent.messages),history:agent.history.slice(-40),draft:agent.draft,context:agent.context.slice(0,24),scope:agent.scope,collection:agent.collection,budget:agent.budget,skill:agent.skill,requestLimit:agent.requestLimit,costLimit:agent.costLimit,inputRate:agent.inputRate,outputRate:agent.outputRate,intent:agent.intent,usage:agent.usage,queue:agent.queue.slice(0,5),lastScope:agent.lastScope};
+ return {imageProject:agent.imageProject||null,videoProject:agent.videoProject||null,approvalPolicy:agent.approvalPolicy,semanticCompression:agent.semanticCompression,contextTokens:agent.contextTokens,reserveTokens:Number(agent.reserveTokens)||0,keepRecentTokens:Number(agent.keepRecentTokens)||0,useMemory:agent.useMemory,allowDelegation:agent.allowDelegation,allowSandbox:agent.allowSandbox,allowedTools:agent.allowedTools,taskId:agent.watch||'',protocol:agent.protocol,handoff:agent.handoff,sessionArtifacts:agentArtifactRows(agent.sessionArtifacts),projectId:agent.project?.id||'',projectName:String(agent.project?.name||'').slice(0,100),projectGoal:String(agent.project?.goal||'').slice(0,300),id:agent.sessionId,title:(String(agent.titleOverride||'').trim()||(agent.messages.find(m=>m.role==='user')?.text||agent.draft||I18n.text('新任务'))).slice(0,48),titleOverride:String(agent.titleOverride||'').slice(0,64),updated:new Date().toISOString(),messages:AgentModel.storedMessages(agent.messages),history:agent.history.slice(-40),draft:agent.draft,context:agent.context.slice(0,24),scope:agent.scope,collection:agent.collection,budget:agent.budget,skill:agent.skill,requestLimit:agent.requestLimit,costLimit:agent.costLimit,inputRate:agent.inputRate,outputRate:agent.outputRate,intent:agent.intent,usage:agent.usage,queue:agent.queue.slice(0,5),lastScope:agent.lastScope};
 }
 // Keep user compaction settings inside the host's accepted range: 0 = auto, otherwise 1024..window/2.
 function agentCompactionSetting(key){
@@ -403,6 +403,7 @@ async function agentReloadPlugins(){
 function agentRestore(id){
  const row=agent.sessions.find(s=>s.id===id);if(!row)return;
  agent.imageProject=/^[a-f0-9]{32}$/.test(row.imageProject?.id||'')?{id:row.imageProject.id,name:String(row.imageProject.name||'').slice(0,80)}:null;
+ agent.videoProject=/^[a-f0-9]{32}$/.test(row.videoProject?.id||'')?{id:row.videoProject.id,name:String(row.videoProject.name||'').slice(0,80),generate:row.videoProject.generate===true}:null;
  agent.sessionArtifacts=agentArtifactRows(row.sessionArtifacts);
  for(const key of ['draft','collection','skill','lastScope'])agent[key]=String(row[key]||'');
  agent.titleOverride=String(row.titleOverride||'').slice(0,64);
@@ -416,7 +417,7 @@ function agentRestore(id){
 }
 async function agentNew(id){
  if(agent.job||agent.inputFlight)return;agentSessionText();if(id)agentRestore(id);else{agent.sessionId=uid();agent.messages=[];agent.history=[];agent.draft='';agent.titleOverride='';agent.context=[];agent.scope='all';agent.usage=null;agent.lastScope='';agent.phase='';agent.queue=[];agent.watch='';agent.recovery=null;agent.handoff=null;}
- if(!id)agent.imageProject=null;
+ if(!id){agent.imageProject=null;agent.videoProject=null;}
  agent.historyOpen=false;agent.historyQuery='';agent.queueOpen=!!agent.queue.length;agentHideSuggest();
  AgentArtifacts.reset();
  if(!id)agent.sessionArtifacts=[];
@@ -601,7 +602,8 @@ function agentContextChips(){
  const skillObj=agent.skill&&agent.skill!=='auto'?([...AgentModel.presets,...AgentSkills.custom(),...agent.nativeSkills].find(s=>s.name===agent.skill)||{name:agent.skill}):null;
  const skillChip=skillObj?`<span class="agent-chip agent-mode-chip" data-user-content><b>${I18n.text('技能')} · ${esc(I18n.text(skillObj.title||skillObj.name))}</b><button type="button" data-agent-clear-skill aria-label="${esc(I18n.text('移除'))}">${svg('close')}</button></span>`:'';
  const imageProject=agent.imageProject?`<span class="agent-chip" data-user-content>${svg('photo')}<b>${esc(agent.imageProject.name||I18n.text('图片工程'))}</b><button type="button" data-agent-clear-image-project aria-label="${I18n.text('移除图片工程')}">${svg('close')}</button></span>`:'';
- return modeChip+skillChip+imageProject+agent.context.map(id=>`<span class="agent-chip" data-user-content>${svg(byId(id)?.kind||'document')}<b>${esc(agentItemName(id))}</b><button type="button" data-agent-unpin="${esc(id)}" aria-label="移除">${svg('close')}</button></span>`).join('');
+ const videoProject=agent.videoProject?`<span class="agent-chip" data-user-content>${svg('video')}<b>${I18n.text('视频工程')+' · '+esc(agent.videoProject.name||agentItemName(agent.videoProject.id))}</b><button type="button" data-agent-clear-video-project aria-label="${I18n.text('移除视频工程')}">${svg('close')}</button></span>`:'';
+ return modeChip+skillChip+imageProject+videoProject+agent.context.filter(id=>id!==agent.videoProject?.id).map(id=>`<span class="agent-chip" data-user-content>${svg(byId(id)?.kind||'document')}<b>${esc(agentItemName(id))}</b><button type="button" data-agent-unpin="${esc(id)}" aria-label="移除">${svg('close')}</button></span>`).join('');
 }
 function agentSummary(tool,args){
  const names=ids=>(ids||[]).slice(0,3).map(agentItemName).join('、')+((ids||[]).length>3?I18n.text(' 等 ')+ids.length+I18n.text(' 份'):'');
@@ -682,6 +684,23 @@ function agentPreview(m){
   if(m.status==='pending'&&m.imageProject)return diff+`<button type="button" class="text-button agent-slide-preview-action" data-agent-preview-caption="${m.id}">${svg('photo')}${I18n.text('预览海报修改')}</button>`;
   if(m.status==='done'&&m.result?.imageProjectId)return diff+`<button type="button" class="text-button agent-slide-preview-action" data-agent-open-image-project="${m.id}">${svg('external')}${I18n.text('打开图片工程')}</button>`;
   return diff;
+ }
+ if(m.tool==='transcribe_video_project'){
+  if(!m.afterText)return '';
+  const message=m.afterText.startsWith('API · ')?'确认后，剪辑后的音轨将发送到此语音服务。':'确认后，将使用本地 Whisper 识别剪辑后的音轨。';
+  return `<p>${I18n.text(message)}</p><p data-user-content>${esc(m.beforeText)}<br>${esc(m.afterText)}</p>`;
+ }
+ if(m.tool==='edit_video_subtitle'||m.tool==='apply_video_subtitles'){
+  if(m.afterText==null)return '';
+  const single=m.tool==='edit_video_subtitle';
+  const before=String(m.beforeText||''),after=String(m.afterText);
+  const summary=single?before.split('\n',1)[0]:I18n.text('核对整条字幕轨');
+  const diff=`<details class="agent-diff" ${m.status==='pending'?'open':''}><summary><span data-user-content>${esc(summary)}</span></summary>
+   <div><section><b>${I18n.text('修改前')}</b><pre data-user-content>${esc(single?before.slice(before.indexOf('\n')+1):before||I18n.text('尚无工程字幕'))}</pre></section>
+   <section><b>${I18n.text('修改后')}</b><pre data-user-content>${esc(single?after.slice(after.indexOf('\n')+1):after)}</pre></section></div></details>`;
+  return m.status==='done'&&m.result?.videoProjectId
+   ?diff+`<button type="button" class="text-button agent-slide-preview-action" data-agent-open-video-project="${m.id}">${svg('external')}${I18n.text('打开视频工程')}</button>`
+   :diff;
  }
  const platform=AgentPlatformUi.preview(m);if(platform)return platform;
  if(m.tool==='edit_presentation')return m.status==='pending'?`<button type="button" class="text-button agent-slide-preview-action" data-agent-preview-slides="${m.id}">${svg('slide')}${I18n.text('预览幻灯片')} · ${m.args.edits.length} ${I18n.text('项修改')}</button>`:'';
@@ -947,7 +966,7 @@ function agentPaint({scroll=true}={}){
 }
 // The native task engine owns the loop, tool execution, approvals and the encrypted journal. This page renders
 // its snapshots and forwards decisions, adjustments and stops; it never schedules model turns itself.
-function agentNativeUndo(m){return m.status==='done'&&(m.undoChanges||m.undoCreated||m.undoMemory||m.undoImageProject)?'native':null;}
+function agentNativeUndo(m){return m.status==='done'&&(m.undoChanges||m.undoCreated||m.undoMemory||m.undoImageProject||m.undoVideoProject)?'native':null;}
 function agentApplySnapshot(snap){
  if(!snap?.id||state.isPrivate||snap.sessionId!==agent.sessionId)return;agent.recovery=snap;const id=snap.id,job=agent.job&&agent.job.id===id?agent.job:null;
  // A task started inside a creative project restores the project chip even after a reload.
@@ -1153,7 +1172,7 @@ async function runAgent(goal,skillOverride=null){
  const skill=AgentModel.skill(agent.skill,goal,AgentSkills.custom()),preset=!!skill&&AgentModel.presets.includes(skill);
  const nativeSkill=skillOverride||(skill||!agent.skill||agent.skill==='auto'?null:agent.nativeSkills.find(s=>s.name===agent.skill)||null);
  // Local deterministic answers never reach the model and never consume the request budget.
- const local=skillOverride||nativeSkill||agent.imageProject?null:await agentLocalPlan(goal.trim(),scope);
+ const local=skillOverride||nativeSkill||agent.imageProject||agent.videoProject?null:await agentLocalPlan(goal.trim(),scope);
  if(job.cancelled){if(agent.job===job)agent.job=null;agentSetPhase('任务已停止');agentPaint();renderNav();return;}
  if(local?.handled){if(agent.job===job)agent.job=null;await agentLocalAnswer(goal.trim(),local);return;}
  const scopeKey=agentScopeKey();if(agent.lastScope!==scopeKey){agent.history=[];agent.lastScope=scopeKey;}
@@ -1161,6 +1180,7 @@ async function runAgent(goal,skillOverride=null){
  const options={approvalPolicy:agent.approvalPolicy,semanticCompression:agent.semanticCompression,contextTokens:agent.contextTokens,reserveTokens:agentCompactionSetting('reserveTokens'),keepRecentTokens:agentCompactionSetting('keepRecentTokens'),useMemory:agent.useMemory,allowDelegation:agent.allowDelegation,allowSandbox:agent.allowSandbox,...(agent.allowedTools?{allowedTools:agent.allowedTools}:{}),sessionId:agent.sessionId,sessionLeafId:[...agent.messages].reverse().find(m=>['user','agent'].includes(m.role)&&/^[a-f0-9]{32}$/.test(String(m.id||'')))?.id||'',goal:goal.trim(),intent:agent.intent,protocol:agent.protocol,handoff:agent.handoff,...(agent.project?.id?{projectId:agent.project.id}:{}),workflow:!skillOverride&&preset?skill.name:'',instruction,scope,history:AgentModel.history(agent.history,Math.min(6000,Math.floor(agent.budget/3))).slice(-10),budget:agent.budget,requestLimit:agent.requestLimit,costLimit:agent.costLimit,inputRate:agent.inputRate,outputRate:agent.outputRate};
  options.runtime='auto';
  if(agent.imageProject?.id)options.imageProjectId=agent.imageProject.id;
+ if(agent.videoProject?.id){options.videoProjectId=agent.videoProject.id;if(agent.videoProject.generate)options.videoSubtitleGeneration=true;}
  agent.handoff=null;agent.recovery=null;agent.usage=null;
  if(nativeSkill)agent.messages.push({id:uid(),role:'agent',meta:true,text:I18n.text('使用技能')+' · '+nativeSkill.name+(nativeSkill.description?' — '+String(nativeSkill.description).slice(0,200):'')});
  else if(skill&&!preset)agent.messages.push({id:uid(),role:'agent',meta:true,text:I18n.text('使用技能')+' · '+I18n.text(skill.title||skill.name)+' — '+I18n.text(skill.description||'')});
@@ -1199,12 +1219,19 @@ Kok.on('*',(data,eventName)=>{
  const job=agent.job;if(m.data.request!==job.request){job.request=m.data.request;job.raw='';}job.format=m.data.format;job.raw=(job.raw||'')+m.data.text;if(job.raw.length>26000)job.raw=job.raw.slice(-26000);
  if(agentStreamFrame)return;agentStreamFrame=requestAnimationFrame(()=>{agentStreamFrame=null;if(agent.job!==job||job.cancelled||!agentAvailable())return;job.partial=job.format==='tools'?job.raw.slice(-4000):AgentModel.partialReply(job.raw);const stream=$('#agent-stream'),el=$('#agent-live-reply');if(el&&job.partial){const follow=stream.scrollHeight-stream.scrollTop-stream.clientHeight<90;el.textContent=job.partial;if(follow)stream.scrollTop=stream.scrollHeight;}});
 },{module:'agent'});
-function openAgent({ids=[],prompt='',replaceContext=false,imageProject=null}={}){
+function openAgent({ids=[],prompt='',replaceContext=false,imageProject=null,videoProject=null}={}){
  if(replaceContext)agent.context=[];
  agent.imageProject=imageProject;
+ agent.videoProject=videoProject;
+ if(videoProject)agent.project=null;
  for(const id of ids)if(byId(id)&&!agent.context.includes(id))agent.context.push(id);
  agent.context=agent.context.slice(-24);if(ids.length)agent.scope='selected';if(prompt)agent.draft=prompt;
- if(viewer?.open)closeViewer().then(()=>navigate('agent'));else navigate('agent');
+ const show=()=>{
+  if(state.route==='agent')agentPaint({scroll:false});else navigate('agent');
+  const input=$('#agent-input');
+  if(prompt&&input){input.value=prompt;agentSyncInput();}
+ };
+ if(viewer?.open)closeViewer().then(show).catch(fail);else show();
  setTimeout(()=>{const input=$('#agent-input');if(input){input.focus();input.setSelectionRange(input.value.length,input.value.length);}},60);
 }
 function agentPickItems(){
@@ -1311,11 +1338,14 @@ document.addEventListener('click',event=>{
  if(t.closest('[data-agent-pick]')){if(!agent.job)agentPickItems();return;}
  if(t.closest('[data-agent-project-clear]')){agent.project=null;agentPaint({scroll:false});toast(I18n.text('已清除项目'));return;}
  if(t.closest('[data-agent-clear-image-project]')){if(!agent.job){agent.imageProject=null;agentSaveSoon();agentPaint({scroll:false});}return;}
+ if(t.closest('[data-agent-clear-video-project]')){if(!agent.job){agent.videoProject=null;agentSaveSoon();agentPaint({scroll:false});}return;}
  if(t.closest('[data-agent-settings]')){$('#settings-button').click();return;}
  const captionPreview=t.closest('[data-agent-preview-caption]');
  if(captionPreview){const message=agent.messages.find(row=>row.id===captionPreview.dataset.agentPreviewCaption&&row.status==='pending');if(message)previewAgentCaption(message).catch(fail);return;}
  const imageProject=t.closest('[data-agent-open-image-project]');
  if(imageProject){const message=agent.messages.find(row=>row.id===imageProject.dataset.agentOpenImageProject);if(message?.result?.imageProjectId)openSavedImageProject(message.result.imageProjectId,message.args.output).catch(fail);return;}
+ const videoProject=t.closest('[data-agent-open-video-project]');
+ if(videoProject){const message=agent.messages.find(row=>row.id===videoProject.dataset.agentOpenVideoProject);if(message?.result?.videoProjectId)openSavedVideoProject(message.result.videoProjectId,message.args.cue).catch(fail);return;}
  if(t.closest('[data-agent-run]')){const id=t.closest('[data-agent-run]').dataset.agentRun,grant=document.querySelector(`[data-agent-grant="${id}"]`)?.checked||false;return agentDecide(id,true,false,grant);}
  if(t.closest('[data-agent-dock-run]')){const id=t.closest('[data-agent-dock-run]').dataset.agentDockRun,grant=document.querySelector(`[data-agent-grant="${id}"]`)?.checked||false;return agentDecide(id,true,false,grant);}
  if(t.closest('[data-agent-skip]'))return agentDecide(t.closest('[data-agent-skip]').dataset.agentSkip,false);

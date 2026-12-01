@@ -43,6 +43,13 @@ namespace kok {
         internal static List<string> ForTask(AgentTaskOptions options,Library library,IEnumerable<string> adjustments){
             var o=options??new AgentTaskOptions();
             if(o.businessVersion>=1)return AgentBusinessCore.Plan(o,adjustments).tools.Where(name=>Registered(name)&&(library==null||ModuleRegistry.Builtins.ToolEnabled(name,library))).ToList();
+            if(AgentVideoProjectTools.Target(o)!=""){
+                var videoTools=new List<string>{AgentVideoProjectTools.Read,"update_plan","finish_task"};
+                if(o.intent!="discuss"&&o.approvalPolicy!="read_only")videoTools.AddRange(o.videoSubtitleGeneration
+                    ?new[]{AgentVideoProjectTools.Transcribe,AgentVideoProjectTools.Apply}:new[]{AgentVideoProjectTools.Edit});
+                return videoTools.Where(name=>Registered(name)&&(library==null||ModuleRegistry.Builtins.ToolEnabled(name,library))
+                    &&(o.allowedToolsAuto||o.allowedTools==null||o.allowedTools.Contains(name))).ToList();
+            }
             // An explicit caller allow-list wins; only drop names that are no longer registered. An automatic
             // profile is re-derived so a mid-task adjustment can open the newly needed tool group (#13).
             if(!o.allowedToolsAuto&&o.allowedTools!=null)return o.allowedTools.Where(Registered).Distinct().ToList();

@@ -57,8 +57,47 @@ namespace kok {
                 catch(OperationCanceledException){if(token.IsCancellationRequested)throw;throw new InvalidDataException("语音识别超时，请重试或使用更短的片段。");}catch(HttpRequestException){throw new InvalidDataException("无法连接语音服务，请检查网络和接口地址。");}
             }
         }
-        public async Task<SubtitleTrack> Generate(string source,string encoder,string probe,CancellationToken token,Action<SpeechProgress> progress){
-            var c=Snapshot();if(c.mode=="local"&&(!File.Exists(c.executable)||!File.Exists(c.modelFile)))throw new InvalidDataException("请先安装或选择本地 Whisper 程序和模型。");var details=await MediaSequence.Probe(probe,source,token);double duration;if(!Double.TryParse(details.format.duration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||duration>12*3600||!details.streams.Any(s=>s.codec_type=="audio"))throw new InvalidDataException("未找到可识别的音轨，或媒体超过 12 小时。");
+        SpeechConfig RecognitionConfig(){
+            var c=Snapshot();
+            if(c.mode=="local"&&(!File.Exists(c.executable)||!File.Exists(c.modelFile)))throw new InvalidDataException("请先安装或选择本地 Whisper 程序和模型。");
+            return c;
+        }
+        static string TimelineSignature(SpeechConfig c){
+            return Library.StudyHash(new { config=c, engine=c.mode=="local"?CreativeEdits.SourceSignature(c.executable):"",
+                weights=c.mode=="local"?CreativeEdits.SourceSignature(c.modelFile):"" });
+        }
+        internal string AgentTimelinePlan(out string provider){
+            var c=RecognitionConfig();
+            provider=c.mode=="api"?"API · "+Endpoint(c.endpoint).AbsoluteUri+" · "+c.model:"Whisper · "+Path.GetFileName(c.modelFile);
+            return TimelineSignature(c);
+        }
+        public Task<SubtitleTrack> Generate(string source,string encoder,string probe,CancellationToken token,Action<SpeechProgress> progress){
+            return Generate(source,encoder,probe,RecognitionConfig(),token,progress);
+        }
+        internal async Task<SubtitleTrack> GenerateTimeline(List<MediaEditClip> clips,string encoder,string probe,CancellationToken token,Action<SpeechProgress> progress,string expectedSignature=null){
+            var config=RecognitionConfig();
+            if(!String.IsNullOrEmpty(expectedSignature)&&expectedSignature!=TimelineSignature(config))
+                throw new InvalidDataException("语音服务设置已变化，请重新确认识别。");
+            double duration=clips.Sum(VideoTimeline.ClipDuration);
+            if(duration<=0||duration>12*3600)throw new InvalidDataException("未找到可识别的音轨，或媒体超过 12 小时。");
+            string work=Path.Combine(directory,"speech-work",Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(work);
+            string audio=Path.Combine(work,"timeline.wav");
+            try{
+                await MediaSequence.ExtractTimelineAudio(encoder,probe,clips,audio,token,(n,total)=>
+                    progress(new SpeechProgress{stage="timeline",completed=n,total=total,percent=15.0*n/total}));
+                var track=await Generate(audio,encoder,probe,config,token,p=>{
+                    p.percent=15+.85*p.percent;
+                    progress(p);
+                });
+                return VideoTimeline.ValidateSubtitles(track,duration);
+            }finally{
+                if(File.Exists(audio))File.Delete(audio);
+                if(Directory.Exists(work)&&!Directory.EnumerateFileSystemEntries(work).Any())Directory.Delete(work);
+            }
+        }
+        async Task<SubtitleTrack> Generate(string source,string encoder,string probe,SpeechConfig c,CancellationToken token,Action<SpeechProgress> progress){
+            var details=await MediaSequence.Probe(probe,source,token);double duration;if(!Double.TryParse(details.format.duration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||duration>12*3600||!details.streams.Any(s=>s.codec_type=="audio"))throw new InvalidDataException("未找到可识别的音轨，或媒体超过 12 小时。");
             string work=Path.Combine(directory,"speech-work",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(work);var files=new List<string>();var result=new SubtitleTrack{name=c.mode=="local"?"Whisper · AI":"ASR · AI",generated=true};int count=(int)Math.Ceiling(duration/480);
             try{for(int index=0;index<count;index++){
                     token.ThrowIfCancellationRequested();double offset=index*480,length=Math.Min(480,duration-offset);string audio=Path.Combine(work,"audio.wav"),prefix=Path.Combine(work,"captions"),srt=prefix+".srt";files.Add(audio);files.Add(srt);progress(new SpeechProgress{stage="extract",completed=index,total=count,percent=100.0*index/count});
@@ -72,7 +111,7 @@ namespace kok {
         }
     }
     public partial class MainWindow {
-        static readonly string[] SpeechActions={"speechConfig","saveSpeechConfig","chooseSpeechFile","installSpeech","generateSubtitles","cancelSpeech"};
+        static readonly string[] SpeechActions={"speechConfig","saveSpeechConfig","chooseSpeechFile","installSpeech","generateSubtitles","generateTimelineSubtitles","cancelSpeech"};
         readonly Dictionary<string,CancellationTokenSource> speechJobs=new Dictionary<string,CancellationTokenSource>();SpeechService speech;
         readonly Dictionary<string,Form> speechOwners=new Dictionary<string,Form>();
         SpeechService Speech {get{return speech??(speech=new SpeechService(normalLibrary.DataDir));}}
@@ -86,7 +125,22 @@ namespace kok {
             using(var cancel=ModuleCancellation()){speechJobs.Add(jobId,cancel);speechOwners.Add(jobId,owner);backgroundLibraryWrites++;try{
                     Action<SpeechProgress> progress=p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)Notify("speechProgress",new{jobId=jobId,stage=p.stage,completed=p.completed,total=p.total,percent=p.percent});}));};
                     if(action=="installSpeech")return await Speech.Install(StringArg(args,"size"),cancel.Token,progress);
-                    var entry=RequireEntry(args);if(entry.kind!="video")throw new InvalidDataException("请先打开视频。");string encoder=mediaTools.LocalEncoder,probe=mediaTools.LocalProbe;if(encoder==null||probe==null)throw new InvalidDataException("请先配置本地媒体组件。");var track=await Speech.Generate(entry.path,encoder,probe,cancel.Token,progress);cancel.Token.ThrowIfCancellationRequested();if(library!=target)throw new OperationCanceledException();entry.generatedSubtitles=track;target.Save();Notify("libraryChanged",null);return track;
+                    var entry=RequireEntry(args);if(entry.kind!="video")throw new InvalidDataException("请先打开视频。");
+                    string encoder=mediaTools.LocalEncoder,probe=mediaTools.LocalProbe;
+                    if(encoder==null||probe==null)throw new InvalidDataException("请先配置本地媒体组件。");
+                    if(action=="generateTimelineSubtitles"){
+                        new ModulePolicy(target).Ensure(Need.None,"editing");
+                        var clips=CreativeEdits.ResolveClips(target,entry,args,".mp4");
+                        var stamps=target.AgentSourceStamps(clips.Select(clip=>clip.id).Concat(new[]{entry.id}));
+                        var recognized=await Speech.GenerateTimeline(clips,encoder,probe,cancel.Token,progress,StringArg(args,"speechSignature"));
+                        cancel.Token.ThrowIfCancellationRequested();if(library!=target)throw new OperationCanceledException();
+                        var current=target.AgentSourceStamps(stamps.Keys);
+                        if(stamps.Any(row=>!current.ContainsKey(row.Key)||current[row.Key]!=row.Value))throw new InvalidDataException("文件已变化，请重新分析后应用。");
+                        return recognized;
+                    }
+                    var track=await Speech.Generate(entry.path,encoder,probe,cancel.Token,progress);
+                    cancel.Token.ThrowIfCancellationRequested();if(library!=target)throw new OperationCanceledException();
+                    entry.generatedSubtitles=track;target.Save();Notify("libraryChanged",null);return track;
                 }catch(OperationCanceledException){return new{cancelled=true};}finally{speechJobs.Remove(jobId);speechOwners.Remove(jobId);backgroundLibraryWrites--;}}
         }
     }

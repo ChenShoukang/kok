@@ -103,6 +103,11 @@ namespace kok {
         object ResolveBridgeMedia(Dictionary<string, object> a) {
             string type = StringArg(a, "type");
             string id = StringArg(a, "id");
+            if (type == "video-preview") {
+                string previewPath = VideoPreviewPath(id);
+                if (previewPath == null || !File.Exists(previewPath)) return new { status = 404 };
+                return new { status = 200, path = previewPath, mime = "video/mp4", size = new FileInfo(previewPath).Length, kind = "video" };
+            }
             if (type == "font") {
                 var font = library.Db.fonts.FirstOrDefault(f => f.id == id);
                 if (font == null || !File.Exists(font.path)) return new { status = 404 };
@@ -146,6 +151,7 @@ namespace kok {
                             var entry = library.Find(id);
                             var patch = edit.ContainsKey("patch") ? edit["patch"] as Dictionary<string, object> : null;
                             if (entry != null && patch != null) {
+                                SaveVideoDraftSnapshot(library, entry, edit, patch);
                                 if (entry.ownedDocument && new[] { "MD", "DOCX", "TXT" }.Contains(entry.ext) && patch.ContainsKey("editDraft")) {
                                     var draft = Library.Json.Deserialize<Dictionary<string, object>>(Library.Json.Serialize(patch["editDraft"]));
                                     library.SaveDocumentSession(id, draft);
