@@ -1,5 +1,3 @@
-'use strict';
-
 function closeVideoTimelinePreview(s) {
  const id=s.timelinePreviewId;
  if(!id)return;
@@ -36,7 +34,7 @@ function videoRenderStatus(label,render) {
  return I18n.text(label)+(render?' · '+I18n.text('重编码片段')+' '+render.encodedClips.length+' · '+I18n.text('复用片段')+' '+render.reusedClips.length:'');
 }
 
-async function openSavedVideoProject(id,cue) {
+export async function openSavedVideoProject(id,cue) {
  await refresh();
  await openCreativeEditor(id);
  const s=creative.session;
@@ -100,8 +98,11 @@ async function previewVideoTimeline(s) {
  }
 }
 
-function setupVideoProject(s,draft) {
+export function setupVideoProject(s,draft) {
  s.video={resolution:draft?.video?.resolution||(draft?'source':'1080p'),subtitles:draft?.video?.subtitles||null};
+ s.closeTimelinePreview=()=>closeVideoTimelinePreview(s);
+ s.renderSubtitles=()=>renderVideoSubtitles(s);
+ s.videoRenderStatus=videoRenderStatus;
  s.timelineRevision=0;
  s.onTimelineChange=()=>{
   s.timelineRevision++;

@@ -90,7 +90,7 @@ async function verifyAgentTranscription({ page, modal, model, profile, ids, spee
   };
   const start = async options => {
     model.transcribe(options);
-    await page.evaluate(id => openSavedVideoProject(id), ids[0]);
+    await page.evaluate(async id => (await import('/modules/video-project.mjs')).openSavedVideoProject(id), ids[0]);
     const details = modal.locator('.creative-project-subtitles');
     if (!await details.evaluate(el => el.open)) await details.locator('summary').click();
     await modal.locator('[data-video-agent-generate]').click();
@@ -429,7 +429,7 @@ async function main() {
     await page.waitForFunction(id => AgentUi.state.messages.some(message => message.id === id && message.status === 'undone'), proposal.id);
     assert.deepEqual((await persisted()).draft, savedDraft, 'undo restores the prior video draft');
 
-    await page.evaluate(id => openSavedVideoProject(id, 3), ids[0]);
+    await page.evaluate(async id => (await import('/modules/video-project.mjs')).openSavedVideoProject(id, 3), ids[0]);
     const stale = await propose('这个审批卡即将过期');
     const snapshot = await persisted();
     const manualDraft = structuredClone(snapshot.draft);

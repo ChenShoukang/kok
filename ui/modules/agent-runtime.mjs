@@ -2,6 +2,7 @@ import {AgentPlatformUi} from './agent-platform.mjs';
 import {AgentOperations} from './agent-operations.mjs';
 import {AgentArtifacts,piEditorKeyDown,piSplitStyle} from './pi-agent-view.mjs';
 import {openSavedImageProject,previewAgentCaption} from './image-projects.mjs';
+import {openSavedVideoProject} from './video-project.mjs';
 // Migrated intact from agent-ui.js
 'use strict';
 // Interaction patterns: assistant-ui tool groups/sources/reviewable diffs, OpenHands event grouping,

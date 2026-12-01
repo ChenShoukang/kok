@@ -71,7 +71,7 @@ document.addEventListener('click',async event=>{const el=event.target.closest('b
   if(!timeline||creative.session!==timeline||timeline.timelineRevision!==speechTimeline.revision||!speechTimeline.result)throw Error('时间线已修改，请重新识别。');
   timeline.video.subtitles=speechTimeline.result;
   timeline.onTimelineChange();
-  renderVideoSubtitles(timeline);
+  timeline.renderSubtitles();
   await closeSmall();
   if(creative.session===timeline)$('#creative-status').textContent=I18n.text('时间线字幕已应用。');
  }

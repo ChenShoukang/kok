@@ -25,6 +25,8 @@ Kok.extend('editing','media-timeline.js:beforeTimelineMedia','setupCreativeMedia
  const panel=$('.creative-media-controls'),advanced=document.createElement('details');advanced.className='creative-advanced';advanced.innerHTML='<summary>更多调整</summary>';const fades=panel.querySelectorAll('.creative-time-inputs')[1];if(fades)advanced.append(fades);const rotation=$('[data-creative-param="rotation"]')?.closest('.form-label'),mute=$('[data-creative-param="mute"]')?.closest('.creative-check');if(rotation)advanced.append(rotation);if(mute)advanced.append(mute);panel.insertBefore(advanced,$('#creative-format').closest('.form-label'));renderCreativeTimeline();I18n.localize(panel);I18n.localize($('.creative-timeline'));
  s.player.addEventListener('error',async()=>{try{if(!(await native('creativeMediaState')).sequenceAvailable)return;const id=s.currentSourceId,info=await native('probeCreativeMedia',{id}),duration=Number(info.format?.duration);if(creative.session===s&&s.currentSourceId===id&&duration>0){s.duration=duration;if(!s.edit.end)s.edit.end=duration;syncCreativeRange();$('#creative-status').textContent=I18n.text('可剪辑导出，当前格式无法内置预览。');}}catch{}});
  if(s.kind==='video'){
+  const {setupVideoProject}=await import('./modules/video-project.mjs');
+  if(creative.session!==s)return;
   setupVideoProject(s,draft);
   if(draft?.currentSourceId&&draft.currentSourceId!==s.item.id)await switchCreativeSource(draft.currentSourceId,draft.edit);
  }
