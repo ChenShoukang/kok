@@ -30,6 +30,8 @@ await fs.copyFile(path.join(root, 'node_modules/@ironcalc/wasm/wasm_bg.wasm'), p
 await build({ absWorkingDir: root, entryPoints: ['runtime/executors/image/executor.ts'], outfile: path.join(destination, 'image.cjs'),
   bundle: true, platform: 'node', format: 'cjs', target: 'node22', minify: true, legalComments: 'eof', external: ['sharp'] });
 const imagePackages = ['sharp', '@img/sharp-win32-x64', '@img/colour', 'detect-libc', 'semver'];
+const video = await build({ absWorkingDir: root, entryPoints: ['runtime/executors/video/executor.ts'], outfile: path.join(destination, 'video.cjs'),
+  bundle: true, platform: 'node', format: 'cjs', target: 'node22', minify: true, legalComments: 'eof', external: ['sharp'], metafile: true });
 for (const name of imagePackages) {
   const source = path.join(root, 'node_modules', name);
   await fs.cp(source, path.join(destination, 'node_modules', name), { recursive: true });
@@ -44,14 +46,14 @@ for (const dir of await fs.readdir(path.join(runtime, 'node_modules'), { withFil
     for (const item of await fs.readdir(path.join(runtime, 'node_modules', dir.name))) dependencies.push(path.join(dir.name, item));
   } else dependencies.push(dir.name);
 }
-const spreadsheetPackages = new Set();
-for (const input of Object.keys(spreadsheet.metafile.inputs)) {
+const executorPackages = new Set();
+for (const input of [...Object.keys(spreadsheet.metafile.inputs), ...Object.keys(video.metafile.inputs)]) {
   const parts = input.split('/');
   const modules = parts.lastIndexOf('node_modules');
   if (modules < 0) continue;
-  spreadsheetPackages.add(path.join(root, ...parts.slice(0, modules + (parts[modules + 1].startsWith('@') ? 3 : 2))));
+  executorPackages.add(path.join(root, ...parts.slice(0, modules + (parts[modules + 1].startsWith('@') ? 3 : 2))));
 }
-const packageDirectories = [...new Set([...dependencies.map(name => path.join(runtime, 'node_modules', name)), ...spreadsheetPackages,
+const packageDirectories = [...new Set([...dependencies.map(name => path.join(runtime, 'node_modules', name)), ...executorPackages,
   ...imagePackages.map(name => path.join(root, 'node_modules', name))])].sort();
 for (const directory of packageDirectories) {
   let dependency;
@@ -70,6 +72,7 @@ await fs.writeFile(path.join(destination, 'manifest.json'), JSON.stringify({
   nodeSha256: await sha(path.join(destination, 'node.exe')),
   workerSha256: await sha(path.join(destination, 'worker.mjs')),
   businessCoreVersion: 1, businessWorkerSha256: await sha(path.join(destination, 'business.mjs')),
+  videoExecutorSha256: await sha(path.join(destination, 'video.cjs')),
   dependencyLockSha256: await sha(path.join(runtime, 'package-lock.json')),
 }, null, 2) + '\n', 'utf8');
 console.log('Research kernel bundled: ' + destination);
