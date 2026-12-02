@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -71,7 +70,7 @@ namespace kok {
             var video = AgentTaskState.Get<Dictionary<string, object>>(recipe, "video");
             if (video == null) throw new FormatException("请先保存当前视频工程。");
             var track = AgentTaskState.Get<SubtitleTrack>(video, "subtitles");
-            var clips = CreativeEdits.ResolveClips(this, item, recipe, ".mp4", savedDraft: true);
+            var clips = CreativeEdits.ResolveClips(this, item, recipe, savedDraft: true);
             var timeline = new VideoTimeline(video, clips, false);
             return new SavedVideoProject { item = item, draft = recipe, video = video, subtitles = track, clips = clips,
                 version = StudyHash(draft), duration = timeline.Duration };
@@ -94,22 +93,14 @@ namespace kok {
             }
         }
 
-        static Cue EditVideoCue(SavedVideoProject project, AgentCall call) {
-            int index = AgentTaskState.Get<int>(call.args, "cue") - 1;
-            if (project.subtitles == null || index < 0 || index >= project.subtitles.cues.Count) throw new FormatException("请选择有效的字幕条目。");
-            var cue = project.subtitles.cues[index];
-            string text = VideoTimeline.NormalizeSubtitleText(ModuleContext.Text(call.args, "text"));
-            if (text == cue.text) throw new FormatException("字幕文字没有变化。");
-            string position = String.Format(CultureInfo.InvariantCulture, "#{0} · {1} – {2}", index + 1, VideoTimeline.Timestamp(cue.start), VideoTimeline.Timestamp(cue.end));
-            string before = position + "\n" + cue.text;
-            cue.text = text;
-            VideoTimeline.ValidateSubtitles(project.subtitles, project.duration);
-            string after = position + "\n" + cue.text;
-            if (call.projectSignature != null && (call.beforeText != before || call.afterText != after))
+        static string EditVideoCue(SavedVideoProject project, AgentCall call) {
+            var edit = VideoExecutor.Value<Dictionary<string, string>>("editCue", new { track = project.subtitles, seconds = project.duration,
+                index = AgentTaskState.Get<int>(call.args, "cue"), text = ModuleContext.Text(call.args, "text") });
+            if (call.projectSignature != null && (call.beforeText != edit["before"] || call.afterText != edit["after"]))
                 throw new AgentConflictException(AgentVideoProjectTools.Changed);
-            call.beforeText = before;
-            call.afterText = after;
-            return cue;
+            call.beforeText = edit["before"];
+            call.afterText = edit["after"];
+            return edit["text"];
         }
 
         internal void PrepareAgentVideoProject(AgentTaskState state, AgentCall call) {
@@ -127,15 +118,15 @@ namespace kok {
                 } else if (call.tool == AgentVideoProjectTools.Transcribe) {
                     string provider;
                     call.bindingSignature = new SpeechService(DataDir).AgentTimelinePlan(out provider);
-                    call.beforeText = project.item.name + " · " + VideoTimeline.Timestamp(project.duration);
+                    call.beforeText = project.item.name + " · " + VideoExecutor.Value<string>("timestamp", new { seconds = project.duration });
                     call.afterText = provider;
                 } else {
                     var candidate = state.calls.LastOrDefault(row => row.tool == AgentVideoProjectTools.Transcribe && row.status == "done");
                     if (candidate == null) throw new FormatException("请先识别当前工程的音轨。");
                     call.bindingSignature = candidate.id;
                     var track = RecognizedVideoTrack(state, project, call);
-                    call.beforeText = project.subtitles == null ? "" : VideoTimeline.WriteSubtitles(project.subtitles.cues, false);
-                    call.afterText = VideoTimeline.WriteSubtitles(track.cues, false);
+                    call.beforeText = project.subtitles == null ? "" : VideoTimeline.WriteSubtitles(project.subtitles.cues);
+                    call.afterText = VideoTimeline.WriteSubtitles(track.cues);
                 }
                 call.projectSignature = project.version;
             } catch (InvalidDataException error) { throw new FormatException(error.Message, error); }
@@ -209,14 +200,14 @@ namespace kok {
                 var project = ApprovedVideoProject(state, call);
                 if (call.tool == AgentVideoProjectTools.Apply) {
                     var recognized = RecognizedVideoTrack(state, project, call);
-                    if (VideoTimeline.WriteSubtitles(recognized.cues, false) != call.afterText) throw new AgentConflictException(AgentVideoProjectTools.Changed);
+                    if (VideoTimeline.WriteSubtitles(recognized.cues) != call.afterText) throw new AgentConflictException(AgentVideoProjectTools.Changed);
                     project.video["subtitles"] = recognized;
                 } else {
-                    var cue = EditVideoCue(project, call);
+                    string text = EditVideoCue(project, call);
                     // Patch the original JSON row so untouched cue properties and draft fields stay intact.
                     var track = AgentTaskState.Get<Dictionary<string, object>>(project.video, "subtitles");
                     var rows = AgentTaskState.Get<List<Dictionary<string, object>>>(track, "cues");
-                    rows[AgentTaskState.Get<int>(call.args, "cue") - 1]["text"] = cue.text;
+                    rows[AgentTaskState.Get<int>(call.args, "cue") - 1]["text"] = text;
                     track["cues"] = rows;
                     project.video["subtitles"] = track;
                 }

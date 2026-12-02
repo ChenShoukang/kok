@@ -7,9 +7,7 @@ using System.Threading;
 
 namespace kok {
     internal static class LocalExecutors {
-        internal static Dictionary<string, object> Run(string entry, string label, string operation, object input,
-            CancellationToken token, string conflict = null) {
-            token.ThrowIfCancellationRequested();
+        internal static ProcessStartInfo StartInfo(string entry, string label) {
             string node = AgentBusinessCore.NodePath;
             string executor = Path.Combine(Path.GetDirectoryName(node), entry);
             if (!File.Exists(node) || !File.Exists(executor)) throw new InvalidDataException(label + "运行组件缺失，请完整解压 kok。");
@@ -20,6 +18,12 @@ namespace kok {
             };
             start.EnvironmentVariables.Remove("NODE_OPTIONS");
             start.EnvironmentVariables.Remove("NODE_PATH");
+            return start;
+        }
+        internal static Dictionary<string, object> Run(string entry, string label, string operation, object input,
+            CancellationToken token, string conflict = null) {
+            token.ThrowIfCancellationRequested();
+            var start = StartInfo(entry, label);
             using (var process = Process.Start(start)) {
                 Action stop = () => { try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { } };
                 using (token.Register(stop)) {

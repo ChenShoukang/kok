@@ -11,40 +11,16 @@ using System.Windows.Forms;
 namespace kok {
     public static class CreativeEdits {
         public static double Number(Dictionary<string,object> args,string key,double fallback,double min,double max){double result=args.ContainsKey(key)?Convert.ToDouble(args[key],CultureInfo.InvariantCulture):fallback;if(Double.IsNaN(result)||Double.IsInfinity(result)||result<min||result>max)throw new InvalidDataException("编辑参数超出有效范围。");return result;}
-        static string N(double n){return n.ToString("0.######",CultureInfo.InvariantCulture);}
-        public static string CaptionFilter(Dictionary<string,object> edit,string directory,List<string> temporary){
-            string text=edit.ContainsKey("caption")?Convert.ToString(edit["caption"]):"";if(String.IsNullOrWhiteSpace(text))return null;if(text.Length>2000)throw new InvalidDataException("字幕文字过长。");
-            string name="kok-caption-"+Guid.NewGuid().ToString("N")+".txt",file=Path.Combine(directory,name);File.WriteAllText(file,text,new UTF8Encoding(false));temporary.Add(file);
-            string font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"msyh.ttc");string face=File.Exists(font)?"fontfile='"+font.Replace("\\","/").Replace(":","\\:")+"'":"font='sans-serif'";
-            return "drawtext="+face+":textfile='"+name+"':expansion=none:fontsize=h*0.045:fontcolor=white:borderw=2:bordercolor=black@0.7:x=(w-text_w)/2:y=h-text_h-h*0.06";
-        }
-        public static List<string> MediaArguments(string source,string output,string kind,Dictionary<string,object> edit){
-            double start=Number(edit,"start",0,0,86400),end=Number(edit,"end",0,0,86400),rate=Number(edit,"rate",1,.5,2),volume=Number(edit,"volume",1,0,2);
-            if(end<=start||end-start<.05)throw new InvalidDataException("结束时间必须晚于开始时间。");
-            if(edit.ContainsKey("caption")&&Convert.ToString(edit["caption"]).Length>2000)throw new InvalidDataException("字幕文字过长。");
-            double duration=(end-start)/rate,fadeIn=Number(edit,"fadeIn",0,0,5),fadeOut=Number(edit,"fadeOut",0,0,5);
-            var args=new List<string>{"-hide_banner","-nostdin","-v","error","-nostats","-progress","pipe:1","-protocol_whitelist","file,pipe","-ss",N(start),"-t",N(end-start),"-i",source};
-            var audio=new List<string>{"atempo="+N(rate),"volume="+N(volume)};
-            if(fadeIn>0)audio.Add("afade=t=in:st=0:d="+N(Math.Min(fadeIn,duration/2)));
-            if(fadeOut>0){double fade=Math.Min(fadeOut,duration/2);audio.Add("afade=t=out:st="+N(Math.Max(0,duration-fade))+":d="+N(fade));}
-            if(kind=="video"){
-                args.AddRange(new[]{"-map","0:v:0","-map","0:a:0?"});var filters=new List<string>{"setpts=(PTS-STARTPTS)/"+N(rate)};
-                int rotation=(int)Number(edit,"rotation",0,0,270);if(rotation%90!=0)throw new InvalidDataException("旋转角度无效。");if(rotation==90)filters.Add("transpose=1");if(rotation==180)filters.AddRange(new[]{"hflip","vflip"});if(rotation==270)filters.Add("transpose=2");
-                filters.Add("pad=ceil(iw/2)*2:ceil(ih/2)*2");args.AddRange(new[]{"-vf",String.Join(",",filters),"-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p"});
-                if(edit.ContainsKey("mute")&&Convert.ToBoolean(edit["mute"]))args.Add("-an");else args.AddRange(new[]{"-af",String.Join(",",audio),"-c:a","aac","-b:a","192k"});
-                args.AddRange(new[]{"-movflags","+faststart"});
-            }else if(kind=="music"){
-                args.AddRange(new[]{"-map","0:a:0","-vn","-af",String.Join(",",audio)});
-                string ext=Path.GetExtension(output).ToLowerInvariant();if(ext==".wav")args.AddRange(new[]{"-c:a","pcm_s16le"});else if(ext==".mp3")args.AddRange(new[]{"-c:a","libmp3lame","-b:a","192k"});else if(ext==".m4a")args.AddRange(new[]{"-c:a","aac","-b:a","192k"});else throw new InvalidDataException("请选择支持的导出格式。");
-            }else throw new InvalidDataException("请选择音频或视频文件。");
-            args.AddRange(new[]{"-map_metadata","0","-n",output});return args;
+        public static List<string> MediaArguments(string source, string output, string kind, Dictionary<string,object> edit) {
+            if (kind != "video" && kind != "music") throw new InvalidDataException("请选择音频或视频文件。");
+            return VideoExecutor.Value<List<string>>("singleArguments", new { clip = new { source, edit }, output, video = kind == "video" });
         }
         internal static string SourceSignature(string path) {
             var info = new FileInfo(path);
             return info.Length + "|" + info.LastWriteTimeUtc.Ticks;
         }
 
-        internal static List<MediaEditClip> ResolveClips(Library target, Entry entry, Dictionary<string, object> args, string extension, bool savedDraft = false) {
+        internal static List<MediaEditClip> ResolveClips(Library target, Entry entry, Dictionary<string, object> args, bool savedDraft = false) {
             var clips = AgentTaskState.Get<List<MediaEditClip>>(args, "clips");
             if (clips == null && !args.ContainsKey("clips") || savedDraft && clips?.Count == 0) {
                 string sourceId = savedDraft ? ModuleContext.Text(args, "currentSourceId") : "";
@@ -57,20 +33,12 @@ namespace kok {
                 if (source == null || source.kind != entry.kind || !File.Exists(source.path) || clip.edit == null)
                     throw new InvalidDataException("片段素材已移除或类型不匹配。");
                 clip.source = source.path;
-                MediaArguments(source.path, "check" + extension, entry.kind, clip.edit);
             }
             return clips;
         }
 
-        public static async Task ExportMedia(string encoder,string source,string destination,string kind,Dictionary<string,object> edit,CancellationToken token,Action<double> progress){
-            if(String.IsNullOrEmpty(encoder))throw new InvalidOperationException("请先配置本地媒体组件。");
-            string temp=Path.Combine(Path.GetDirectoryName(destination),".kok-edit-"+Guid.NewGuid().ToString("N")+Path.GetExtension(destination));
-            var args=MediaArguments(source,temp,kind,edit);double duration=(Number(edit,"end",0,0,86400)-Number(edit,"start",0,0,86400))/Number(edit,"rate",1,.5,2);var temporary=new List<string>();
-            try{if(kind=="video"){string caption=CaptionFilter(edit,Path.GetDirectoryName(temp),temporary);if(caption!=null){int at=args.IndexOf("-vf")+1;args[at]+=","+caption;}}
-                int code=await DownloadTools.Run(encoder,args,line=>{if(line.StartsWith("out_time_ms=",StringComparison.Ordinal)){double micros;if(Double.TryParse(line.Substring(12),NumberStyles.Float,CultureInfo.InvariantCulture,out micros))progress(Math.Min(99,micros/1000000/duration*100));}},line=>{},token,Path.GetDirectoryName(temp));
-                token.ThrowIfCancellationRequested();if(code!=0||!File.Exists(temp)||new FileInfo(temp).Length<44)throw new InvalidDataException("导出失败，请检查媒体格式或调整参数。");
-                if(File.Exists(destination))File.Replace(temp,destination,null);else File.Move(temp,destination);progress(100);
-            }finally{if(File.Exists(temp))File.Delete(temp);foreach(string file in temporary)if(File.Exists(file))File.Delete(file);}
+        public static Task ExportMedia(string encoder,string source,string destination,string kind,Dictionary<string,object> edit,CancellationToken token,Action<double> progress) {
+            return MediaSequence.Export(encoder, null, new List<MediaEditClip> { new MediaEditClip { source = source, edit = edit } }, destination, kind, token, progress);
         }
     }
     public partial class MainWindow {
@@ -127,7 +95,7 @@ namespace kok {
                 if(entry.kind!="video")throw new InvalidDataException("请选择视频工程。");
                 var options=AgentTaskState.Get<Dictionary<string,object>>(args,"video");
                 if(options==null)throw new InvalidDataException("视频工程参数无效。");
-                var sequence=new VideoTimeline(options,CreativeEdits.ResolveClips(target,entry,args,".mp4"),false);
+                var sequence=new VideoTimeline(options,CreativeEdits.ResolveClips(target,entry,args),false);
                 var bytes=new UTF8Encoding(false).GetBytes(sequence.SubtitleText());
                 string destination=ChooseEditDestination(owner,entry,".srt","SRT|*.srt");
                 if(destination==null||library!=target)return new{cancelled=true};
@@ -162,9 +130,10 @@ namespace kok {
             bool preview=action=="previewVideoEdit";
             if(preview&&entry.kind!="video")throw new InvalidDataException("请选择视频工程。");
             string extension=entry.kind=="video"?".mp4":"."+StringArg(args,"format");if(entry.kind=="music"&&!new[]{".wav",".mp3",".m4a"}.Contains(extension))throw new InvalidDataException("请选择支持的导出格式。");
-            var clips=CreativeEdits.ResolveClips(target,entry,args,extension);
+            var clips=CreativeEdits.ResolveClips(target,entry,args);
             var settings=AgentTaskState.Get<Dictionary<string,object>>(args,"video");
             var timeline=entry.kind=="video"&&settings!=null?new VideoTimeline(settings,clips,preview):null;
+            if(timeline==null)VideoExecutor.Value<double>("validateClips",new{clips});
             if(preview&&timeline==null)throw new InvalidDataException("视频工程参数无效。");
             string encoder=mediaTools.LocalEncoder;if(encoder==null)throw new InvalidOperationException("请先配置本地媒体组件。");
             string probe=mediaTools.LocalProbe;
@@ -187,7 +156,7 @@ namespace kok {
                 creativeJobs.Add(job,cancel);backgroundLibraryWrites++;
                 try{
                     var renderTimeline=timeline!=null&&(timeline.NeedsRender||clips.Count>1)?timeline:null;
-                    var cache=renderTimeline!=null&&!target.IsPrivate?new VideoClipCache(target.DataDir):null;
+                    var cache=renderTimeline!=null&&!target.IsPrivate?Path.Combine(target.DataDir,"video-render-cache"):null;
                     var render=await MediaSequence.Export(encoder,probe,clips,output,entry.kind,cancel.Token,
                         p=>Notify("creativeExportProgress",new{jobId=job,progress=p}),renderTimeline,cache);
                     cancel.Token.ThrowIfCancellationRequested();if(library!=target)throw new OperationCanceledException();

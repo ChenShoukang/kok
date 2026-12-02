@@ -207,6 +207,51 @@ async function verifyAgentTranscription({ page, modal, model, profile, ids, spee
     staleApprovalRejected: true, prematureCompletionRejected: true, undoWithExistingAndEmptyTracks: true, track, srt, mp4, video };
 }
 
+async function verifyCancelledPreview(page, profile, previewId) {
+  const folder = path.join(profile, 'video-previews');
+  const previous = await fs.readdir(folder);
+  const preview = path.join(folder, previewId + '.mp4');
+  const before = await fs.readFile(preview);
+  const jobId = randomUUID();
+  const pending = page.evaluate(jobId => {
+    const input = creativeMediaPayload(creative.session);
+    const clips = input.clips.map((clip, i) => i === 0 ? { ...clip, edit: { ...clip.edit, caption: jobId } } : clip);
+    return native('previewVideoEdit', { ...input, clips, jobId });
+  }, jobId).then(result => ({ result }), error => ({ error }));
+
+  let encoding = false;
+  try {
+    const deadline = Date.now() + 15000;
+    while (!encoding && Date.now() < deadline) {
+      const scratch = (await fs.readdir(folder)).find(name => name.startsWith('.kok-video-'));
+      if (scratch) encoding = (await fs.stat(path.join(folder, scratch, 'clip-0.mp4')).catch(() => null))?.isFile() ?? false;
+      if (!encoding) await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  } finally {
+    await page.evaluate(jobId => native('cancelMediaEdit', { jobId }), jobId);
+  }
+  const { result, error } = await pending;
+  if (error) throw error;
+  assert(encoding, 'cancellation reached an active FFmpeg encode');
+  assert.equal(result.cancelled, true);
+  assert.deepEqual((await fs.readdir(folder)).sort(), previous.sort(), 'the incomplete render was removed');
+  assert.deepEqual(await fs.readFile(preview), before, 'the previous playable preview was preserved');
+}
+
+async function verifyPackagedFrame(encoder, source) {
+  const runtime = path.resolve('dist/kok/runtime/research');
+  const job = execute(path.join(runtime, 'node.exe'), [path.join(runtime, 'video.cjs')], options);
+  job.child.stdin.end(JSON.stringify({ operation: 'frame', input: { encoder, source, seconds: 7 } }) + '\n');
+  const { stdout } = await job;
+  const reply = JSON.parse(stdout.trim());
+  assert.equal(reply.type, 'result', reply.error);
+  const jpeg = Buffer.from(reply.value, 'base64');
+  const { format, width, height } = await sharp(jpeg).metadata();
+  assert.deepEqual([format, width, height], ['jpeg', 1280, 720]);
+  assert(jpeg.length <= 1200 * 1024);
+  return { format, width, height, bytes: jpeg.length };
+}
+
 async function main() {
   assert(process.env.KOK_TEST_PROFILE, 'Run tools/test-electron.ps1 -Suites video-projects.');
   const profile = path.resolve(process.env.KOK_TEST_PROFILE);
@@ -329,6 +374,7 @@ async function main() {
       return { ...await verifyExport(file, expectedDuration), render: exported.render };
     };
     const firstPreview = await preview();
+    await verifyCancelledPreview(page, profile, firstPreview.id);
     const rejected = await page.evaluate(async () => {
       const args = creativeMediaPayload(creative.session);
       const clip = args.clips[0];
@@ -339,6 +385,7 @@ async function main() {
     });
     assert.match(rejected, /字幕超出时间线/);
     const renderedBefore = await exportVideo(before);
+    const extractedFrame = await verifyPackagedFrame(ffmpeg, before);
     assert.deepEqual(renderedBefore.render, { encodedClips: [1, 2], reusedClips: [] });
     const savedDraft = await draft();
     const matrix = await Promise.all([7, 28, 32, 43, 55].map(seconds => frame(before, seconds)));
@@ -524,6 +571,7 @@ async function main() {
     assert.deepEqual(errors, []);
     await fs.writeFile(path.join(profile, 'video-projects.json'), JSON.stringify({
       before, after, renderedBefore, renderedAfter, changedCue: 3, sourceFilesVerified: true,
+      cancelledWhileEncoding: true, extractedFrame,
       previewSize: [960, 540], rangesVerified: true, restoredAfterReload: true,
       proxyMatchesExport: [similarity(firstPreviewPixels, masks[3]), similarity(finalPreviewPixels, revised[3])],
       agent: { runtime: task.options.runtime, cue: 3, approval: true, undo: true, staleApprovalRejected: true }, agentTranscription,
