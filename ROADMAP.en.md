@@ -2,16 +2,22 @@
 
 [中文](ROADMAP.md) · English
 
-> Updated 2026-11-27. Product focus remains **a general-purpose personal Agent**. Publishing stays paused (`release.publish: false`) while we focus on local architecture consolidation and multi-domain execution. See the [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md).
+> Updated 2026-12-02. kok is a **Windows personal agent for people who return to the same project to deliver its next revision**. The current development version is **v0.17.0** and publishing is paused. [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
+
+## Current priorities
+
+Finish M4 by letting the Agent translate captions and deliver an SRT file or a captioned MP4 directly. Then focus on project leads who send a weekly client update. They should be able to reopen last week's project in My Works, apply this week's figures to the report and slide deck, and keep edits made in Office. Test this first use of M7's dependency tracking over two real delivery cycles before expanding M5. Repeated manual steps in the pilot will determine which web imports or desktop exports to build. [Pilot goals and acceptance criteria (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md#近期执行顺序)
 
 ## Four guiding principles
 
-1. **Freeze reports/PPT, expand domains**: `v0.16.3-baseline` is tagged as the frozen baseline. Report and presentation workflows receive bug fixes only.
+1. **Choose capabilities around the next delivery.** Keep the report and slide editors from `v0.16.3-baseline` and reuse M2's spreadsheet bindings. Focus new work on reopening a project, reviewing changes and preserving manual edits.
 2. **Lightweight verification gates**: Each milestone is verified with deterministic unit/integration tests plus one 5-case live smoke run (capped around 40 requests). Failures are logged to backlog rather than blocking progress. One full per-domain evaluation runs before v1.0.
 3. **Switch to Electron in v0.17 (strangler migration)**: Electron hosts the existing `ui/` and runs the Agent runtime inside a persistent Node `utilityProcess`. C# moves to a background headless JSON-RPC process and shrinks with each domain milestone.
 4. **TypeScript-only new code, single kernel**: Focus on the Deep Agents / LangGraph kernel (retire Pi comparisons). All new domain executors are written in TypeScript; C# converges to a thin Windows native helper (Office COM, Windows OCR, UIA, AppContainer sandbox, legacy DPAPI decryption).
 
-## Milestone overview (~23–27 weeks)
+## Engineering milestones and original estimates
+
+Version labels and durations in the table come from the original estimates. M0–M3 are complete. M4 is in development as part of v0.17.0.
 
 | Milestone | Scope & deliverables | C# → TS migration |
 | --- | --- | --- |
@@ -20,8 +26,8 @@
 | **M2 · v0.17.0 Spreadsheets & Data** (2–3 wks) | Read/write XLSX/CSV, formula recalculation (IronCalc), editable PPT charts; updating a source table refreshes linked figures in reports and slides | Migrate `AgentCalculator` and doc/PPT export helpers |
 | **M3 · v0.19 Image & Poster** (3 wks) | TS + `sharp` executor (crop, rotate, color, text layers, multi-size export, batching), reopenable project files, optional image-generation adapter; preview + parameter panel only | All-TS executor; no full manual photo editor |
 | **M4 · v0.20 Video, Captions & Speech** (4–5 wks) | FFprobe indexing → timeline JSON → compiled FFmpeg commands → proxy preview → render; wire speech recognition as Agent tools (generate, translate, burn/sidecar captions) | Migrate `MediaSequence`, `Subtitles`, `Speech`, `VideoFrame` |
-| **M5 · v0.21 Browser & Computer Use** (4 wks) | Playwright web automation (per-domain approval + per-step screenshots); Windows UIA native helper paired with screenshots and vision grounding | Migrate `AgentBrowser`, `AgentWeb`, `AgentVision` |
-| **M7 · v0.23 Cross-domain & Kernel Convergence** (3 wks) | Cross-domain dependency graph (source edits mark downstream deliverables stale with one-click rebuild) | Finish remaining `Agent*.cs`; delete `AgentLegacyRuntime`, `LegacyBridge` and legacy WebView2 host |
+| **M5 · v0.21 Browser & Computer Use** (4 wks) | Import tabular data from an approved web source when pilot users repeatedly need it. Add Windows UIA for a specific desktop export observed in their work | Migrate `AgentBrowser`, `AgentWeb` and `AgentVision` as each workflow needs them |
+| **M7 · v0.23 Cross-domain & Kernel Convergence** (3 wks) | Extend the links piloted in weekly reports to other deliverables and flag affected outputs when a source changes | Finish the remaining `Agent*.cs` migration and retire `AgentLegacyRuntime`, `LegacyBridge` and the legacy WebView2 host |
 | **M8 · v1.0 Release Readiness** (3–4 wks) | Migrate SQLite, encrypted logs and DPAPI credentials to Electron `safeStorage`; one full ~40-case per-domain live evaluation; installer, auto-update and docs | C# remains a minimal Windows native helper only |
 
 ## Archived planning documents
