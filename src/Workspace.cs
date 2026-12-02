@@ -19,7 +19,31 @@ namespace kok {
   public IEnumerable<KnowledgeLink> Links(){foreach(var c in clips)yield return new KnowledgeLink{source=c.id,target=c.source.itemId,kind="clip",title=c.title};foreach(var s in spaces)foreach(var id in s.members)yield return new KnowledgeLink{source=s.id,target=id,kind="space",title=s.name};}
  }
  public partial class Library {
-  Operation ApplyResources(Operation op,bool undo){foreach(var p in op.resources){ValidateResource(p.kind,p.id,undo?p.before:p.after);if(ResourceValue(p.kind,p.id)!=(undo?p.after:p.before))throw new InvalidOperationException("内容已被修改，已保留当前内容。请重新查看后再操作。");}string prior=op.state;try{foreach(var p in op.resources)ResourceAssign(p,!undo);op.state=undo?"undone":"applied";if(undo)op.undoneBy=Guid.NewGuid().ToString("N");Save(false,op.resources.Where(p=>p.kind=="item").Select(p=>p.id),new[]{op.id},true);}catch{foreach(var p in op.resources)ResourceAssign(p,undo);op.state=prior;op.undoneBy=null;throw;}return Json.Deserialize<Operation>(Json.Serialize(op));}
+  static bool SameResourceSnapshot(string current, string expected) {
+   if (current == expected) return true;
+   if (current == null || expected == null) return false;
+   return StableStudyJson(Json.DeserializeObject(current)) == StableStudyJson(Json.DeserializeObject(expected));
+  }
+  Operation ApplyResources(Operation op, bool undo) {
+   foreach (var patch in op.resources) {
+    ValidateResource(patch.kind, patch.id, undo ? patch.before : patch.after);
+    if (!SameResourceSnapshot(ResourceValue(patch.kind, patch.id), undo ? patch.after : patch.before))
+     throw new InvalidOperationException("内容已被修改，已保留当前内容。请重新查看后再操作。");
+   }
+   string prior = op.state;
+   try {
+    foreach (var patch in op.resources) ResourceAssign(patch, !undo);
+    op.state = undo ? "undone" : "applied";
+    if (undo) op.undoneBy = Guid.NewGuid().ToString("N");
+    Save(false, op.resources.Where(p => p.kind == "item").Select(p => p.id), new[] { op.id }, true);
+   } catch {
+    foreach (var patch in op.resources) ResourceAssign(patch, undo);
+    op.state = prior;
+    op.undoneBy = null;
+    throw;
+   }
+   return Json.Deserialize<Operation>(Json.Serialize(op));
+  }
    // P1 creative projects: spaces may be plain spaces or projects. Links go through the same
    // ProposeResource + OperationApply path as other workspace edits, so they are audited and undoable.
    internal SpaceRecord FindSpaceRecord(string id){lock(gate)return Db.workspace.spaces.FirstOrDefault(space=>space.id==id);}

@@ -9,7 +9,38 @@ using kok;
 public static class WarehouseTests {
  static IEnumerable<string> CancelAfterFirst(string first,string second,CancellationTokenSource cancel){yield return first;cancel.Cancel();yield return second;}
  static bool Reject(Action action){try{action();return false;}catch(InvalidOperationException){return true;}catch(InvalidDataException){return true;}}
+ static void CheckResourceSnapshotOrder(string root, Action<bool,string> check) {
+  var lib = new Library(Path.Combine(root, "project-snapshot-order"));
+  var project = new SpaceRecord { id = Guid.NewGuid().ToString("N"), kind = "project", name = "A project", goal = "First draft",
+   members = new List<string> { Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N") } };
+  lib.OperationApply(lib.ProposeResource("space", project.id, Library.Json.Serialize(project)).id);
+  project.goal = "Second draft";
+  var proposal = lib.ProposeResource("space", project.id, Library.Json.Serialize(project));
+  var patch = proposal.resources.Single();
+  Func<string, string> reverseFields = json => "{" + String.Join(",", Library.Json.Deserialize<Dictionary<string,object>>(json)
+   .Reverse().Select(pair => Library.Json.Serialize(pair.Key) + ":" + Library.Json.Serialize(pair.Value))) + "}";
+  string previous = patch.before;
+  patch.before = reverseFields(previous);
+  patch.after = reverseFields(patch.after);
+  check(patch.before != previous, "the persisted snapshot fixture has a different property order");
+  lib.Save(false, new string[0], new[] { proposal.id });
+  lib = new Library(lib.DataDir);
+  lib.OperationApply(proposal.id);
+  check(lib.Db.workspace.spaces.Single().goal == "Second draft", "an older project snapshot with reordered properties can be applied after reopening");
+
+  var current = lib.Db.workspace.spaces.Single();
+  current.members.Reverse();
+  check(Reject(() => lib.OperationUndo(proposal.id)) && current.members[0] == project.members[1], "changing project member order still blocks a stale undo");
+  current.members.Reverse();
+  current.goal = "Concurrent edit";
+  check(Reject(() => lib.OperationUndo(proposal.id)) && current.goal == "Concurrent edit", "changing the goal still blocks undo and preserves the edit");
+  current.goal = "Second draft";
+  lib.OperationUndo(proposal.id);
+  var restored = new Library(lib.DataDir).Db.workspace.spaces.Single();
+  check(restored.goal == "First draft" && restored.members.SequenceEqual(project.members), "undo restores project values and member order across different JSON property orders");
+ }
  public static void Run(string root,Action<bool,string> check){
+  CheckResourceSnapshotOrder(root, check);
   Directory.CreateDirectory(root);string source=Path.Combine(root,"original.md");File.WriteAllText(source,"# 中文测试\n\n模块化仓库支持全文检索。",new UTF8Encoding(false));
   string data=Path.Combine(root,"data");Directory.CreateDirectory(data);var entry=new Entry{id=Guid.NewGuid().ToString("N"),name="原始资料",kind="document",ext="MD",path=source,notes="迁移的想法"};var old=new Database{items=new List<Entry>{entry}};string original=Library.Json.Serialize(old);File.WriteAllText(Path.Combine(data,"library.json"),original,new UTF8Encoding(false));
   var lib=new Library(data);check(File.ReadAllText(Path.Combine(data,"library.json"))==original&&File.ReadAllText(Path.Combine(data,"library.json.pre-0.8.1"))==original,"SQLite migration preserves both the original JSON and an exact named backup");
