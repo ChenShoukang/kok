@@ -26,10 +26,14 @@ namespace kok {
         internal string DeliveryProblem(AgentTaskState t){
             // t.status is still the pre-finish running/paused state here, so it is never gated on.
             if(t==null||t.options==null)return "";
-            if(t.options.videoSubtitleGeneration&&t.options.intent!="discuss"&&t.options.approvalPolicy!="read_only"
-                &&!AgentDeliveryRules.Derive(t.options,t.adjustments).chatOnly
-                &&!t.calls.Any(c=>c.tool==AgentVideoProjectTools.Apply&&c.status=="done"&&EvidenceCurrentFor(c,t)))
-                return "请先确认识别结果并将字幕写入当前视频工程。";
+            if(AgentVideoProjectTools.Target(t.options)!=""&&t.options.intent!="discuss"&&t.options.approvalPolicy!="read_only"
+                &&!AgentDeliveryRules.Derive(t.options,t.adjustments).chatOnly){
+                if(AgentVideoProjectTools.CandidateTool(t.options)!=null&&!t.calls.Any(c=>c.tool==AgentVideoProjectTools.Apply&&c.status=="done"&&EvidenceCurrentFor(c,t)))
+                    return t.options.videoSubtitleGeneration ? "请先确认识别结果并将字幕写入当前视频工程。" : "请先确认译文并将字幕写入当前视频工程。";
+                if(!String.IsNullOrEmpty(t.options.videoExportFormat)&&!t.calls.Any(c=>c.tool==AgentVideoProjectTools.Export&&c.status=="done"
+                    &&ModuleContext.Text(c.result,"format")==t.options.videoExportFormat&&EvidenceCurrentFor(c,t)))
+                    return "请先导出并核对所选的 "+t.options.videoExportFormat.ToUpperInvariant()+" 成品。";
+            }
             if(t.options.businessVersion>=1)return BusinessDeliveryProblem(t);
             // Compatibility: a task journaled by a pre-0.12 host has no persisted requirement. Deriving one
             // now would suddenly block a resumed legacy task, so keep the old finish behavior.

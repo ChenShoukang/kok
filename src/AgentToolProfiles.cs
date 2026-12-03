@@ -45,8 +45,11 @@ namespace kok {
             if(o.businessVersion>=1)return AgentBusinessCore.Plan(o,adjustments).tools.Where(name=>Registered(name)&&(library==null||ModuleRegistry.Builtins.ToolEnabled(name,library))).ToList();
             if(AgentVideoProjectTools.Target(o)!=""){
                 var videoTools=new List<string>{AgentVideoProjectTools.Read,"update_plan","finish_task"};
-                if(o.intent!="discuss"&&o.approvalPolicy!="read_only")videoTools.AddRange(o.videoSubtitleGeneration
-                    ?new[]{AgentVideoProjectTools.Transcribe,AgentVideoProjectTools.Apply}:new[]{AgentVideoProjectTools.Edit});
+                if(o.intent!="discuss"&&o.approvalPolicy!="read_only"){
+                    if(AgentVideoProjectTools.CandidateTool(o)!=null)videoTools.AddRange(new[]{AgentVideoProjectTools.CandidateTool(o),AgentVideoProjectTools.Apply});
+                    else if(String.IsNullOrEmpty(o.videoExportFormat))videoTools.Add(AgentVideoProjectTools.Edit);
+                    if(!String.IsNullOrEmpty(o.videoExportFormat))videoTools.Add(AgentVideoProjectTools.Export);
+                }
                 return videoTools.Where(name=>Registered(name)&&(library==null||ModuleRegistry.Builtins.ToolEnabled(name,library))
                     &&(o.allowedToolsAuto||o.allowedTools==null||o.allowedTools.Contains(name))).ToList();
             }

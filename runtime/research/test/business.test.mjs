@@ -49,6 +49,18 @@ test('business: an attached image project exposes scoped caption edits and suppo
  assert.equal(readonly.contract.RequiresTargetedEdit,false);
  assert.deepEqual(readonly.tools,['read_image_project','update_plan','finish_task']);
 });
+test('business: caption translation, export-only and read-only video sessions have distinct permissions', () => {
+ const reads = ['read_video_project', 'update_plan', 'finish_task'];
+ const translate = ['translate_video_subtitles', 'apply_video_subtitles'];
+ const output = 'export_video_project';
+ const environment = { videoProject: true, videoTranslation: true, videoExport: true, selectedFormats: ['MP4'],
+  tools: [...names, ...reads, ...translate, output, 'transcribe_video_project', 'edit_video_subtitle'] };
+ const scenario = input('翻译工程字幕并导出外挂 SRT', { environment });
+ assert.deepEqual(planTask(scenario).tools, [...reads, ...translate, output]);
+ assert.deepEqual(planTask({ ...scenario, environment: { ...environment, videoTranslation: false } }).tools, [...reads, output]);
+ assert.deepEqual(planTask({ ...scenario, approvalPolicy: 'read_only' }).tools, reads);
+ assert.deepEqual(planTask({ ...scenario, explicitTools: ['create_document', output] }).tools, [output]);
+});
 test('business: reading existing page counts never demands recreating the presentation',()=>{
  const read=deriveContract(input('完整读完所选DOCX报告和8页PPT的实际正文，检查结构，不新建、不修改文件。'));
  assert.equal(read.RequiresPresentation,false);assert.equal(read.RequiresDocument,false);assert.equal(read.RequiresTargetedEdit,false);

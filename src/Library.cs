@@ -318,7 +318,7 @@ namespace kok {
                     var doc=ReadXml(zip.GetEntry("word/document.xml"));
                     book.chapters.Add(new Chapter { title=e.name, text=String.Join("\n\n",doc.Descendants(w+"p").Select(x=>String.Concat(x.Descendants(w+"t").Select(t=>t.Value)))) });
                 }
-            } else if(new[]{".txt",".md",".markdown",".csv",".json",".log",".html",".htm"}.Contains(ext)) {
+            } else if(new[]{".txt",".md",".markdown",".csv",".json",".log",".html",".htm",".srt"}.Contains(ext)) {
                 string text=ReadText(e.path);
                 const int chunk=16000;
                 while(text.Length>0) {

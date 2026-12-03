@@ -10,7 +10,7 @@ export interface PlanningInput {
   requirementsVersion?: number; requirementUpdates?: RequirementUpdate[];
   scope: { mode: string; ids?: string[] }; explicitTools: string[] | null;
   features: { memory: boolean; delegation: boolean; sandbox: boolean; search: boolean; parent: boolean };
-  environment: { workspace: boolean; rendering: boolean; imageProject?: boolean; videoProject?: boolean; videoSubtitleGeneration?: boolean; tools: string[]; selectedFormats: string[] };
+  environment: { workspace: boolean; rendering: boolean; imageProject?: boolean; videoProject?: boolean; videoSubtitleGeneration?: boolean; videoTranslation?: boolean; videoExport?: boolean; tools: string[]; selectedFormats: string[] };
   context: { taskId: string; goal: string; domain: string; workspaceId: string; files: string[] };
 }
 export const actions = (text: string): string => text.replace(/(?:不要|请勿|无需|无须|不必|不得|禁止|不再|避免|不用|不需要|不创建|不新建|不新增|不生成|不制作|不输出|不导出|不保存|不做|不写|不改|不修改|不编辑|不渲染|别(?=[做创写用生保改加删动])|\bdo\s+not\b|\bdon['’]t\b|\bnever\b|\bwithout\b|\bno\s+need\s+to\b)[^。！？；;，,\.\r\n]*?(?=而是|但是|但要|instead|\bbut\b|\bhowever\b|[。！？；;，,\.\r\n]|$)/gi, clause => ' '.repeat(clause.length));
@@ -230,8 +230,12 @@ export function planTask(input: PlanningInput) {
   if (input.environment.videoProject) {
     selected.clear();
     add(['read_video_project', 'update_plan', 'finish_task']);
-    if (!readonly && !contract.ChatOnly) add(input.environment.videoSubtitleGeneration
-      ? ['transcribe_video_project', 'apply_video_subtitles'] : ['edit_video_subtitle']);
+    if (!readonly && !contract.ChatOnly) {
+      if (input.environment.videoSubtitleGeneration) add(['transcribe_video_project', 'apply_video_subtitles']);
+      else if (input.environment.videoTranslation) add(['translate_video_subtitles', 'apply_video_subtitles']);
+      else if (!input.environment.videoExport) selected.add('edit_video_subtitle');
+      if (input.environment.videoExport) selected.add('export_video_project');
+    }
   }
   let tools = input.explicitTools ? [...new Set(input.explicitTools)] : [...selected];
   tools = tools.filter(name => input.environment.tools.includes(name) && (!input.environment.videoProject || selected.has(name)));

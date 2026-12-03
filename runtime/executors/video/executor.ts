@@ -1,8 +1,8 @@
 import { createInterface } from 'node:readline';
 import { parseSubtitles, parseTime, speechCues } from './subtitles.ts';
-import { editCue, inspect, srt, timestamp, validateClips, validateTrack, type Clip, type Cue, type Timeline, type Track } from './timeline.ts';
+import { editCue, inspect, srt, timestamp, translatedTrack, validateClips, validateTrack, type Clip, type Cue, type Timeline, type Track } from './timeline.ts';
 import { probe, type Progress } from './media.ts';
-import { render, singleArguments, type ExportInput } from './sequence.ts';
+import { deliver, render, singleArguments, type ExportInput } from './sequence.ts';
 import { transcribe, type SpeechInput } from './speech.ts';
 import { frame } from './frame.ts';
 
@@ -14,6 +14,8 @@ type Request =
   | { operation: 'timestamp'; input: { seconds: number } }
   | { operation: 'parseTime'; input: { text: string } }
   | { operation: 'parseSubtitles'; input: { text: string; ext: string; name: string; entities?: Record<string,string> } }
+  | { operation: 'translatedTrack'; input: { track: Track; seconds: number; parts: string[] } }
+  | { operation: 'deliver'; input: Omit<ExportInput, 'kind'> }
   | { operation: 'editCue'; input: { track: Track; seconds: number; index: number; text: string } }
   | { operation: 'speechCues'; input: { text: string; format: string; offset: number; seconds: number } }
   | { operation: 'singleArguments'; input: { clip: Clip; output: string; video: boolean } }
@@ -32,6 +34,8 @@ async function execute(request: Request, progress: Progress, upload: () => Promi
     case 'timestamp': return timestamp(input.seconds);
     case 'parseTime': { const time = parseTime(input.text); if (!Number.isFinite(time)) throw Error('字幕文字或时间无效。'); return time; }
     case 'parseSubtitles': return parseSubtitles(input.text, input.ext, input.name, input.entities);
+    case 'translatedTrack': return translatedTrack(input.track, input.seconds, input.parts);
+    case 'deliver': return deliver(input, progress);
     case 'editCue': return editCue(input.track, input.seconds, input.index, input.text);
     case 'speechCues': return speechCues(input.text, input.format, input.offset, input.seconds);
     case 'singleArguments': return singleArguments(input.clip, input.output, input.video);

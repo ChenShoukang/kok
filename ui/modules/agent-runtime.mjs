@@ -67,7 +67,7 @@ function agentEntries(){
  return entries+(!agent.job?AgentPlatformUi.continuation(agent.recovery)+AgentPlatformUi.workspaceFiles(agent.recovery):'')+(agent.job&&!agent.job.id?`<div class="agent-entry" data-entry="pending-goal">${agentMessage({role:'user',text:agent.job.goal})}</div><div class="agent-entry" data-entry="pending-progress">${agentMessage({role:'thinking'})}</div>`:'');
 }
 const spreadsheetWrites = ['create_spreadsheet', 'edit_spreadsheet', 'recalculate_sheet'];
-const agentBatchable = tool => !spreadsheetWrites.includes(tool) && !['edit_image_project','edit_video_subtitle','transcribe_video_project','apply_video_subtitles'].includes(tool)
+const agentBatchable = tool => !spreadsheetWrites.includes(tool) && !['edit_image_project','edit_video_subtitle','transcribe_video_project','translate_video_subtitles','apply_video_subtitles','export_video_project'].includes(tool)
   && !['mcp_call','delegate_task','delegate_parallel','run_code','start_command_job','open_browser','browser_action','render_presentation','propose_task_spec'].includes(tool);
 function agentBatch(){
  const pending=agent.messages.filter(m=>m.status==='pending');if(!pending.length)return '';
@@ -404,7 +404,7 @@ async function agentReloadPlugins(){
 function agentRestore(id){
  const row=agent.sessions.find(s=>s.id===id);if(!row)return;
  agent.imageProject=/^[a-f0-9]{32}$/.test(row.imageProject?.id||'')?{id:row.imageProject.id,name:String(row.imageProject.name||'').slice(0,80)}:null;
- agent.videoProject=/^[a-f0-9]{32}$/.test(row.videoProject?.id||'')?{id:row.videoProject.id,name:String(row.videoProject.name||'').slice(0,80),generate:row.videoProject.generate===true}:null;
+ agent.videoProject=/^[a-f0-9]{32}$/.test(row.videoProject?.id||'')?{id:row.videoProject.id,name:String(row.videoProject.name||'').slice(0,80),generate:row.videoProject.generate===true,language:String(row.videoProject.language||'').slice(0,80),format:['srt','mp4'].includes(row.videoProject.format)?row.videoProject.format:''}:null;
  agent.sessionArtifacts=agentArtifactRows(row.sessionArtifacts);
  for(const key of ['draft','collection','skill','lastScope'])agent[key]=String(row[key]||'');
  agent.titleOverride=String(row.titleOverride||'').slice(0,64);
@@ -603,7 +603,7 @@ function agentContextChips(){
  const skillObj=agent.skill&&agent.skill!=='auto'?([...AgentModel.presets,...AgentSkills.custom(),...agent.nativeSkills].find(s=>s.name===agent.skill)||{name:agent.skill}):null;
  const skillChip=skillObj?`<span class="agent-chip agent-mode-chip" data-user-content><b>${I18n.text('技能')} · ${esc(I18n.text(skillObj.title||skillObj.name))}</b><button type="button" data-agent-clear-skill aria-label="${esc(I18n.text('移除'))}">${svg('close')}</button></span>`:'';
  const imageProject=agent.imageProject?`<span class="agent-chip" data-user-content>${svg('photo')}<b>${esc(agent.imageProject.name||I18n.text('图片工程'))}</b><button type="button" data-agent-clear-image-project aria-label="${I18n.text('移除图片工程')}">${svg('close')}</button></span>`:'';
- const videoProject=agent.videoProject?`<span class="agent-chip" data-user-content>${svg('video')}<b>${I18n.text('视频工程')+' · '+esc(agent.videoProject.name||agentItemName(agent.videoProject.id))}</b><button type="button" data-agent-clear-video-project aria-label="${I18n.text('移除视频工程')}">${svg('close')}</button></span>`:'';
+ const videoProject=agent.videoProject?`<span class="agent-chip" data-user-content>${svg('video')}<b>${I18n.text('视频工程')+' · '+esc([agent.videoProject.name||agentItemName(agent.videoProject.id),agent.videoProject.language,agent.videoProject.format?.toUpperCase()].filter(Boolean).join(' · '))}</b><button type="button" data-agent-clear-video-project aria-label="${I18n.text('移除视频工程')}">${svg('close')}</button></span>`:'';
  return modeChip+skillChip+imageProject+videoProject+agent.context.filter(id=>id!==agent.videoProject?.id).map(id=>`<span class="agent-chip" data-user-content>${svg(byId(id)?.kind||'document')}<b>${esc(agentItemName(id))}</b><button type="button" data-agent-unpin="${esc(id)}" aria-label="移除">${svg('close')}</button></span>`).join('');
 }
 function agentSummary(tool,args){
@@ -686,6 +686,10 @@ function agentPreview(m){
   if(m.status==='done'&&m.result?.imageProjectId)return diff+`<button type="button" class="text-button agent-slide-preview-action" data-agent-open-image-project="${m.id}">${svg('external')}${I18n.text('打开图片工程')}</button>`;
   return diff;
  }
+ if(m.tool==='translate_video_subtitles'||m.tool==='export_video_project'){
+  const label=m.tool==='translate_video_subtitles'?'确认后，仅字幕文字会发送到下列翻译服务。':'确认后，将在资料库创建以下成品。';
+  return `<p>${I18n.text(label)}</p><pre data-user-content>${esc(m.beforeText||'')}<br>${esc(m.afterText||'')}</pre>`;
+ }
  if(m.tool==='transcribe_video_project'){
   if(!m.afterText)return '';
   const message=m.afterText.startsWith('API · ')?'确认后，剪辑后的音轨将发送到此语音服务。':'确认后，将使用本地 Whisper 识别剪辑后的音轨。';
@@ -721,20 +725,20 @@ function agentTaskResult(job,snap){
  const messages=snap.messages||[],calls=messages.filter(m=>m.role==='tool'),hex=id=>/^[a-f0-9]{32}$/.test(String(id||''));
  // #26 input sources vs generated outputs: ids this task created/copied are deliverables, not sources. The
  // artifact itself stays in artifactId / the open button; counts and source chips must not include it.
- const createdIds=new Set(calls.filter(m=>m.status==='done'&&['create_document','create_presentation','copy_presentation'].includes(m.tool)&&hex(m.result?.id)).map(m=>m.result.id));
+ const createdIds=new Set(calls.filter(m=>m.status==='done'&&['create_document','create_presentation','copy_presentation','export_video_project'].includes(m.tool)&&hex(m.result?.id)).map(m=>m.result.id));
  const sourceId=id=>hex(id)&&!createdIds.has(id);
  const sourceIds=[...new Set(calls.flatMap(m=>(m.sourceIds||[]).filter(sourceId)))];if(!sourceIds.length)for(const m of calls)for(const r of m.result?.references||[])if(sourceId(r?.fileId)&&!sourceIds.includes(r.fileId))sourceIds.push(r.fileId);
  const citations=[...new Set(messages.filter(m=>m.role==='agent'&&!m.meta&&!m.interrupted).flatMap(m=>(m.sourceIds||[]).filter(sourceId)))];
- const artifact=[...calls].reverse().find(m=>['create_document','create_presentation','copy_presentation','edit_presentation','replace_document_text',...spreadsheetWrites].includes(m.tool)&&m.status==='done'&&hex(m.result?.id));
+ const artifact=[...calls].reverse().find(m=>['create_document','create_presentation','copy_presentation','edit_presentation','replace_document_text','export_video_project',...spreadsheetWrites].includes(m.tool)&&m.status==='done'&&hex(m.result?.id));
  const reply=[...messages].reverse().find(m=>m.role==='agent'&&!m.meta&&!m.interrupted);
- return {id:uid(),role:'result',kind:'task',local:false,errorKind:String(snap.errorKind||''),status:String(snap.status||'stopped'),title:String(artifact?(artifact.result.name||artifact.args?.name||artifact.args?.title||''):'').slice(0,200),summary:String(snap.verification?.summary||reply?.text||'').slice(0,600),sourceCount:sourceIds.length,citationCount:citations.length,sourceIds:sourceIds.slice(0,24),artifactId:artifact?.result?.id||'',goal:job.goal||''};
+ return {id:uid(),role:'result',kind:'task',local:false,errorKind:String(snap.errorKind||''),status:String(snap.status||'stopped'),title:String(artifact?(artifact.result.name||artifact.args?.name||artifact.args?.title||''):'').slice(0,200),summary:String(snap.verification?.summary||reply?.text||'').slice(0,600),sourceCount:sourceIds.length,citationCount:citations.length,sourceIds:sourceIds.slice(0,24),artifactId:artifact?.result?.id||'',deliveryFormat:artifact?.tool==='export_video_project'?artifact.result.format:'',goal:job.goal||''};
 }
 function agentResultCard(m){
- const artifactId=/^[a-f0-9]{32}$/.test(String(m.artifactId||''))?m.artifactId:'';
+ const artifactId=/^[a-f0-9]{32}$/.test(String(m.artifactId||''))&&(!m.deliveryFormat||byId(m.artifactId))?m.artifactId:'';
  const counts=m.sourceCount||m.citationCount?agentResultCounts(m.sourceCount||0,m.citationCount||0):'';
  const ids=(m.sourceIds||[]).filter(id=>byId(id));
  const sources=ids.length?`<div class="agent-sources">${agentSourceButtons(ids)}</div>`:`<p class="agent-result-note">${I18n.text('本次任务未引用资料')}</p>`;
- return `<article class="agent-result ${artifactId?'agent-result-artifact':'agent-result-compact'}" data-agent-result="${esc(m.id)}"><header class="agent-result-head"><span class="agent-result-status" data-state="${esc(agentResultState(m.errorKind==='output_limit'?'partial':m.status))}">${svg(m.status==='completed'?'check':'info')}<span>${esc(agentResultStatus(m.status,m.errorKind))}</span></span>${m.title?`<h3 data-user-content>${esc(m.title)}</h3>`:''}</header>${counts?`<p class="agent-result-counts">${esc(counts)}</p>`:''}<div class="agent-result-actions">${artifactId?`${byId(artifactId)?.ownedDocument&&['MD','TXT','DOCX'].includes(byId(artifactId).ext)?`<button type="button" class="button secondary" data-pi-artifact="${esc(artifactId)}">${svg('panel')}${I18n.text('预览')}</button>`:''}<button type="button" class="text-button" data-agent-open-item="${esc(artifactId)}">${svg('external')}${I18n.text('打开文档')}</button>`:''}${ids.length?`<details class="agent-result-sources"><summary class="text-button">${I18n.text('查看来源')}</summary>${sources}</details>`:''}<button type="button" class="text-button" data-agent-result-continue="${esc(m.id)}">${I18n.text(m.errorKind==='output_limit'?'分段继续':m.status==='needs_input'?'补充信息':'继续修改')}</button></div></article>`;
+ return `<article class="agent-result ${artifactId?'agent-result-artifact':'agent-result-compact'}" data-agent-result="${esc(m.id)}"><header class="agent-result-head"><span class="agent-result-status" data-state="${esc(agentResultState(m.errorKind==='output_limit'?'partial':m.status))}">${svg(m.status==='completed'?'check':'info')}<span>${esc(agentResultStatus(m.status,m.errorKind))}</span></span>${m.title?`<h3 data-user-content>${esc(m.title)}</h3>`:''}</header>${counts?`<p class="agent-result-counts">${esc(counts)}</p>`:''}<div class="agent-result-actions">${artifactId?`${byId(artifactId)?.ownedDocument&&['MD','TXT','DOCX'].includes(byId(artifactId).ext)?`<button type="button" class="button secondary" data-pi-artifact="${esc(artifactId)}">${svg('panel')}${I18n.text('预览')}</button>`:''}<button type="button" class="text-button" data-agent-open-item="${esc(artifactId)}">${svg('external')}${I18n.text(m.deliveryFormat==='srt'?'打开 SRT':m.deliveryFormat==='mp4'?'播放 MP4':'打开文档')}</button>${m.deliveryFormat?`<button type="button" class="text-button" data-native="reveal" data-id="${esc(artifactId)}">${svg('folder')}${I18n.text('在文件夹中显示')}</button>`:''}`:''}${ids.length?`<details class="agent-result-sources"><summary class="text-button">${I18n.text('查看来源')}</summary>${sources}</details>`:''}<button type="button" class="text-button" data-agent-result-continue="${esc(m.id)}">${I18n.text(m.errorKind==='output_limit'?'分段继续':m.status==='needs_input'?'补充信息':'继续修改')}</button></div></article>`;
 }
 function agentLocalCard(m){
  // Native local answers self-localize from the goal language, so title/summary/stats/followups stay raw data.
@@ -1181,7 +1185,7 @@ async function runAgent(goal,skillOverride=null){
  const options={approvalPolicy:agent.approvalPolicy,semanticCompression:agent.semanticCompression,contextTokens:agent.contextTokens,reserveTokens:agentCompactionSetting('reserveTokens'),keepRecentTokens:agentCompactionSetting('keepRecentTokens'),useMemory:agent.useMemory,allowDelegation:agent.allowDelegation,allowSandbox:agent.allowSandbox,...(agent.allowedTools?{allowedTools:agent.allowedTools}:{}),sessionId:agent.sessionId,sessionLeafId:[...agent.messages].reverse().find(m=>['user','agent'].includes(m.role)&&/^[a-f0-9]{32}$/.test(String(m.id||'')))?.id||'',goal:goal.trim(),intent:agent.intent,protocol:agent.protocol,handoff:agent.handoff,...(agent.project?.id?{projectId:agent.project.id}:{}),workflow:!skillOverride&&preset?skill.name:'',instruction,scope,history:AgentModel.history(agent.history,Math.min(6000,Math.floor(agent.budget/3))).slice(-10),budget:agent.budget,requestLimit:agent.requestLimit,costLimit:agent.costLimit,inputRate:agent.inputRate,outputRate:agent.outputRate};
  options.runtime='auto';
  if(agent.imageProject?.id)options.imageProjectId=agent.imageProject.id;
- if(agent.videoProject?.id){options.videoProjectId=agent.videoProject.id;if(agent.videoProject.generate)options.videoSubtitleGeneration=true;}
+ if(agent.videoProject?.id){options.videoProjectId=agent.videoProject.id;if(agent.videoProject.generate)options.videoSubtitleGeneration=true;if(agent.videoProject.language)options.videoTranslationLanguage=agent.videoProject.language;if(agent.videoProject.format)options.videoExportFormat=agent.videoProject.format;}
  agent.handoff=null;agent.recovery=null;agent.usage=null;
  if(nativeSkill)agent.messages.push({id:uid(),role:'agent',meta:true,text:I18n.text('使用技能')+' · '+nativeSkill.name+(nativeSkill.description?' — '+String(nativeSkill.description).slice(0,200):'')});
  else if(skill&&!preset)agent.messages.push({id:uid(),role:'agent',meta:true,text:I18n.text('使用技能')+' · '+I18n.text(skill.title||skill.name)+' — '+I18n.text(skill.description||'')});

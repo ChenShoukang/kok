@@ -8,7 +8,7 @@ const groups: Record<string, string[]> = {
   document: ['inspect_document', 'create_document', 'replace_document_text'],
   image: ['read_image_project', 'edit_image_project', 'read_image'],
   research: ['review_claims', 'review_sources', 'search_library', 'search_items', 'read_items', 'read_document', 'web_search', 'fetch_url', 'index_pdf_pages'],
-  video: ['index_video_frames', 'generate_subtitles', 'read_video_project', 'edit_video_subtitle', 'transcribe_video_project', 'apply_video_subtitles'],
+  video: ['index_video_frames', 'generate_subtitles', 'read_video_project', 'edit_video_subtitle', 'transcribe_video_project', 'translate_video_subtitles', 'apply_video_subtitles', 'export_video_project'],
 };
 const guidance: Record<string, string> = {
   research: 'Use actual sources, follow continuation offsets when full reading is required, and separate facts, inference and unknowns.',
@@ -16,7 +16,7 @@ const guidance: Record<string, string> = {
   presentation: 'Create/edit an actual PPTX. Preserve other slides and object identity; text-only outlines do not satisfy a requested deck.',
   coding: 'Work only in the configured workspace. Preserve existing user changes. Use paged reads and exact SHA-256 guarded patches. Run applicable checks and report actual exit codes. Pass an executable name or its discovered absolute path as command and each argument separately. Keep one separator between Windows path segments after JSON decoding. Declare changed source files in command job inputs; a successful check only proves those exact versions. Wait for approved jobs before claiming success.',
   image: 'For a selected saved image project, read its numbered sizes with read_image_project. Use edit_image_project for the requested caption properties on that size and wait for the approved save receipt. Describe unavailable generation abilities honestly.',
-  video: 'For requested timeline transcription, call transcribe_video_project, then apply_video_subtitles to preview and save its timed result. For a single cue edit, read the exact cue with read_video_project and use edit_video_subtitle. Wait for the verified save receipt. A separate request for video export needs an actual playable output.',
+  video: 'For requested timeline transcription, call transcribe_video_project, then apply_video_subtitles to preview and save its timed result. For a single cue edit, read the exact cue with read_video_project and use edit_video_subtitle. Wait for the verified save receipt. For translation call translate_video_subtitles, then apply_video_subtitles. For a selected SRT or MP4 delivery call export_video_project and wait for the verified file receipt.',
   music: 'A requested audio/music deliverable needs playable sound from an available engine; lyrics, instructions and unrendered MIDI are intermediate work.',
   spreadsheet: 'Use verified data and actual computations. Do not invent spreadsheet values or claim a workbook was saved without a real tool receipt.',
   computer: 'Local browser tools only verify explicitly approved loopback HTTP apps, with a fresh pageVersion and control IDs. They cannot operate remote websites or the desktop. Operate only through available authorized application/browser tools, verify the resulting state, and never claim clicks or external submissions happened without a receipt.',

@@ -4,9 +4,9 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { cacheKey, hashFile, reuse, storeClip } from '../../executors/video/cache.ts';
-import { inspect, editCue, segmentSubtitles, srt } from '../../executors/video/timeline.ts';
+import { inspect, editCue, segmentSubtitles, srt, translatedTrack } from '../../executors/video/timeline.ts';
 import { parseSubtitles, speechCues } from '../../executors/video/subtitles.ts';
-import { singleArguments } from '../../executors/video/sequence.ts';
+import { deliver, singleArguments } from '../../executors/video/sequence.ts';
 
 test('cross-cut SRT keeps global cue times while each burned segment uses its own clock', () => {
   const clips = [{ source: 'a.mp4', edit: { start: 2, end: 12, rate: 2 } }, { source: 'b.mp4', edit: { end: 5 } }];
@@ -26,6 +26,30 @@ test('cross-cut SRT keeps global cue times while each burned segment uses its ow
   assert.equal(change.after, '#2 · 00:00:06,000 – 00:00:09,000\nline one\nline two');
   assert.throws(() => editCue(timeline.subtitles, 10, 2, '\0'), /字幕文字或时间无效/);
   assert.equal(timeline.subtitles.cues[1].text, 'last');
+});
+
+test('translation replaces cue text only and rejects incomplete or invalid output', () => {
+  const track = { name: 'original', generated: true, layout: 'center', cues: [
+    { start: 6, end: 9.25, text: '甲', speaker: 'A' }, { start: 1.375, end: 3, text: '乙' }
+  ] };
+  const result = translatedTrack(track, 10, ['A\r\nline', 'B']);
+  assert.deepEqual(result, { ...track, cues: [{ ...track.cues[0], text: 'A\nline' }, { ...track.cues[1], text: 'B' }] });
+  assert.equal(track.cues[0].text, '甲');
+  for (const invalid of [['A'], [' ', 'B'], ['A', null], ['A', 'x'.repeat(2001)]])
+    assert.throws(() => translatedTrack(track, 10, invalid));
+});
+
+test('direct SRT delivery rereads the exported bytes and preserves the project cue numbering', async t => {
+  const work = await mkdtemp(path.join(tmpdir(), 'kok-video-srt-'));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const track = { name: 'captions', generated: false, cues: [
+    { start: 5, end: 6, text: 'later' }, { start: 2, end: 3, text: 'earlier' }
+  ] };
+  const input = { work, extension: '.srt', clips: [{ edit: { end: 8 } }], timeline: { resolution: 'source', subtitles: track } };
+  await deliver(input, () => {});
+  assert.equal(await readFile(path.join(work, 'output.srt'), 'utf8'), srt(track.cues));
+  await assert.rejects(deliver(input, () => {}), /EEXIST/);
+  await assert.rejects(deliver({ ...input, extension: '.txt' }, () => {}), /SRT 或 MP4/);
 });
 
 test('legacy subtitle imports and ASR segment offsets use the same cue representation', () => {

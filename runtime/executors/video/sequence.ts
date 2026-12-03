@@ -1,8 +1,8 @@
 import path from 'node:path';
-import { stat, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { cacheKey, hashFile, reuse, storeClip } from './cache.ts';
-import { audioFilter, concatList, decimal, localInput, probeClips, quiet, run, verifyFile, type Progress } from './media.ts';
-import { duration, inspect, segmentSubtitles, validateClips, type Clip, type Timeline } from './timeline.ts';
+import { audioFilter, concatList, decimal, localInput, probe, probeClips, quiet, run, verifyFile, type Progress } from './media.ts';
+import { duration, inspect, normalizeText, segmentSubtitles, srt, validateClips, type Clip, type Timeline } from './timeline.ts';
 
 const exportError = '导出失败，请检查媒体格式或调整参数。';
 const rotations: Record<number, string[]> = { 0: [], 90: ['transpose=1'], 180: ['hflip','vflip'], 270: ['transpose=2'] };
@@ -43,6 +43,27 @@ async function stamp(file: string) {
 }
 export type ExportInput = { encoder: string; probe: string; clips: Clip[]; work: string; extension: string;
   kind: 'video' | 'music'; timeline?: Timeline | null; cache?: string | null };
+
+export async function deliver(input: Omit<ExportInput, 'kind'>, progress: Progress) {
+  if (!input.timeline || input.timeline.proxy) throw Error('请选择已保存的视频工程。');
+  const { duration: expected } = inspect(input.clips, input.timeline);
+  const subtitles = input.timeline.subtitles;
+  if (!subtitles) throw Error('请先添加时间线字幕。');
+  const output = path.join(input.work, 'output' + input.extension);
+  if (input.extension === '.srt') {
+    const text = srt(subtitles.cues.map(cue => ({ ...cue, text: normalizeText(cue.text) })));
+    await writeFile(output, text, { encoding: 'utf8', flag: 'wx' });
+    if (await readFile(output, 'utf8') !== text) throw Error('导出的 SRT 回读失败。');
+  } else if (input.extension === '.mp4') {
+    await render({ ...input, kind: 'video' }, progress);
+    const media = await probe(input.probe, output);
+    const seconds = Number(media.format.duration);
+    if (!Number.isFinite(seconds) || Math.abs(seconds - expected) > .25 ||
+        !media.streams.some(s => s.codec_type === 'video' && s.width > 0 && s.height > 0))
+      throw Error('导出的 MP4 无法核对画面或时长。');
+  } else throw Error('请选择 SRT 或 MP4。');
+  return { cueCount: subtitles.cues.length };
+}
 
 export async function render(input: ExportInput, progress: Progress) {
   const { encoder, clips, work, timeline, cache, extension } = input, video = input.kind === 'video';

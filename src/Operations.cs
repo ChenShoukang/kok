@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 namespace kok {
- public class Operation {public string id,module,source,title,created,state="proposed",undoneBy,createdItemId,createdStamp,fileVersion,documentBeforeStamp,documentAfterStamp;public Dictionary<string,string> fileVersions;public bool reviewOperation=true;public List<AgentChange> patches=new List<AgentChange>();public List<ResourcePatch> resources=new List<ResourcePatch>();}
+ public class Operation {public string id,module,source,title,created,state="proposed",undoneBy,createdItemId,createdStamp,fileVersion,documentBeforeStamp,documentAfterStamp;public string videoProjectId,videoProjectVersion;public Dictionary<string,string> fileVersions;public bool reviewOperation=true;public List<AgentChange> patches=new List<AgentChange>();public List<ResourcePatch> resources=new List<ResourcePatch>();}
  public sealed class Operations {
   readonly Library library;readonly Action<string,object> notify;
   public Operations(Library library,Action<string,object> notify){this.library=library;this.notify=notify??((n,v)=>{});}
@@ -15,6 +15,37 @@ namespace kok {
   public Operation Created(string id,string task,string module,Entry entry){return library.OperationCreated(id,"agent:"+task,module,entry);}
  }
  public partial class Library {
+        Entry InsertAgentFile(string stage, string name, string format, string operationId, string source, string module, string kind, bool ownedDocument,
+            string videoProjectId = null, string videoProjectVersion = null) {
+            string file = null;
+            for (int n = 1; n <= 10000; n++) {
+                string candidate = Path.Combine(DocumentDirectory, name + (n == 1 ? "" : " (" + n + ")") + "." + format);
+                try { File.Move(stage, candidate); file = candidate; break; }
+                catch (IOException) { if (!File.Exists(candidate)) throw; }
+            }
+            if (file == null) throw new IOException("同名文件过多，请更换名称。");
+            var info = new FileInfo(file);
+            var item = new Entry {
+                id = Guid.NewGuid().ToString("N"), name = Path.GetFileNameWithoutExtension(file), path = file,
+                agentOperationId = operationId, ext = format.ToUpperInvariant(), kind = kind, ownedDocument = ownedDocument,
+                size = info.Length, added = DateTime.UtcNow.ToString("o"), modified = info.LastWriteTimeUtc.ToString("o")
+            };
+            Operation operation = null;
+            Db.items.Add(item);
+            try {
+                operation = TrackCreatedOperation(item, operationId, source, module);
+                operation.videoProjectId = videoProjectId;
+                operation.videoProjectVersion = videoProjectVersion;
+                Save(false, new[] { item.id }, new[] { operation.id });
+                return item;
+            } catch {
+                if (operation != null) OperationRows.Remove(operation);
+                Db.items.Remove(item);
+                File.Delete(file);
+                throw;
+            }
+        }
+
   List<Operation> OperationRows {get{if(Db.operations==null)Db.operations=new List<Operation>();return Db.operations;}}
   public List<Operation> OperationList(int offset=0,int limit=100){lock(gate)return store.OperationPage(offset,limit);}
   Operation FindOperation(string id){var op=OperationRows.FirstOrDefault(o=>o.id==id);if(op!=null)return op;op=store.Operation(id);if(op!=null)OperationRows.Add(op);return op;}

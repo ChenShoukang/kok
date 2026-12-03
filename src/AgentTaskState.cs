@@ -17,6 +17,7 @@ namespace kok {
         public int budget=14000,requestLimit=6,kernelVersion,workspaceVersion,reserveTokens,keepRecentTokens;public double costLimit,inputRate,outputRate;public AgentHandoff handoff;
         public string projectId="",projectBrief="",imageProjectId="",videoProjectId="";
         public bool videoSubtitleGeneration;
+        public string videoTranslationLanguage="",videoExportFormat="";
         public string continuationTaskId="",continuationGoal="",continuationDomain="",continuationWorkspaceId="";
         public List<string> continuationFiles=new List<string>();
         public int artifactReviewVersion;

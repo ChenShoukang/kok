@@ -186,7 +186,9 @@ namespace kok {
             if(contract.RequiresPresentation){
                 parts.Add("DELIVERY ACCEPTANCE (host-verified): the CURRENT requirement needs a real editable PPTX; the FINAL deliverable is the LAST deck this task creates and its actual slide count must be"+(contract.RequestedPages>0?" exactly "+contract.RequestedPages+" pages (including a cover)":" whatever the current requirement asks")+". A completed result needs a full-page read-back via read_presentation (cover every page; max_pages must reach the end) or a full-text read_items/read_document read-back of that same deck.");
             }
-            if(task.options.videoSubtitleGeneration&&!contract.ChatOnly)parts.Add("For the attached timeline, call transcribe_video_project and then apply_video_subtitles. Wait for individual approval of recognition and the verified save receipt for its result.");
+            if(!String.IsNullOrEmpty(task.options.videoExportFormat)&&!contract.ChatOnly)parts.Add("Use export_video_project after any requested subtitle save and wait for the verified "+task.options.videoExportFormat+" file receipt.");
+            if(!String.IsNullOrEmpty(task.options.videoTranslationLanguage)&&!contract.ChatOnly)parts.Add("Call translate_video_subtitles, then apply_video_subtitles to review and save the timed translation into "+task.options.videoTranslationLanguage+". Wait for both approvals.");
+            else if(task.options.videoSubtitleGeneration&&!contract.ChatOnly)parts.Add("For the attached timeline, call transcribe_video_project and then apply_video_subtitles. Wait for individual approval of recognition and the verified save receipt for its result.");
             else if(contract.RequiresTargetedEdit)parts.Add(AgentVideoProjectTools.Target(task.options)!=""
                 ?"DELIVERY ACCEPTANCE (host-verified): read_video_project for the exact cue, then edit_video_subtitle. Wait for individual approval and the verified save receipt."
                 :AgentImageProjectTools.Target(task.options)!=""

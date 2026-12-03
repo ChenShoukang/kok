@@ -194,7 +194,7 @@ namespace kok {
                     if (source != null && (source.path != file || DocumentHash(file) != call.documentSignature)) throw new AgentConflictException(SpreadsheetTools.SourceChanged);
                     string operationSource = "agent:" + state.id;
                     bool created = source == null || !source.ownedDocument;
-                    var saved = created ? InsertSpreadsheet(stage, source == null ? name : SpreadsheetName(name + " (kok)", format), format, call.id, operationSource)
+                    var saved = created ? InsertAgentFile(stage, source == null ? name : SpreadsheetName(name + " (kok)", format), format, call.id, operationSource, "spreadsheet", "document", true)
                         : SaveSpreadsheet(source.id, stage, call.documentSignature, call.id, operationSource);
                     return SpreadsheetReceipt(saved, FindOperation(call.id), result);
                 }
@@ -227,34 +227,6 @@ namespace kok {
                 cells = result.ContainsKey("verified") ? result["verified"] : null
             });
             return new AgentToolReceipt { result = result, stamp = operation.createdStamp ?? operation.documentAfterStamp };
-        }
-
-        Entry InsertSpreadsheet(string stage, string name, string format, string operationId, string source) {
-            string file = null;
-            for (int n = 1; n <= 10000; n++) {
-                string candidate = Path.Combine(DocumentDirectory, name + (n == 1 ? "" : " (" + n + ")") + "." + format);
-                try { File.Move(stage, candidate); file = candidate; break; }
-                catch (IOException) { if (!File.Exists(candidate)) throw; }
-            }
-            if (file == null) throw new IOException("同名表格过多，请更换名称。");
-            var info = new FileInfo(file);
-            var item = new Entry {
-                id = Guid.NewGuid().ToString("N"), name = Path.GetFileNameWithoutExtension(file), path = file,
-                agentOperationId = operationId, ext = format.ToUpperInvariant(), kind = "document", ownedDocument = true,
-                size = info.Length, added = DateTime.UtcNow.ToString("o"), modified = info.LastWriteTimeUtc.ToString("o")
-            };
-            Operation operation = null;
-            Db.items.Add(item);
-            try {
-                operation = TrackCreatedOperation(item, operationId, source, "spreadsheet");
-                Save(false, new[] { item.id }, new[] { operation.id });
-                return item;
-            } catch {
-                if (operation != null) OperationRows.Remove(operation);
-                Db.items.Remove(item);
-                File.Delete(file);
-                throw;
-            }
         }
 
         Entry SaveSpreadsheet(string id, string stage, string expected, string operationId, string source) {

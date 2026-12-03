@@ -44,16 +44,24 @@ export async function openSavedVideoProject(id,cue) {
  }
 }
 
-async function openAgentVideoSubtitle(s,generate=false) {
+async function openAgentVideoSubtitle(s,generate=false,delivery=null) {
  if(!AgentUi.available())throw Error(I18n.text('请在设置中配置 Agent。'));
  if(AgentUi.state.job||AgentUi.state.inputFlight)throw Error(I18n.text('请先结束当前 Agent 任务。'));
  const cue=s.cueSelect.selectedIndex+1;
  if(!generate&&cue<1)return;
- const prompt=generate?I18n.text('请识别剪辑后的音轨，生成时间线字幕并保存到当前视频工程。')
+ let prompt=generate?I18n.text('请识别剪辑后的音轨，生成时间线字幕并保存到当前视频工程。')
   :I18n.text('请修改视频工程的字幕条目')+' #'+cue+' · '+s.cueTime.textContent;
+ if(delivery){
+  const {language,format}=delivery;
+  if(!language&&!format)throw Error(I18n.text('请选择目标语言或交付格式。'));
+  const requests=[];
+  if(language)requests.push(I18n.text('翻译工程字幕')+' ('+language+')');
+  if(format)requests.push(I18n.text(format==='srt'?'导出外挂 SRT':'导出烧录字幕的 MP4'));
+  prompt=requests.join(' · ');
+ }
  await closeCreative();
  await AgentUi.newSession();
- AgentUi.open({ids:[s.item.id],prompt,replaceContext:true,videoProject:{id:s.item.id,name:s.item.name,generate}});
+ AgentUi.open({ids:[s.item.id],prompt,replaceContext:true,videoProject:{id:s.item.id,name:s.item.name,generate,...delivery}});
 }
 
 async function previewVideoTimeline(s) {
@@ -129,7 +137,12 @@ export function setupVideoProject(s,draft) {
     <label class="form-label">字幕条目<select data-video-cue data-user-content></select></label>
     <small data-video-cue-time data-user-content></small>
     <label class="form-label">字幕文字<textarea data-video-cue-text rows="3" maxlength="2000"></textarea></label>
-    ${isSmartMode()&&Kok.enabled('agent')?'<button type="button" class="text-button" data-video-cue-agent>让 Agent 改字幕</button>':''}
+    ${isSmartMode()&&Kok.enabled('agent')?`<button type="button" class="text-button" data-video-cue-agent>让 Agent 改字幕</button>
+    <details data-video-delivery><summary>翻译与交付</summary>
+     ${Kok.enabled('translation')?'<label class="form-label">翻译目标语言（选填）<input type="text" data-video-language maxlength="80"></label>':''}
+     <label class="form-label">交付格式<select data-video-format><option value="srt">外挂 SRT</option><option value="mp4">烧录字幕的 MP4</option><option value="">仅保存工程字幕</option></select></label>
+     <button type="button" class="text-button" data-video-agent-deliver>交给 Agent</button>
+    </details>`:''}
    </div>
   </details>`);
  $('.creative-video-stage').insertAdjacentHTML('beforeend','<video id="creative-timeline-player" controls playsinline preload="metadata" aria-label="时间线预览" hidden></video>');
@@ -163,6 +176,9 @@ export function setupVideoProject(s,draft) {
  panel.querySelector('[data-video-speech]')?.addEventListener('click',()=>showSpeechSettings(s).catch(fail));
  panel.querySelector('[data-video-cue-agent]')?.addEventListener('click',()=>openAgentVideoSubtitle(s).catch(fail));
  panel.querySelector('[data-video-agent-generate]')?.addEventListener('click',()=>openAgentVideoSubtitle(s,true).catch(fail));
+ panel.querySelector('[data-video-agent-deliver]')?.addEventListener('click',()=>openAgentVideoSubtitle(s,false,{
+  language:panel.querySelector('[data-video-language]')?.value.trim()||'',format:panel.querySelector('[data-video-format]').value
+ }).catch(fail));
  s.exportSubtitles.addEventListener('click',async()=>{
   s.exportSubtitles.disabled=true;
   try{

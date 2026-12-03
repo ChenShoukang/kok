@@ -15,7 +15,8 @@ const options = { windowsHide: true, timeout: 90_000, maxBuffer: 4 * 1024 * 1024
 function videoAgentFixture() {
   let round = 0;
   let actions = [];
-  let generation = false;
+  let generation = false, delivery = '', translation = false;
+  const translationRequests = [];
   const errors = [];
   const offered = [];
   const server = http.createServer(async (request, response) => {
@@ -23,10 +24,25 @@ function videoAgentFixture() {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks));
+      if (!body.tools) {
+        assert.equal(body.stream, false);
+        assert.match(body.messages[0].content, /Translate each text into English/);
+        const cues = JSON.parse(body.messages[1].content);
+        for (const cue of cues) assert.deepEqual(Object.keys(cue).sort(), ['id', 'text']);
+        translationRequests.push(cues);
+        const lines = ['First caption', 'Across the edit', 'Third caption translated'];
+        const content = JSON.stringify({ translations: cues.map(({ id }) => ({ id, text: lines[id] })).reverse() });
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content } }] }));
+        return;
+      }
       const tools = body.tools.map(tool => tool.function.name);
       offered.push(tools);
       assert(tools.includes('read_video_project'));
-      assert.equal(tools.includes('edit_video_subtitle'), !generation);
+      assert.equal(tools.includes('edit_video_subtitle'), !generation && !translation && !delivery);
+      assert.equal(tools.includes('translate_video_subtitles'), translation);
+      assert.equal(tools.includes('export_video_project'), Boolean(delivery));
+      assert(!JSON.stringify(body.messages).includes('translatedTrack'));
       assert.equal(tools.includes('transcribe_video_project') && tools.includes('apply_video_subtitles'), generation);
       assert(!['read_items', 'search_library', 'create_document', 'edit_presentation', 'generate_subtitles'].some(tool => tools.includes(tool)));
       assert(!JSON.stringify(body.messages).includes('recognizedTrack'), 'the full speech-engine result stays in the host journal');
@@ -42,15 +58,20 @@ function videoAgentFixture() {
       response.writeHead(500).end('fixture failed');
     }
   });
-  return { server, errors, offered,
+  return { server, errors, offered, translationRequests,
+    deliver(format, translate) {
+      round = 0; generation = false; delivery = format; translation = translate;
+      actions = translate ? [['translate_video_subtitles', {}], ['apply_video_subtitles', {}]] : [];
+      actions.push(null, ['export_video_project', {}]);
+    },
     propose(text) {
       round = 0;
-      generation = false;
+      generation = false; delivery = ''; translation = false;
       actions = [['read_video_project', { start: 3, limit: 1 }], ['edit_video_subtitle', { cue: 3, text }]];
     },
     transcribe({ earlyFinish = false, recognizeOnly = false } = {}) {
       round = 0;
-      generation = true;
+      generation = true; delivery = ''; translation = false;
       actions = [['read_video_project', {}], ['transcribe_video_project', {}]];
       if (earlyFinish) actions.push(null);
       if (!recognizeOnly) actions.push(['apply_video_subtitles', {}]);
@@ -92,7 +113,7 @@ async function verifyAgentTranscription({ page, modal, model, profile, ids, spee
     model.transcribe(options);
     await page.evaluate(async id => (await import('/modules/video-project.mjs')).openSavedVideoProject(id), ids[0]);
     const details = modal.locator('.creative-project-subtitles');
-    if (!await details.evaluate(el => el.open)) await details.locator('summary').click();
+    if (!await details.evaluate(el => el.open)) await details.locator(':scope > summary').click();
     await modal.locator('[data-video-agent-generate]').click();
     await page.waitForFunction(() => AgentUi.state.videoProject?.generate && $('#agent-input')?.value.includes('生成时间线字幕'));
     await page.locator('.agent-send').click();
@@ -205,6 +226,84 @@ async function verifyAgentTranscription({ page, modal, model, profile, ids, spee
   return { model: 'loopback fixture', speechEngine: offline ? 'Whisper Tiny CPU' : 'loopback fixture',
     approvalBeforeRecognition: true, approvalBeforeSave: true, sourceAudio: speechRequests[requestsBefore], providerChangeRejected: true,
     staleApprovalRejected: true, prematureCompletionRejected: true, undoWithExistingAndEmptyTracks: true, track, srt, mp4, video };
+}
+
+async function verifyAgentDelivery({ page, modal, model, profile, id, persisted, verifyExport, frame, mask, similarity, baseline }) {
+  const original = (await persisted()).draft;
+  const pending = async tool => {
+    await page.waitForFunction(name => AgentUi.state.messages.some(m => m.tool === name && m.status === 'pending')
+      || !AgentUi.state.job && AgentUi.state.messages.some(m => m.role === 'result' || m.role === 'error'), tool);
+    const messages = await page.evaluate(() => AgentUi.state.messages.map(({ tool, id, taskId, status, error, beforeText, afterText }) =>
+      ({ tool, id, taskId, status, error, beforeText, afterText })));
+    const call = messages.find(m => m.tool === tool && m.status === 'pending');
+    assert(call, JSON.stringify({ tool, messages, errors: model.errors }));
+    return call;
+  };
+  const approve = call => page.locator('[data-agent-run="' + call.id + '"]').click();
+  let save;
+  const files = {};
+  for (const format of ['srt', 'mp4']) {
+    const translate = format === 'srt';
+    model.deliver(format, translate);
+    await page.evaluate(async id => (await import('/modules/video-project.mjs')).openSavedVideoProject(id), id);
+    await modal.locator('[data-video-delivery] summary').click();
+    if (translate) await modal.locator('[data-video-language]').fill('English');
+    await modal.locator('[data-video-format]').selectOption(format);
+    await modal.locator('[data-video-agent-deliver]').click();
+    await page.waitForFunction(format => AgentUi.state.videoProject?.format === format && $('#agent-input')?.value, format);
+    await page.locator('.agent-send').click();
+    if (translate) {
+      const grant = await pending('translate_video_subtitles');
+      assert.match(grant.afterText, /English[\s\S]*127\.0\.0\.1/);
+      assert.equal(model.translationRequests.length, 0);
+      await approve(grant);
+      save = await pending('apply_video_subtitles');
+      assert.deepEqual(model.translationRequests[0].map(c => c.text), original.video.subtitles.cues.map(c => c.text));
+      assert.deepEqual((await persisted()).draft, original);
+      assert.match(save.beforeText, /第三条字幕原文/);
+      assert.match(save.afterText, /00:00:40,000 --> 00:00:49,000\nThird caption translated/);
+      await page.screenshot({ path: path.join(profile, 'agent-translation-review.png'), animations: 'disabled' });
+      await approve(save);
+    }
+    const exp = await pending('export_video_project');
+    assert(exp.afterText.endsWith('.' + format));
+    await assert.rejects(page.evaluate(c => native('agentTaskDecide', { taskId:c.taskId, callId:c.id, approve:true, batch:true }), exp), /单独确认/);
+    await approve(exp);
+    await page.waitForFunction(() => !AgentUi.state.job);
+    const task = await page.evaluate(taskId => native('agentTaskRead', { taskId }), exp.taskId);
+    assert.equal(task.status, 'completed', JSON.stringify(task.calls));
+    assert(task.calls.some(c => c.tool === 'finish_task' && /请先导出/.test(c.error)), 'completion requires a verified file');
+    const receipt = task.messages.find(m => m.id === exp.id).result;
+    assert(receipt.readBackVerified && receipt.format === format);
+    const open = page.locator('[data-agent-result] [data-agent-open-item="' + receipt.id + '"]');
+    await open.waitFor();
+    await page.screenshot({ path: path.join(profile, 'agent-delivery-' + format + '.png'), animations: 'disabled' });
+    await open.click();
+    await page.waitForFunction(id => state.viewer?.id === id, receipt.id);
+    files[format] = await page.evaluate(id => byId(id).path, receipt.id);
+    if (translate) {
+      const text = await fs.readFile(files.srt, 'utf8');
+      assert.equal(text, save.afterText);
+      await page.waitForFunction(() => $('#viewer-content').textContent.includes('Third caption translated'));
+    } else {
+      const metadata = await verifyExport(files.mp4);
+      await page.waitForFunction(() => [...document.querySelectorAll('#viewer-content video')].some(v => v.readyState >= 1));
+      const burned = mask(await frame(files.mp4, 43));
+      assert(burned.size > 25 && similarity(burned, baseline) < .75);
+      files.media = metadata;
+    }
+    await page.evaluate(() => closeViewer());
+    if (format === 'mp4') {
+      await page.locator('[data-agent-undo="' + exp.id + '"]').click();
+      await page.waitForFunction(id => !byId(id), receipt.id);
+      await open.waitFor({ state: 'hidden' });
+      assert.deepEqual(await verifyExport(files.mp4), files.media, 'library undo preserves the delivered file');
+    }
+  }
+  assert.equal(model.translationRequests.length, 1);
+  await page.evaluate(c => native('agentTaskUndo', { taskId:c.taskId, callId:c.id }), save);
+  assert.deepEqual((await persisted()).draft, original);
+  return files;
 }
 
 async function verifyCancelledPreview(page, profile, previewId) {
@@ -341,7 +440,7 @@ async function main() {
     await trim(3, 33);
     await modal.locator('[data-clip-index="1"]').dragTo(modal.locator('[data-clip-index="0"]'));
     assert.deepEqual((await draft()).clips.map(clip => [clip.id, clip.edit.start, clip.edit.end]), [[ids[1], 3, 33], [ids[0], 2, 32]]);
-    await modal.locator('.creative-project-subtitles summary').click();
+    await modal.locator('.creative-project-subtitles > summary').click();
     await modal.locator('[data-video-srt-import]').click();
     await dialog(subtitles);
     await modal.locator('[data-video-cue]').waitFor();
@@ -492,6 +591,8 @@ async function main() {
     assert.match(blocked.error, /视频工程已变化/);
     assert.deepEqual((await persisted()).draft, manualDraft);
     await saveDraft(savedDraft, manual.draftVersion);
+    const agentDelivery = await verifyAgentDelivery({ page, modal, model, profile, id: ids[0], persisted,
+      verifyExport, frame, mask, similarity, baseline: masks[3] });
     assert.deepEqual(model.errors, []);
     await page.evaluate(id => openItem(id, { play: false }), ids[0]);
     await page.locator('#creative-edit-button').click();
@@ -574,13 +675,14 @@ async function main() {
       cancelledWhileEncoding: true, extractedFrame,
       previewSize: [960, 540], rangesVerified: true, restoredAfterReload: true,
       proxyMatchesExport: [similarity(firstPreviewPixels, masks[3]), similarity(finalPreviewPixels, revised[3])],
-      agent: { runtime: task.options.runtime, cue: 3, approval: true, undo: true, staleApprovalRejected: true }, agentTranscription,
+      agent: { runtime: task.options.runtime, cue: 3, approval: true, undo: true, staleApprovalRejected: true }, agentTranscription, agentDelivery,
       speech: { provider: 'local mock', audio: speechRequests[0], cue: { start: 32.4, end: 34.8 }, srt: spokenSRT, mp4: spokenMP4, output: recognizedExport }
     }, null, 2));
     console.log('PASS: two sources trimmed and reordered, cross-cut SRT burned in a 60-second 1080p MP4, project reopened and only cue 3 changed in proxy and export.');
     console.log('PASS: scoped Agent preview and approval updated cue 3, only clip 2 was re-encoded, and undo and stale-draft rejection passed.');
     console.log('PASS: edited timeline audio reached the loopback recognizer with the expected silence, trim and playback speed. Applied a timed cue, saved and reopened it, then exported SRT and 1080p MP4.');
     console.log('PASS: Agent recognized the timeline with individual consent, saved reviewed cues on existing and empty tracks, exported SRT and MP4, and undid both edits.');
+    console.log('PASS: Agent translated cue text with original times, opened the SRT and burned MP4 from result cards, and restored the original track on undo.');
   } catch (error) {
     await page.screenshot({ path: path.join(profile, 'video-projects-failure.png') }).catch(() => {});
     const status = await page.locator('#creative-status').textContent({ timeout: 1000 }).catch(() => '');

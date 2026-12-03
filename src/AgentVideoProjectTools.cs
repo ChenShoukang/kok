@@ -9,11 +9,17 @@ namespace kok {
     internal static class AgentVideoProjectTools {
         internal const string Read = "read_video_project", Edit = "edit_video_subtitle", Module = "video-projects";
         internal const string Transcribe = "transcribe_video_project", Apply = "apply_video_subtitles";
+        internal const string Translate = "translate_video_subtitles", Export = "export_video_project";
         internal const string Changed = "视频工程已变化，请重新读取并确认修改。";
         internal static string Target(AgentTaskOptions options) { return options?.videoProjectId ?? ""; }
-        internal static bool IsTool(string tool) { return tool == Read || tool == Transcribe || SavesDraft(tool); }
+        internal static bool IsTool(string tool) { return tool == Read || IsCandidate(tool) || tool == Export || SavesDraft(tool); }
         internal static bool SavesDraft(string tool) { return tool == Edit || tool == Apply; }
-        internal static string ExpectedSave(AgentTaskOptions options) { return options.videoSubtitleGeneration ? Apply : Edit; }
+        internal static bool IsCandidate(string tool) { return tool == Transcribe || tool == Translate; }
+        internal static string CandidateTool(AgentTaskOptions options) {
+            if (options.videoSubtitleGeneration) return Transcribe;
+            return String.IsNullOrEmpty(options.videoTranslationLanguage) ? null : Translate;
+        }
+        internal static string ExpectedSave(AgentTaskOptions options) { return CandidateTool(options) == null ? Edit : Apply; }
 
         static object Index(int max, string description) {
             return AgentRules.Props("type", "integer", "minimum", 1, "maximum", max, "description", description);
@@ -41,9 +47,14 @@ namespace kok {
             var transcribe = Tool(Transcribe, "识别工程音轨", "Request individual approval to transcribe the saved, edited timeline with the configured speech engine. Returns a candidate track; the project is saved only by apply_video_subtitles.", AgentRules.Props());
             transcribe.Requires = Need.NormalLibrary | Need.Ai | Need.Network;
             transcribe.ExecuteWithContext = (context, state, call, token) => context.Library.TranscribeAgentVideoProject(context, state, call, token);
-            var apply = Tool(Apply, "写入工程字幕", "Propose saving the latest recognized track from this task to the same project. The host previews all cues and times before individual approval. Wait for the verified save receipt.", AgentRules.Props());
+            var translate = Tool(Translate, "翻译工程字幕", "Request individual approval to translate the attached project cues into the user-selected language. Use apply_video_subtitles to review and save the timed candidate.", AgentRules.Props());
+            translate.Requires = Need.NormalLibrary | Need.Ai | Need.Network;
+            translate.ExecuteWithContext = (context, state, call, token) => context.Library.TranslateAgentVideoProject(state, call, token);
+            var apply = Tool(Apply, "写入工程字幕", "Propose saving the latest recognized or translated track from this task to the same project. The host previews all cues and times before individual approval. Wait for the verified save receipt.", AgentRules.Props());
             apply.Execute = (library, state, call, token) => library.ApplyAgentVideoProject(state, call, token);
-            return new[] { read, edit, transcribe, apply };
+            var export = Tool(Export, "导出工程成品", "Deliver the user-selected SRT or burned-in MP4 from this saved project. Wait for the actual file receipt before finishing.", AgentRules.Props());
+            export.ExecuteWithContext = (context, state, call, token) => context.Library.ExportAgentVideoProject(context, state, call, token);
+            return new[] { read, edit, transcribe, translate, apply, export };
         }
     }
 
@@ -120,13 +131,26 @@ namespace kok {
                     call.bindingSignature = new SpeechService(DataDir).AgentTimelinePlan(out provider);
                     call.beforeText = project.item.name + " · " + VideoExecutor.Value<string>("timestamp", new { seconds = project.duration });
                     call.afterText = provider;
+                } else if (call.tool == AgentVideoProjectTools.Translate) {
+                    if (project.subtitles == null) throw new FormatException("请先添加时间线字幕。");
+                    call.bindingSignature = new TranslationService(DataDir).VideoTranslationProvider();
+                    call.beforeText = project.item.name + " · " + project.subtitles.cues.Count + " 条字幕";
+                    call.afterText = state.options.videoTranslationLanguage + "\n" + call.bindingSignature;
+                } else if (call.tool == AgentVideoProjectTools.Export) {
+                    if (project.subtitles == null) throw new FormatException("请先添加时间线字幕。");
+                    if (AgentVideoProjectTools.CandidateTool(state.options) != null && !state.calls.Any(row =>
+                        row.tool == AgentVideoProjectTools.Apply && row.status == "done" && VideoProjectCurrent(row.result)
+                        && OperationStatus(row.id) == "applied"))
+                        throw new FormatException("请先确认并保存当前任务的字幕，再导出成品。");
+                    call.beforeText = project.item.name;
+                    call.afterText = VideoExportName(project, state.options.videoExportFormat) + "." + state.options.videoExportFormat;
                 } else {
-                    var candidate = state.calls.LastOrDefault(row => row.tool == AgentVideoProjectTools.Transcribe && row.status == "done");
-                    if (candidate == null) throw new FormatException("请先识别当前工程的音轨。");
+                    var candidate = state.calls.LastOrDefault(row => row.tool == AgentVideoProjectTools.CandidateTool(state.options) && row.status == "done");
+                    if (candidate == null) throw new FormatException("请先生成当前工程的候选字幕。");
                     call.bindingSignature = candidate.id;
-                    var track = RecognizedVideoTrack(state, project, call);
+                    var track = CandidateVideoTrack(state, project, call);
                     call.beforeText = project.subtitles == null ? "" : VideoTimeline.WriteSubtitles(project.subtitles.cues);
-                    call.afterText = VideoTimeline.WriteSubtitles(track.cues);
+                    call.afterText = VideoTimeline.WriteSubtitles(AgentTaskState.Get<List<Cue>>(track, "cues"));
                 }
                 call.projectSignature = project.version;
             } catch (InvalidDataException error) { throw new FormatException(error.Message, error); }
@@ -143,12 +167,14 @@ namespace kok {
             return project;
         }
 
-        static SubtitleTrack RecognizedVideoTrack(AgentTaskState state, SavedVideoProject project, AgentCall call) {
-            var source = state.calls.FirstOrDefault(row => row.id == call.bindingSignature && row.tool == AgentVideoProjectTools.Transcribe && row.status == "done");
+        static Dictionary<string, object> CandidateVideoTrack(AgentTaskState state, SavedVideoProject project, AgentCall call) {
+            var source = state.calls.FirstOrDefault(row => row.id == call.bindingSignature && row.tool == AgentVideoProjectTools.CandidateTool(state.options) && row.status == "done");
             if (source?.result == null || ModuleContext.Text(source.result, "videoProjectId") != project.item.id
                 || source.projectSignature != project.version || !VideoSourcesMatch(source.sources, call.sources))
                 throw new FormatException(AgentVideoProjectTools.Changed);
-            return VideoTimeline.ValidateSubtitles(AgentTaskState.Get<SubtitleTrack>(source.result, "recognizedTrack"), project.duration);
+            string key = source.tool == AgentVideoProjectTools.Translate ? "translatedTrack" : "recognizedTrack";
+            VideoTimeline.ValidateSubtitles(AgentTaskState.Get<SubtitleTrack>(source.result, key), project.duration);
+            return AgentTaskState.Get<Dictionary<string, object>>(source.result, key);
         }
 
         internal async Task<AgentToolReceipt> TranscribeAgentVideoProject(ModuleContext context, AgentTaskState state, AgentCall call, CancellationToken token) {
@@ -174,7 +200,76 @@ namespace kok {
             }
         }
 
-        internal bool VideoRecognitionCurrent(AgentCall call) {
+        internal async Task<AgentToolReceipt> TranslateAgentVideoProject(AgentTaskState state, AgentCall call, CancellationToken token) {
+            SavedVideoProject project;
+            lock (gate) project = ApprovedVideoProject(state, call);
+            var service = new TranslationService(DataDir);
+            if (service.VideoTranslationProvider() != call.bindingSignature) throw new AgentConflictException("翻译服务已变化，请重新确认。");
+            var result = await service.TranslateAsync(project.subtitles.cues.Select(c => c.text).ToList(), token,
+                (done, total) => {}, false, state.options.videoTranslationLanguage);
+            var track = await VideoExecutor.Run<Dictionary<string, object>>("translatedTrack",
+                new { track = project.video["subtitles"], seconds = project.duration, parts = result.parts }, token);
+            lock (gate) {
+                ApprovedVideoProject(state, call);
+                token.ThrowIfCancellationRequested();
+                return new AgentToolReceipt { result = new Dictionary<string, object> {
+                    { "text", "Translated " + result.parts.Count + " cues. Call apply_video_subtitles to review and save." },
+                    { "videoProjectId", project.item.id }, { "projectVersion", project.version },
+                    { "cueCount", result.parts.Count }, { "translatedTrack", track }
+                } };
+            }
+        }
+
+        static string VideoExportName(SavedVideoProject project, string format) {
+            string name = Path.GetFileNameWithoutExtension(project.item.path);
+            return (format == "mp4" ? "烧录字幕-" : "外挂字幕-") + (name.Length > 80 ? name.Substring(0, Char.IsHighSurrogate(name[79]) ? 79 : 80) : name);
+        }
+
+        internal async Task<AgentToolReceipt> ExportAgentVideoProject(ModuleContext context, AgentTaskState state, AgentCall call, CancellationToken token) {
+            string format = state.options.videoExportFormat;
+            if (format != "srt" && format != "mp4") throw new InvalidDataException("请选择 SRT 或 MP4。");
+            SavedVideoProject project;
+            lock (gate) {
+                project = ApprovedVideoProject(state, call);
+                CheckDocumentDirectory();
+                var previous = FindOperation(call.id);
+                if (previous != null) return ExistingVideoExport(previous, project, format);
+            }
+            var tools = new LocalMediaTools(DataDir, context.AppDirectory);
+            return await VideoExecutor.InWorkDirectory(DocumentDirectory, async work => {
+                await VideoExecutor.Run<object>("deliver", new {
+                    extension = "." + format, encoder = tools.LocalEncoder, probe = tools.LocalProbe, clips = project.clips,
+                    work, timeline = project.video, cache = Path.Combine(DataDir, "video-render-cache")
+                }, token);
+                lock (gate) {
+                    ApprovedVideoProject(state, call);
+                    token.ThrowIfCancellationRequested();
+                    CheckDocumentDirectory();
+                    var existing = FindOperation(call.id);
+                    if (existing == null) InsertAgentFile(Path.Combine(work, "output." + format), VideoExportName(project, format), format, call.id,
+                        "agent:" + state.id, AgentVideoProjectTools.Module, format == "mp4" ? "video" : "document", false, project.item.id, project.version);
+                    return ExistingVideoExport(existing ?? FindOperation(call.id), project, format);
+                }
+            });
+        }
+
+        AgentToolReceipt ExistingVideoExport(Operation op, SavedVideoProject project, string format) {
+            if (op.module != AgentVideoProjectTools.Module || op.videoProjectId != project.item.id || op.videoProjectVersion != project.version)
+                throw new AgentConflictException(AgentVideoProjectTools.Changed);
+            var receipt = VideoProjectOperationReceipt(op);
+            if (receipt == null || ModuleContext.Text(receipt, "format") != format) throw new AgentConflictException(AgentVideoProjectTools.Changed);
+            return new AgentToolReceipt { result = receipt, stamp = op.createdStamp };
+        }
+
+        internal bool VideoExportCurrent(AgentCall call) {
+            lock (gate) {
+                var op = FindOperation(call.id);
+                return op?.state == "applied" && op.createdItemId == ModuleContext.Text(call.result, "id")
+                    && VideoProjectSourcesCurrent(call) && AgentCreatedStamp(op.createdItemId) == op.createdStamp;
+            }
+        }
+
+        internal bool VideoProjectSourcesCurrent(AgentCall call) {
             lock (gate) return VideoProjectCurrent(call.result) && VideoSourcesMatch(call.sources, AgentSourceStamps(call.sources.Keys));
         }
 
@@ -187,7 +282,17 @@ namespace kok {
         }
 
         internal Dictionary<string, object> VideoProjectOperationReceipt(Operation op) {
-            if (op.state != "applied" || op.patches.Count != 1 || !op.patches[0].after.ContainsKey("editDraft")) return null;
+            if (op.state != "applied") return null;
+            if (op.createdItemId != null) {
+                var file = Find(op.createdItemId);
+                if (file == null || !File.Exists(file.path) || AgentCreatedStamp(file.id) != op.createdStamp) return null;
+                return new Dictionary<string, object> {
+                    { "text", "Exported and verified " + file.name + "." + file.ext.ToLowerInvariant() }, { "id", file.id }, { "name", file.name },
+                    { "format", file.ext.ToLowerInvariant() }, { "stamp", op.createdStamp }, { "videoProjectId", op.videoProjectId },
+                    { "projectVersion", op.videoProjectVersion }, { "readBackVerified", true }
+                };
+            }
+            if (op.patches.Count != 1 || !op.patches[0].after.ContainsKey("editDraft")) return null;
             var change = op.patches[0];
             return new Dictionary<string, object> {
                 { "text", "Saved the approved subtitles and verified the video project draft." },
@@ -199,8 +304,8 @@ namespace kok {
             lock (gate) {
                 var project = ApprovedVideoProject(state, call);
                 if (call.tool == AgentVideoProjectTools.Apply) {
-                    var recognized = RecognizedVideoTrack(state, project, call);
-                    if (VideoTimeline.WriteSubtitles(recognized.cues) != call.afterText) throw new AgentConflictException(AgentVideoProjectTools.Changed);
+                    var recognized = CandidateVideoTrack(state, project, call);
+                    if (VideoTimeline.WriteSubtitles(AgentTaskState.Get<List<Cue>>(recognized, "cues")) != call.afterText) throw new AgentConflictException(AgentVideoProjectTools.Changed);
                     project.video["subtitles"] = recognized;
                 } else {
                     string text = EditVideoCue(project, call);

@@ -7,7 +7,7 @@ using System.Collections.Generic;
 
 namespace kok {
     public sealed class AgentBusinessEnvironment {
-        public bool workspace,rendering,imageProject,videoProject,videoSubtitleGeneration;
+        public bool workspace,rendering,imageProject,videoProject,videoSubtitleGeneration,videoTranslation,videoExport;
         public List<string> tools=new List<string>(),selectedFormats=new List<string>();
     }
     internal sealed class AgentBusinessPlan {
@@ -52,6 +52,7 @@ namespace kok {
             options.businessVersion=1;
             options.businessEnvironment=new AgentBusinessEnvironment{
                 workspace=AgentExecution.Configured(library),rendering=PresentationRenderer.Available,imageProject=AgentImageProjectTools.Target(options)!="",videoProject=AgentVideoProjectTools.Target(options)!="",videoSubtitleGeneration=options.videoSubtitleGeneration,
+                videoTranslation=!String.IsNullOrEmpty(options.videoTranslationLanguage),videoExport=!String.IsNullOrEmpty(options.videoExportFormat),
                 tools=AgentRules.Tools.Where(tool=>ModuleRegistry.Builtins.ToolEnabled(tool.Name,library)).Select(tool=>tool.Name).ToList(),
                 selectedFormats=options.scope.mode=="selected"?(options.scope.ids??new List<string>()).Select(id=>library.Find(id)).Where(item=>item!=null).Select(item=>item.ext).Distinct().ToList():new List<string>()};
             options.businessCache=null;options.businessCacheKey=null;

@@ -30,6 +30,11 @@ namespace kok {
             if(config==null)config=new AiConfig();
         }
         public object PublicConfig() { lock(gate)return new {endpoint=config.endpoint,model=config.model,language=config.language,automatic=config.automatic,tokenParameter=config.tokenParameter,vision=config.vision,promptCache=config.promptCache,searchEndpoint=config.searchEndpoint,hasKey=!String.IsNullOrEmpty(config.protectedKey)}; }
+        internal string VideoTranslationProvider() {
+            var settings = ConfigSnapshot();
+            if (String.IsNullOrWhiteSpace(settings.model)) throw new InvalidDataException("请先在设置中配置 AI 翻译接口和模型。");
+            return Endpoint(settings.endpoint).AbsoluteUri + " · " + settings.model;
+        }
         internal bool VisionEnabled { get { lock(gate) return config.vision; } }
         internal string SearchEndpoint { get { lock(gate) return config.searchEndpoint ?? ""; } }
         internal static string ValidateSearchEndpoint(string value){

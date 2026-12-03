@@ -73,3 +73,17 @@ export function editCue(track: Track | null, seconds: number, index: number, rep
   validateTrack({ ...track, cues: track.cues.map((row, i) => i === index - 1 ? { ...row, text } : row) }, seconds);
   return { text, before, after: range + text };
 }
+
+export function translatedTrack(track: Track, seconds: number, parts: string[]): Track {
+  validateTrack(track, seconds);
+  if (!Array.isArray(parts) || parts.length !== track.cues.length)
+    throw Error('译文条数与工程字幕不一致。');
+  const cues = track.cues.map((cue, index) => {
+    const text = parts[index];
+    if (typeof text !== 'string' || text.length > 2000) throw Error('每条译文最多 2,000 字。');
+    return { ...cue, text: normalizeText(text) };
+  });
+  const candidate = { ...track, cues };
+  validateTrack(candidate, seconds);
+  return candidate;
+}

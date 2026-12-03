@@ -34,8 +34,8 @@ namespace kok {
         object ResearchToolResult(AgentTaskState task,AgentCall call){
             string id=call.result!=null&&call.result.ContainsKey("id")?Convert.ToString(call.result["id"]):"";
             var reads=task.calls.Where(c=>c.hostGenerated&&c.status=="done"&&c.sequence>call.sequence&&c.sources!=null&&c.sources.ContainsKey(id)&&EvidenceCurrentFor(c,task)).Select(c=>new{kok_call_id=c.id,result=c.result}).ToArray();
-            var result=call.tool==AgentVideoProjectTools.Transcribe&&call.result!=null
-                ?call.result.Where(pair=>pair.Key!="recognizedTrack").ToDictionary(pair=>pair.Key,pair=>pair.Value):call.result;
+            var result=AgentVideoProjectTools.IsCandidate(call.tool)&&call.result!=null
+                ?call.result.Where(pair=>pair.Key!="recognizedTrack"&&pair.Key!="translatedTrack").ToDictionary(pair=>pair.Key,pair=>pair.Value):call.result;
             return new{kok_call_id=call.id,status=call.status,result,error=call.error,errorKind=call.errorKind,hostReadBacks=reads};
         }
         AgentProgressDecision ResearchProgress(AgentTaskState task){
