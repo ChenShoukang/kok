@@ -2,11 +2,11 @@
 
 [中文](ROADMAP.md) · English
 
-> Updated 2026-12-02. kok is a **Windows personal agent for people who return to the same project to deliver its next revision**. The current development version is **v0.17.0** and publishing is paused. [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
+> Updated 2026-12-03. kok is a **Windows personal agent for people who return to the same project to deliver its next revision**. The current development version is **v0.17.0** and publishing is paused. [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
 
 ## Current priorities
 
-Finish M4 by letting the Agent translate captions and deliver an SRT file or a captioned MP4 directly. Then focus on project leads who send a weekly client update. They should be able to reopen last week's project in My Works, apply this week's figures to the report and slide deck, and keep edits made in Office. Test this first use of M7's dependency tracking over two real delivery cycles before expanding M5. Repeated manual steps in the pilot will determine which web imports or desktop exports to build. [Pilot goals and acceptance criteria (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md#近期执行顺序)
+M4 is complete. The Agent translates project captions and delivers an SRT sidecar or an MP4 with burned-in captions from the result card. Next, focus on project leads who send a weekly client update. They should be able to reopen last week's project in My Works, apply this week's figures to the report and slide deck, and keep edits made in Office. Test this first use of M7's dependency tracking over two real delivery cycles before expanding M5. Repeated manual steps in the pilot will determine which web imports or desktop exports to build. [Pilot goals and acceptance criteria (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md#近期执行顺序)
 
 ## Four guiding principles
 
@@ -17,7 +17,7 @@ Finish M4 by letting the Agent translate captions and deliver an SRT file or a c
 
 ## Engineering milestones and original estimates
 
-Version labels and durations in the table come from the original estimates. M0–M3 are complete. M4 is in development as part of v0.17.0.
+Version labels and durations in the table come from the original estimates. The v0.17.0 development build includes the completed M0–M4 milestones.
 
 | Milestone | Scope & deliverables | C# → TS migration |
 | --- | --- | --- |
