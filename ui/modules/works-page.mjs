@@ -122,7 +122,7 @@ function projectDetailView(project){
  <p class="dialog-description">${esc(projectStatusLabel(project.status))} · ${t('资料')} ${counts.materials} · ${t('成果')} ${counts.artifacts}</p>
  <div data-project-report-source></div>
  ${projectTextSection('目标',projectGoalText(project),'未填写目标')}
- ${projectTextSection('要求',String(project.requirements||'').trim(),'未填写要求')}
+ ${projectTextSection('项目约定',String(project.requirements||'').trim(),'未填写项目约定')}
  ${projectSectionBlock('资料',counts.materials,materials,'data-project-item','还没有资料')}
  ${projectSectionBlock('成果',counts.artifacts,artifacts,'data-project-artifact','还没有成果',addArtifact)}
  <section class="works-project-detail-section"><h3>${t('交付记录')}</h3><div data-project-report-history></div><div id="project-delivery-list" aria-live="polite"></div></section>
@@ -131,7 +131,7 @@ function projectDetailView(project){
  <button type="button" class="text-button" data-project-resume="${id}">${t('继续此项目')}</button></section>
  <div class="document-form-actions"><button type="button" class="text-button" data-close-small data-project-back>${t('返回')}</button><button type="button" class="button secondary" data-project-edit="${id}">${t('编辑项目')}</button><button type="button" class="button primary" data-project-continue="${id}">${t('继续创作')}</button></div></div>`;
 }
-async function openProjectDetail(id,project=projectById(id)){
+async function openProjectDetail(id,project=projectById(id),requestedSourceId){
  if(state.isPrivate)return;
  if(!project){toast(t('找不到创作项目。'),true);return;}
  showSmall(projectDetailView(project));I18n.localize($('#small-dialog'));
@@ -142,7 +142,7 @@ async function openProjectDetail(id,project=projectById(id)){
   if(globalThis.Warehouse)globalThis.Warehouse.data=snapshot;
   await openProjectDetail(id,snapshot.spaces.find(row=>row.id===id&&row.kind==='project')||null);
  };
- if(Kok.enabled('documents'))void loadProjectReports(project,detail,reopen);
+ if(Kok.enabled('documents'))void loadProjectReports(project,detail,reopen,requestedSourceId);
  const panel=$('#project-delivery-list');
  if(!panel)return;
  try{
@@ -181,7 +181,7 @@ function openProjectArtifactPicker(id){
 async function openProjectDialog(existing=null,weekly=false){
  const project=existing?structuredClone(existing):null,selected=new Set((project?.members||[]).filter(id=>byId(id))),projectId=project?.id||uid(),status=project?.status||'active';
  const report=weekly?firstReportProject():null;
- const details=report?'':`<label class="form-label">${t('目标')}<textarea id="project-goal" rows="3" maxlength="1000">${esc(project?.goal||'')}</textarea></label><label class="form-label">${t('要求')}<textarea id="project-requirements" rows="3" maxlength="4000">${esc(project?.requirements||'')}</textarea></label><label class="form-label">${t('状态')}<select id="project-status">${[['draft','草稿'],['active','进行中'],['done','已完成']].map(([value,label])=>`<option value="${value}" ${status===value?'selected':''}>${t(label)}</option>`).join('')}</select></label>`;
+ const details=report?'':`<label class="form-label">${t('目标')}<textarea id="project-goal" rows="3" maxlength="1000">${esc(project?.goal||'')}</textarea></label><label class="form-label">${t('项目约定')}<textarea id="project-requirements" rows="3" maxlength="4000" aria-describedby="project-requirements-hint">${esc(project?.requirements||'')}</textarea><small id="project-requirements-hint">${t('填写常用措辞、版式或交付格式。继续此项目时，Agent 会参考这些约定。')}</small></label><label class="form-label">${t('状态')}<select id="project-status">${[['draft','草稿'],['active','进行中'],['done','已完成']].map(([value,label])=>`<option value="${value}" ${status===value?'selected':''}>${t(label)}</option>`).join('')}</select></label>`;
  const importButton=report?`<button type="button" class="text-button" data-project-import>${t('导入文件')}…</button>`:'';
  showSmall(`<h2>${report?.title||t(project?'编辑项目':'新建创作项目')}</h2>${report?`<p class="dialog-description">${report.intro}</p>`:''}
  <form id="project-form"><label class="form-label">${t('名称')}<input id="project-name" maxlength="100" required value="${esc(project?.name||'')}"></label>${details}
@@ -333,6 +333,16 @@ function installWorksClicks(){
   }catch(error){fail(error);}
  });
 }
+Kok.on('agentOpenProject',async ({id,sourceId})=>{
+ const canOpen=()=>state.route==='agent'&&AgentUi.available()&&!viewer.open&&!$('#small-dialog').open;
+ if(!canOpen()||!projectHex(id))return;
+ const snapshot=await native('workspaceState');
+ if(!canOpen()||!Kok.enabled('workspace'))return;
+ if(globalThis.Warehouse)globalThis.Warehouse.data=snapshot;
+ installWorksClicks();
+ await openProjectDetail(id,snapshot.spaces?.find(row=>row.id===id&&row.kind==='project')||null,sourceId);
+},{module:'workspace',normalOnly:true});
+
 export const WorksPage=Object.freeze({
  render(){
   installWorksClicks();

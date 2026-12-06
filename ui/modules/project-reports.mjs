@@ -6,6 +6,13 @@ const sourceName = file => file.name || missingSource();
 
 export const isReportWorkbook = item => item?.ext === 'XLSX' || item?.ext === 'CSV';
 
+export function currentReportSource(report) {
+  if (!report?.sources.length) return null;
+  const lastSourceId = report.periods[0]?.source.id;
+  return report.sources.find(({ file }) => file.id === lastSourceId)?.file
+    || (report.sources.length === 1 ? report.sources[0].file : null);
+}
+
 export function firstReportProject() {
   return {
     title: t('新建客户周报', 'New client update'),
@@ -42,18 +49,20 @@ function deliveredRows(files) {
   </div>`).join('');
 }
 
-export async function loadProjectReports(project, detail, reopen) {
+export async function loadProjectReports(project, detail, reopen, requestedSourceId) {
   const sources = detail.querySelector('[data-project-report-source]');
   const history = detail.querySelector('[data-project-report-history]');
   try {
     const report = await native('projectSpreadsheetState', { projectId: project.id });
-    if (!detail.isConnected || state.isPrivate) return;
+    const dialog = detail.closest('dialog');
+    if (!detail.isConnected || !dialog?.open || dialog.inert || state.isPrivate) return;
+    const current = currentReportSource(report);
     if (report.sources.length) {
       sources.innerHTML = `<section class="project-report-panel" aria-labelledby="project-report-title">
         <div class="project-section-heading"><h3 id="project-report-title">${t('表格联动', 'Linked spreadsheets')}</h3>
           <button type="button" class="button primary" data-project-report-new>${t('交付下一期', 'Deliver next edition')}</button></div>
         ${sourceRows(report.sources)}</section>`;
-      sources.querySelector('[data-project-report-new]').onclick = () => openPeriodForm(project, report.sources, reopen);
+      sources.querySelector('[data-project-report-new]').onclick = () => openPeriodForm(project, report.sources, reopen, { sourceId: current?.id });
     }
     history.innerHTML = report.periods.map((period, index) => `<section class="project-report-period" data-project-period="${esc(period.operationId)}">
       <div class="project-section-heading"><h4 data-user-content>${esc(period.label)}</h4>
@@ -76,6 +85,9 @@ export async function loadProjectReports(project, detail, reopen) {
         undo.closest('section').querySelector('[role=alert]').textContent = I18n.text(error.message);
       }
     };
+    if (current?.available && current.id === requestedSourceId) {
+      openPeriodForm(project, report.sources, reopen, { sourceId: current.id });
+    }
   } catch (error) {
     if (detail.isConnected) sources.textContent = I18n.text(error.message);
   }

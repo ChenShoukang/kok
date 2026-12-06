@@ -80,15 +80,36 @@ async function verifyProjectEditions(page, cdp, folder, { projectId, sourceId, n
   await page.waitForFunction(files => files.every(file => state.items.some(item => item.path === file)), [updated, invalid]);
   const ids = await page.evaluate(files => files.map(file => state.items.find(item => item.path === file).id), [updated, invalid]);
   const [nextSourceId, invalidId] = ids;
+  const currentSource = page.locator('.agent-recent-facts dd').first();
+  const recent = page.locator('.agent-recent-project');
+  const nextEdition = recent.locator('[data-agent-open-project]');
+  const form = page.locator('[data-project-report-form]');
+
+  // The bound project can be inspected from an existing session. An empty session shows the resume card.
+  await page.locator('.nav-primary [data-route="agent"]').click();
+  await page.locator(`.agent-project [data-agent-open-project="${projectId}"]`).press('Enter');
+  await page.locator(`[data-project-detail="${projectId}"]`).waitFor();
+  await page.evaluate(async () => { await closeSmall(); await setting({ startPage: 'agent' }); });
+  await page.locator('[data-agent-new]').press('Enter');
+  await page.locator('[data-agent-project-clear]').press('Enter');
+  await page.evaluate(() => AgentUi.save());
   await page.reload();
   await page.waitForFunction(() => typeof native === 'function' && !document.body.classList.contains('booting'));
-  await reopen();
+  await recent.getByRole('heading', { name: '晨湾客户周报' }).waitFor();
+  assert.equal(await currentSource.innerText(), '预算');
+  assert.match(await recent.innerText(), /已有成果\s+DOCX \/ PPTX/);
+  await page.screenshot({ path: path.join(folder, 'agent-recent-project.png'), animations: 'disabled' });
+  const draft = page.locator('#agent-input');
+  await draft.fill('整理下周给客户的问题');
+  await nextEdition.press('Enter');
+  await form.waitFor();
+  assert.equal(await form.locator('[name=sourceId]').inputValue(), sourceId);
+  await form.locator('[data-project-open]').press('Enter');
   const bindings = page.locator('[data-project-report-source]');
   await bindings.locator('summary').press('Enter');
   assert.match(await bindings.innerText(), /预算!B4/);
   assert.match(await bindings.innerText(), /预算!A1:B3/);
   await bindings.locator('[data-project-report-new]').press('Enter');
-  const form = page.locator('[data-project-report-form]');
   await form.locator('[name=label]').fill('第 2 周');
   await form.locator('[name=nextSourceId]').selectOption(invalidId);
   await form.locator('[type=submit]').press('Enter');
@@ -154,6 +175,17 @@ async function verifyProjectEditions(page, cdp, folder, { projectId, sourceId, n
   assert.deepEqual(new Set(currentLinks.map(item => item.id)), new Set(active.artifacts));
   await page.screenshot({ path: path.join(folder, 'project-edition-deliveries.png') });
 
+  await page.evaluate(() => closeSmall());
+  await recent.getByText('第 2 周 · DOCX / PPTX', { exact: true }).waitFor();
+  assert.equal(await currentSource.innerText(), await page.evaluate(id => byId(id).name, nextSourceId));
+  assert.equal(await draft.inputValue(), '整理下周给客户的问题');
+  assert(await recent.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+  await page.screenshot({ path: path.join(folder, 'agent-recent-project-dark-125.png'), animations: 'disabled' });
+  await nextEdition.press('Enter');
+  await form.waitFor();
+  assert.equal(await form.locator('[name=sourceId]').inputValue(), nextSourceId);
+  await form.locator('[data-project-open]').press('Enter');
+
   for (const item of [doc, deck, report, slides]) {
     await history.locator(`[data-project-delivered="${item.id}"]`).press('Enter');
     await page.waitForFunction(id => state.viewer?.id === id, item.id);
@@ -176,6 +208,33 @@ async function verifyProjectEditions(page, cdp, folder, { projectId, sourceId, n
   assert.deepEqual(restored.reportPeriods, []);
   assert.deepEqual(await Promise.all([doc, deck, pie].map(item => fs.readFile(item.path))), previous);
   assert.deepEqual(await Promise.all(newFiles.map(item => fs.readFile(item.path))), persistedFiles);
+  await page.evaluate(() => closeSmall());
+  await page.locator('.nav-primary [data-route="agent"]').click();
+  await recent.getByText('预算', { exact: true }).waitFor();
+  assert.equal(await nextEdition.getAttribute('data-agent-report-source'), sourceId);
+
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 440, height: 420, deviceScaleFactor: 1, mobile: false });
+  assert(await recent.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+  assert(await page.locator('.agent-main').evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+  await nextEdition.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(folder, 'agent-recent-project-compact.png'), animations: 'disabled' });
+
+  const sourcePath = await page.evaluate(id => byId(id).path, sourceId);
+  const moved = path.join(folder, '暂存的首期表格.xlsx');
+  await fs.rename(sourcePath, moved);
+  try {
+    // Recheck an open action from a stale card. The project remains accessible if the source moved.
+    await nextEdition.press('Enter');
+    await bindings.getByText('预算', { exact: true }).waitFor();
+    assert(await form.isHidden());
+    await page.evaluate(async () => { await closeSmall(); await refresh(); });
+    await recent.getByText('预算 · 文件已移除', { exact: true }).waitFor();
+    assert.equal(await nextEdition.innerText(), '打开项目');
+  } finally {
+    await fs.rename(moved, sourcePath);
+  }
+  await page.evaluate(() => refresh());
+  await recent.getByText('预算', { exact: true }).waitFor();
   await cdp.send('Emulation.clearDeviceMetricsOverride');
   await fs.writeFile(path.join(folder, 'project-editions.json'), JSON.stringify({ projectId, officeMode: 'External Office package edits', sourceId, nextSourceId,
     prior: [doc, deck], delivered: newFiles, valueBefore: 30, valueAfter: 55, originalFilesIdentical: true, undoRestoredProject: true }, null, 2));

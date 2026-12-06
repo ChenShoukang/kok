@@ -3,6 +3,7 @@ import {AgentOperations} from './agent-operations.mjs';
 import {AgentArtifacts,piEditorKeyDown,piSplitStyle} from './pi-agent-view.mjs';
 import {openSavedImageProject,previewAgentCaption} from './image-projects.mjs';
 import {openSavedVideoProject} from './video-project.mjs';
+import {AgentProjectHome} from './agent-project-home.mjs';
 // Migrated intact from agent-ui.js
 'use strict';
 // Interaction patterns: assistant-ui tool groups/sources/reviewable diffs, OpenHands event grouping,
@@ -133,7 +134,7 @@ function agentChromeEqual(before,after){
 }
 function agentRestoreFocus(previous){
  if(!previous||previous.isConnected)return;
- for(const key of ['agentSelect','agentRun','agentSkip','agentUndo','agentCopy','agentSaveAnswer','agentResume','agentDeleteSession','agentEditQueued','agentRemoveQueued','agentReviewTarget']){
+ for(const key of ['agentSelect','agentRun','agentSkip','agentUndo','agentCopy','agentSaveAnswer','agentResume','agentDeleteSession','agentEditQueued','agentRemoveQueued','agentReviewTarget','agentOpenProject']){
   const value=previous.dataset?.[key];if(!value)continue;const attribute='data-'+key.replace(/[A-Z]/g,c=>'-'+c.toLowerCase());
   const next=$(`[${attribute}="${CSS.escape(value)}"]`)||$(`[data-agent-card="${CSS.escape(value)}"]`);
   if(next){if(!next.matches('button,input'))next.tabIndex=-1;next.focus({preventScroll:true});}return;
@@ -251,9 +252,14 @@ async function agentRefreshArtifacts(){
  }catch(error){if(session===agent.sessionId&&epoch===agentArtifactEpoch)fail(error);}
 }
 Kok.on('*',(_,name)=>{
- if(['privateLocking','librarySwitched'].includes(name)){agentArtifactEpoch++;agentArtifactRequest++;agent.sessionArtifacts=[];if(name==='librarySwitched')agent.project=null;}
+ if(['privateLocking','librarySwitched'].includes(name)){agentArtifactEpoch++;agentArtifactRequest++;agent.sessionArtifacts=[];AgentProjectHome.invalidate(true);if(name==='librarySwitched')agent.project=null;}
+ if(['libraryRefreshed','catalogChanged'].includes(name)){
+  AgentProjectHome.invalidate(name==='catalogChanged');
+  if(state.route==='agent'&&!state.query&&agentShowsRecentProject())agentPaint({scroll:false});
+ }
  if(name==='libraryChanged'&&agentAvailable()){if(agent.project?.id)agentRefreshProject().catch(fail);}
 },{module:'agent'});
+function agentShowsRecentProject(){return agentAvailable()&&Kok.enabled('workspace')&&!agent.project&&!agent.messages.length&&!agent.job;}
 async function agentRefreshProject(projectId=agent.project?.id){
  const id=String(projectId||'');
  if(!agent.project?.id||agent.project.id!==id)return;
@@ -263,7 +269,8 @@ function agentProjectBar(){
  const project=agent.project;
  if(!project?.id)return '<div class="agent-project" hidden style="grid-column:1/-1"></div>';
  const materials=(project.members||[]).length,artifacts=(project.artifacts||[]).length;
- return `<div class="agent-project agent-recovery" data-agent-project="${esc(project.id)}" style="grid-column:1/-1">${glyph('layers')}<span><b data-user-content>${esc(project.name||I18n.text('创作项目'))}</b>${project.goal?` · <small data-user-content>${esc(project.goal.slice(0,160))}</small>`:''}</span><small>${I18n.text('资料')} ${materials} · ${I18n.text('成果')} ${artifacts}</small><button type="button" class="icon-button" data-agent-project-clear aria-label="${I18n.text('清除项目')}" title="${I18n.text('清除项目')}">${svg('close')}</button></div>`;
+ const open=Kok.enabled('workspace')?`<button type="button" class="text-button" data-agent-open-project="${esc(project.id)}">${I18n.text('打开项目')}</button>`:'';
+ return `<div class="agent-project agent-recovery" data-agent-project="${esc(project.id)}" style="grid-column:1/-1">${glyph('layers')}<span><b data-user-content>${esc(project.name||I18n.text('创作项目'))}</b>${project.goal?` · <small data-user-content>${esc(project.goal.slice(0,160))}</small>`:''}</span><small>${I18n.text('资料')} ${materials} · ${I18n.text('成果')} ${artifacts}</small>${open}<button type="button" class="icon-button" data-agent-project-clear aria-label="${I18n.text('清除项目')}" title="${I18n.text('清除项目')}">${svg('close')}</button></div>`;
 }
 async function openProject(projectId,{prompt=''}={}){
  if(!agentAvailable()){toast(I18n.text('创作项目需要在智能模式下继续。'),true);return false;}
@@ -889,6 +896,7 @@ function agentView(){
  if(!agentAvailable())return `<section class="agent-page agent-off"><div class="agent-empty"><h1>${I18n.text('Agent 需要智能模式')}</h1><p>${I18n.text('纯净模式和私密文件夹不会发送任何 AI 请求。切换到智能模式并配置 AI 服务后即可使用。')}</p><button class="button primary" data-agent-settings>${I18n.text('切换到智能模式')}</button></div></section>`;
  const busy=!!agent.job,skills=[...AgentModel.presets,...AgentSkills.custom()],localSkillNames=new Set(skills.map(s=>s.name)),discoveredSkills=agent.nativeSkills.filter(s=>!localSkillNames.has(s.name)&&s.name!=='auto'),scope=agentScope();
  const empty=!agent.messages.length&&!busy;
+ const recent=AgentProjectHome.view(agentShowsRecentProject());
  const usage=agent.usage;const used=usage?`${usage.estimated?I18n.text('保守估算'):I18n.text('服务商用量')} · ${usage.inputTokens} / ${usage.outputTokens} tokens${agent.inputRate&&agent.outputRate?' · '+usage.cost.toFixed(5):''}`:I18n.text('仅在发送后调用 API');
  // M2: the provider reports cached input tokens once prompt caching is enabled; show the hit share
  // against total input tokens, and keep the existing one-line usage footnote when there is nothing to report.
@@ -917,7 +925,8 @@ function agentView(){
   </div>
  </div>
  <div class="agent-meta-strip"><div class="agent-meta-row">${agentContextUsageView()}<div class="agent-recovery">${agentRecoveryBar()}</div></div>${AgentOperations.view(agent.recovery&&(!agent.job||agent.job.id===agent.recovery.id)?agent.recovery:null)}</div>
- <h1 class="agent-start-heading"${empty?'':' hidden'}>${I18n.text('有什么想法？')}</h1>
+ <h1 class="agent-start-heading"${empty&&!recent.showing?'':' hidden'}>${I18n.text('有什么想法？')}</h1>
+ ${recent.html}
  <div class="agent-stream" id="agent-stream" aria-live="polite" aria-busy="${busy}">${empty?'':agentEntries()}</div><div class="agent-review">${agentBatch()}</div>
  <button type="button" class="agent-latest text-button" data-agent-latest hidden>${I18n.text('回到最新')}${svg('arrow')}</button><form class="agent-composer" id="agent-form"><div class="agent-command-menu" id="agent-command-menu" role="listbox" hidden></div>${agentProjectBar()}<div class="agent-context">${agentContextChips()}</div>
  <textarea id="agent-input" rows="2" maxlength="2000" placeholder="${esc(I18n.text('告诉我，你想完成什么…'))}" aria-label="${esc(I18n.text('给 Agent 的要求'))}">${esc(agent.draft)}</textarea>
@@ -928,12 +937,13 @@ function agentView(){
 }
 function agentPaint({scroll=true}={}){
  agentSaveSoon();if(state.route!=='agent'||state.isPrivate)return;
+ if(agent.loaded&&!state.query&&agentShowsRecentProject())AgentProjectHome.load(()=>agentPaint({scroll:false}));
  const previousFocus=document.activeElement;const root=$('#main'),stream=$('#agent-stream'),wasNear=!stream||stream.scrollHeight-stream.scrollTop-stream.clientHeight<90;
  const wasEmpty=root.querySelector('.agent-page')?.classList.contains('is-empty'),composerBox=root.querySelector('.agent-composer')?.getBoundingClientRect();
  const template=document.createElement('template');template.innerHTML=agentView();
  if(!stream||!agentAvailable()){root.replaceChildren(template.content);I18n.localize(root);agentSyncInput();return;}
  const next=template.content,page=root.querySelector('.agent-page');page.classList.toggle('is-empty',!agent.messages.length&&!agent.job);page.classList.toggle('has-history',!!agent.historyOpen);page.classList.toggle('has-artifacts',AgentArtifacts.active);
- for(const selector of ['.agent-history','.agent-toolbar','.agent-context-usage','.agent-recovery','.agent-mission','.agent-start-heading','.agent-starters','.agent-project','.agent-context','.agent-add','.agent-scope-chip','.agent-controls','#agent-advanced','.agent-limits','.agent-queued','.agent-footnote','.agent-review','.pi-artifacts']){
+ for(const selector of ['.agent-history','.agent-toolbar','.agent-context-usage','.agent-recovery','.agent-mission','.agent-start-heading','.agent-recent-project','.agent-starters','.agent-project','.agent-context','.agent-add','.agent-scope-chip','.agent-controls','#agent-advanced','.agent-limits','.agent-queued','.agent-footnote','.agent-review','.pi-artifacts']){
   const old=root.querySelector(selector),fresh=next.querySelector(selector);if(!old||!fresh)continue;
   if(selector==='.agent-limits'&&old.contains(document.activeElement))continue;
   if(selector==='#agent-advanced'&&old.contains(document.activeElement)&&document.activeElement?.matches?.('[data-agent-limit]'))continue;
@@ -1342,6 +1352,8 @@ document.addEventListener('click',event=>{
  if(t.closest('[data-agent-clear-mode]')){if(agent.job)return;agent.intent='assist';agentPaint({scroll:false});return;}
  if(t.closest('[data-agent-clear-skill]')){if(agent.job)return;agent.skill='';agentPaint({scroll:false});return;}
  if(t.closest('[data-agent-pick]')){if(!agent.job)agentPickItems();return;}
+ const project=t.closest('[data-agent-open-project]');
+ if(project){Kok.emit('agentOpenProject',{id:project.dataset.agentOpenProject,sourceId:project.dataset.agentReportSource});return;}
  if(t.closest('[data-agent-project-clear]')){agent.project=null;agentPaint({scroll:false});toast(I18n.text('已清除项目'));return;}
  if(t.closest('[data-agent-clear-image-project]')){if(!agent.job){agent.imageProject=null;agentSaveSoon();agentPaint({scroll:false});}return;}
  if(t.closest('[data-agent-clear-video-project]')){if(!agent.job){agent.videoProject=null;agentSaveSoon();agentPaint({scroll:false});}return;}
