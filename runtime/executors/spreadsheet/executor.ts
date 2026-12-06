@@ -13,6 +13,7 @@ type Input = Parameters<typeof readWorkbook>[1] & {
   signature?: string;
   expression?: unknown;
   selections?: BindingSelection[];
+  strictAnchors?: boolean;
   chart?: ChartData;
 };
 
@@ -23,7 +24,7 @@ async function execute(message: { operation: string; input: Input }) {
     if (operation === 'calculate') {
       value = { text: calculate(input.expression), calculated: true };
     } else if (operation === 'bindings' && input.file && input.selections) {
-      value = await resolveBindings(input.file, input.selections);
+      value = await resolveBindings(input.file, input.selections, input.strictAnchors === true);
     } else if (operation === 'nativeChart' && input.chart) {
       value = { base64: await nativeChart(input.chart) };
     } else if (operation === 'read' && input.file) {

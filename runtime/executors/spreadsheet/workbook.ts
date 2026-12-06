@@ -98,10 +98,10 @@ async function load(file: string, expected?: string): Promise<Source> {
   return { workbook, format, signature };
 }
 
-function worksheet(workbook: Workbook, name?: string): Worksheet {
+function worksheet(workbook: Workbook, name?: string, missing = 'Worksheet not found.'): Worksheet {
   const sheet = name === undefined ? workbook.worksheets.find(sheet => sheet.state === 'visible') ?? workbook.worksheets[0]
     : typeof name === 'string' ? workbook.getWorksheet(name) : undefined;
-  if (!sheet) throw new Error('Worksheet not found.');
+  if (!sheet) throw new Error(missing);
   return sheet;
 }
 
@@ -133,11 +133,14 @@ function readCells(sheet: Worksheet, row: number, startColumn: number, lastColum
   });
 }
 
-export async function readWorkbookSelections(file: string, selections: { sheet: string; range: string }[]) {
+export async function readWorkbookSelections(file: string, selections: { sheet: string; range: string }[], strictAnchors = false) {
   const { workbook, signature } = await load(file);
   const matrices = selections.map(({ sheet: name, range }) => {
-    const sheet = worksheet(workbook, name);
+    const sheet = worksheet(workbook, name, strictAnchors ? `Worksheet not found for ${name}!${range}.` : undefined);
     const { start, end } = rangeBounds(range);
+    if (strictAnchors && (end.row > sheet.rowCount || end.column > sheet.columnCount)) {
+      throw new Error(`The range ${name}!${range} falls outside the populated sheet.`);
+    }
     return Array.from({ length: end.row - start.row + 1 }, (_, index) => readCells(sheet, start.row + index, start.column, end.column));
   });
   return { signature, matrices };

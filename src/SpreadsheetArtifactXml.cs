@@ -250,7 +250,7 @@ namespace kok {
         }
 
         internal static byte[] Refresh(byte[] original, bool document, string sourceId, IReadOnlyDictionary<string, SpreadsheetDependency> resolved,
-            Func<SpreadsheetChartData, byte[]> nativeChart) {
+            Func<SpreadsheetChartData, byte[]> nativeChart, bool fork = false) {
             using (var buffer = new MemoryStream()) {
                 buffer.Write(original, 0, original.Length);
                 using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, true)) {
@@ -280,10 +280,12 @@ namespace kok {
                                 dependency.chart, current.chart, changed && nativeChart != null ? nativeChart(current.chart) : null);
                             dependency.chart = current.chart;
                         }
+                        dependency.sourceItemId = current.sourceItemId;
                         dependency.sourceHash = current.sourceHash;
                         dependency.lastSyncedAt = current.lastSyncedAt;
                     }
                     if (nativeChart == null) return null;
+                    if (fork) manifest.artifactId = Guid.NewGuid().ToString("N");
                     foreach (var page in pages.Where(page => dirty.Contains(page.Value))) AgentPresentationXml.Write(zip, page.Key, page.Value);
                     WriteManifest(zip, manifest);
                 }

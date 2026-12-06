@@ -57,6 +57,7 @@ namespace kok {
         sealed class LinkedArtifact {
             public Entry item;
             public SpreadsheetArtifactManifest manifest;
+            public string hash;
         }
         sealed class LinkedCreation {
             public byte[] bytes;
@@ -87,7 +88,8 @@ namespace kok {
             };
         }
 
-        void ResolveSpreadsheetBindings(List<SpreadsheetDependency> bindings, Func<string, bool> allowed, CancellationToken token) {
+        void ResolveSpreadsheetBindings(List<SpreadsheetDependency> bindings, Func<string, bool> allowed, CancellationToken token,
+            bool strictAnchors = false) {
             var groups = bindings.GroupBy(binding => binding.sourceItemId).ToArray();
             if (groups.Length > 8) throw new FormatException("Link up to eight source workbooks at a time.");
             foreach (var group in groups) {
@@ -96,7 +98,7 @@ namespace kok {
                 var source = SpreadsheetSource(group.Key);
                 var rows = group.ToArray();
                 var result = SpreadsheetTools.Run("bindings", new {
-                    file = source.path, selections = rows.Select(row => new { row.anchor.sheet, row.anchor.range, chartType = row.chartType })
+                    file = source.path, strictAnchors, selections = rows.Select(row => new { row.anchor.sheet, row.anchor.range, chartType = row.chartType })
                 }, token);
                 string hash = ModuleContext.Text(result, "signature");
                 var values = AgentTaskState.Get<BindingValue[]>(result, "values");
@@ -212,17 +214,25 @@ namespace kok {
             }
         }
 
-        List<LinkedArtifact> LinkedArtifacts(string sourceId) {
-            var results = new List<LinkedArtifact>();
-            foreach (var item in Db.items.Where(item => item.ownedDocument && (item.ext == "DOCX" || item.ext == "PPTX"))) {
+        IEnumerable<LinkedArtifact> ReadLinkedArtifacts(IEnumerable<Entry> items, bool pin = false) {
+            foreach (var item in items.Where(item => item != null && item.ownedDocument && (item.ext == "DOCX" || item.ext == "PPTX"))) {
                 SpreadsheetArtifactManifest manifest;
-                try { manifest = SpreadsheetArtifactXml.ReadManifest(item.path, item.ext == "DOCX"); }
+                string hash = null;
+                try {
+                    if (pin && new FileInfo(item.path).Length <= SpreadsheetArtifactXml.Limit) hash = DocumentHash(item.path);
+                    manifest = SpreadsheetArtifactXml.ReadManifest(item.path, item.ext == "DOCX");
+                }
                 catch (IOException) { continue; }
                 catch (InvalidDataException) { continue; }
-                if (manifest != null && manifest.dependencies.Any(row => row.sourceItemId == sourceId))
-                    results.Add(new LinkedArtifact { item = item, manifest = manifest });
+                if (manifest != null) yield return new LinkedArtifact { item = item, manifest = manifest, hash = hash };
             }
-            return results.OrderBy(result => result.item.id, StringComparer.Ordinal).ToList();
+        }
+
+        List<LinkedArtifact> LinkedArtifacts(string sourceId) {
+            var archived = new HashSet<string>(Db.workspace.spaces.SelectMany(ArchivedReportArtifacts));
+            return ReadLinkedArtifacts(Db.items.Where(item => !archived.Contains(item.id)))
+                .Where(link => link.manifest.dependencies.Any(row => row.sourceItemId == sourceId))
+                .OrderBy(link => link.item.id, StringComparer.Ordinal).ToList();
         }
 
         internal object ListSpreadsheetLinks(string id) {
@@ -235,10 +245,9 @@ namespace kok {
             }
         }
 
-        LinkRefresh PlanSpreadsheetRefresh(string id, CancellationToken token) {
-            string sourceHash = DocumentHash(SpreadsheetSource(id).path);
+        LinkRefresh PlanSpreadsheetRefresh(string id, string nextSourceId, string sourceHash, LinkedArtifact[] links,
+            CancellationToken token, bool strictAnchors = false) {
             var plan = new LinkRefresh { sourceHash = sourceHash };
-            var links = LinkedArtifacts(id).Where(link => link.manifest.dependencies.Any(row => row.sourceItemId == id && row.sourceHash != sourceHash)).ToArray();
             if (links.Length == 0) return plan;
             var rows = links.SelectMany(link => link.manifest.dependencies).Where(row => row.sourceItemId == id).ToArray();
             if (rows.Length > 100 || links.Sum(link => new FileInfo(link.item.path).Length) > 64L * 1024 * 1024)
@@ -247,9 +256,9 @@ namespace kok {
                 var row = group.First();
                 if (group.Any(copy => copy.anchor.sheet != row.anchor.sheet || copy.anchor.range != row.anchor.range || copy.chart?.type != row.chart?.type))
                     throw SpreadsheetArtifactXml.Changed();
-                return new SpreadsheetDependency { id = row.id, anchor = row.anchor, sourceItemId = id, chartType = row.chart?.type };
+                return new SpreadsheetDependency { id = row.id, anchor = row.anchor, sourceItemId = nextSourceId, chartType = row.chart?.type };
             }).ToList();
-            ResolveSpreadsheetBindings(resolved, candidate => candidate == id, token);
+            ResolveSpreadsheetBindings(resolved, candidate => candidate == nextSourceId, token, strictAnchors);
             if (resolved[0].sourceHash != sourceHash) throw new AgentConflictException(SpreadsheetTools.SourceChanged);
             plan.resolved = resolved.ToDictionary(row => row.id);
 
@@ -259,8 +268,10 @@ namespace kok {
                 if (DraftValue(item.editDraft, "kind") == "presentation" || DraftValue(item.editDraft, "recovery") == "True")
                     throw new AgentConflictException("关联文件有未写入的草稿，请处理草稿后再刷新。");
                 byte[] before = File.ReadAllBytes(item.path);
+                string hash = BytesHash(before);
+                if (strictAnchors && link.hash != hash) throw SpreadsheetArtifactXml.Changed();
                 SpreadsheetArtifactXml.Refresh(before, item.ext == "DOCX", id, plan.resolved, null);
-                plan.targets.Add(new LinkedUpdate { item = item, before = before, hash = BytesHash(before) });
+                plan.targets.Add(new LinkedUpdate { item = item, before = before, hash = hash });
                 foreach (var old in link.manifest.dependencies.Where(row => row.sourceItemId == id)) {
                     var current = plan.resolved[old.id];
                     string previous = BoundValue(old), next = BoundValue(current);
@@ -268,9 +279,21 @@ namespace kok {
                         before = previous, after = next, changed = previous != next, kind = old.chart == null ? "cell" : old.chart.type });
                 }
             }
-            plan.signature = StudyHash(new { id, sourceHash, targets = plan.targets.Select(target => new { target.item.id, target.hash }),
+            plan.signature = StudyHash(new { id, nextSourceId, sourceHash, targets = plan.targets.Select(target => new { target.item.id, target.hash }),
                 values = BindingSignature(resolved) });
             return plan;
+        }
+
+        LinkRefresh PlanSpreadsheetRefresh(string id, CancellationToken token) {
+            string sourceHash = DocumentHash(SpreadsheetSource(id).path);
+            var links = LinkedArtifacts(id).Where(link => link.manifest.dependencies.Any(row => row.sourceItemId == id && row.sourceHash != sourceHash)).ToArray();
+            return PlanSpreadsheetRefresh(id, id, sourceHash, links, token);
+        }
+
+        void RequireCurrentRefresh(LinkRefresh plan, string sourceId) {
+            if (DocumentHash(SpreadsheetSource(sourceId).path) != plan.sourceHash) throw new AgentConflictException(SpreadsheetTools.SourceChanged);
+            if (plan.targets.Any(target => !File.Exists(target.item.path) || DocumentHash(target.item.path) != target.hash))
+                throw SpreadsheetArtifactXml.Changed();
         }
 
         internal object PreviewSpreadsheetLinks(string id, CancellationToken token) {
@@ -287,8 +310,7 @@ namespace kok {
                 var updates = plan.targets.Select(target => Tuple.Create(target.item, SpreadsheetArtifactXml.Refresh(target.before,
                     target.item.ext == "DOCX", id, plan.resolved, chart => NativeChartBytes(chart, token)), target.hash)).ToArray();
                 token.ThrowIfCancellationRequested();
-                if (DocumentHash(SpreadsheetSource(id).path) != plan.sourceHash) throw new AgentConflictException(SpreadsheetTools.SourceChanged);
-                if (plan.targets.Any(target => DocumentHash(target.item.path) != target.hash)) throw SpreadsheetArtifactXml.Changed();
+                RequireCurrentRefresh(plan, id);
 
                 var op = new Operation { id = Guid.NewGuid().ToString("N"), module = "spreadsheet", source = "user",
                     title = "刷新表格关联", state = "applied", created = DateTime.UtcNow.ToString("o"), fileVersions = new Dictionary<string, string>() };

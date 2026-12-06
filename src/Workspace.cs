@@ -8,12 +8,12 @@ namespace kok {
  public class ReviewActivity {public string id,name,kind,opened;public double progress;}
  public class SourceAnchor {public string itemId,text="";public int chapter,page,start,end;public double time,endTime,x,y,width,height;}
  public class ClipRecord {public string id,title,text,created;public SourceAnchor source;public List<string> tags=new List<string>();}
- public class SpaceRecord {public string id,name,created,view="grid";public string kind="space",goal="",requirements="",status="active",updated="";public List<string> members=new List<string>();public List<string> artifacts=new List<string>();public List<string> sessions=new List<string>();public Dictionary<string,CanvasPoint> positions=new Dictionary<string,CanvasPoint>();}
+ public class SpaceRecord {public string id,name,created,view="grid";public string kind="space",goal="",requirements="",status="active",updated="";public List<string> members=new List<string>();public List<string> artifacts=new List<string>();public List<string> sessions=new List<string>();public List<ProjectReportPeriod> reportPeriods=new List<ProjectReportPeriod>();public Dictionary<string,CanvasPoint> positions=new Dictionary<string,CanvasPoint>();}
  public class CanvasPoint {public double x,y;}
  public class CollectionQuery {public string id,name,query="",kind="",tag="",ext="";public bool unread;public int days;}
  public class RecipeStep {public string capability;public Dictionary<string,object> args=new Dictionary<string,object>();}
  public class RecipeRecord {public string id,name;public List<RecipeStep> steps=new List<RecipeStep>();}
- public class ResourcePatch {public string kind,id,before,after;}
+ public class ResourcePatch {public string kind,id,before,after,createdStamp;}
  public class WorkspaceState {
   public List<ClipRecord> clips=new List<ClipRecord>();public List<SpaceRecord> spaces=new List<SpaceRecord>();public List<CollectionQuery> queries=new List<CollectionQuery>();public List<RecipeRecord> recipes=new List<RecipeRecord>();
   public IEnumerable<KnowledgeLink> Links(){foreach(var c in clips)yield return new KnowledgeLink{source=c.id,target=c.source.itemId,kind="clip",title=c.title};foreach(var s in spaces)foreach(var id in s.members)yield return new KnowledgeLink{source=s.id,target=id,kind="space",title=s.name};}
@@ -25,10 +25,17 @@ namespace kok {
    return StableStudyJson(Json.DeserializeObject(current)) == StableStudyJson(Json.DeserializeObject(expected));
   }
   Operation ApplyResources(Operation op, bool undo) {
+   var rollback = new List<ResourcePatch>();
    foreach (var patch in op.resources) {
     ValidateResource(patch.kind, patch.id, undo ? patch.before : patch.after);
-    if (!SameResourceSnapshot(ResourceValue(patch.kind, patch.id), undo ? patch.after : patch.before))
+    string current = ResourceValue(patch.kind, patch.id);
+    string expected = undo ? patch.after : patch.before;
+    if (patch.kind == "space") expected = CanonicalResource(patch.kind, expected);
+    bool matches = undo && patch.kind == "item" && patch.createdStamp != null
+     ? MatchesCreatedResource(patch) : SameResourceSnapshot(current, expected);
+    if (!matches)
      throw new InvalidOperationException("内容已被修改，已保留当前内容。请重新查看后再操作。");
+    rollback.Add(new ResourcePatch { kind = patch.kind, id = patch.id, before = current });
    }
    string prior = op.state;
    try {
@@ -37,12 +44,18 @@ namespace kok {
     if (undo) op.undoneBy = Guid.NewGuid().ToString("N");
     Save(false, op.resources.Where(p => p.kind == "item").Select(p => p.id), new[] { op.id }, true);
    } catch {
-    foreach (var patch in op.resources) ResourceAssign(patch, undo);
+    foreach (var patch in rollback) ResourceAssign(patch, false);
     op.state = prior;
     op.undoneBy = null;
     throw;
    }
    return Json.Deserialize<Operation>(Json.Serialize(op));
+  }
+  bool MatchesCreatedResource(ResourcePatch patch) {
+   var current = Find(patch.id);
+   var expected = Json.Deserialize<Entry>(patch.after);
+   return current != null && current.ownedDocument && current.path == expected.path && File.Exists(current.path)
+    && (File.GetAttributes(current.path) & FileAttributes.ReparsePoint) == 0 && CreatedDocumentStamp(current) == patch.createdStamp;
   }
    // P1 creative projects: spaces may be plain spaces or projects. Links go through the same
    // ProposeResource + OperationApply path as other workspace edits, so they are audited and undoable.
@@ -74,7 +87,13 @@ namespace kok {
    if(kind=="query"){var q=Json.Deserialize<CollectionQuery>(json);if(q.id!=id||String.IsNullOrWhiteSpace(q.name)||q.name.Length>100||q.days<0||q.days>36500||(q.query??"").Length>200||!new[]{"","video","photo","music","document","book"}.Contains(q.kind))throw new InvalidDataException("智能集合条件无效。");}
    if(kind=="recipe"){var r=Json.Deserialize<RecipeRecord>(json);if(r.id!=id||String.IsNullOrWhiteSpace(r.name)||r.name.Length>100||r.steps==null||r.steps.Count<1||r.steps.Count>20)throw new InvalidDataException("配方内容无效。");foreach(var step in r.steps){var cap=ModuleRegistry.Builtins.Capabilities.FirstOrDefault(c=>c.id==step.capability&&c.surfaces.Contains("recipe"));if(cap==null||step.args==null)throw new InvalidDataException("配方包含不可用能力。");}}
   }
-  public Operation ProposeResource(string kind,string id,string json,string source="user",string operationId=null){lock(gate){operationId=operationId??OperationOrigin.Id;source=OperationOrigin.Source??source;if(operationId!=null){var previous=FindOperation(operationId);if(previous!=null)return previous;}ValidateResource(kind,id,json);json=CanonicalResource(kind,json);var p=new ResourcePatch{kind=kind,id=id,before=ResourceValue(kind,id),after=json};if(p.before==null&&p.after==null)throw new InvalidDataException("对象已移除。");var op=new Operation{id=operationId??Guid.NewGuid().ToString("N"),module="workspace",source=source,title=kind=="clip"?"编辑摘录":kind=="space"?"编辑空间":kind=="query"?"编辑智能集合":"编辑配方",created=DateTime.UtcNow.ToString("o"),resources=new List<ResourcePatch>{p}};CheckOpCapacity(op);OperationRows.Add(op);try{Save(false,new string[0],new[]{op.id});}catch{OperationRows.Remove(op);throw;}return op;}}
+  public Operation ProposeResource(string kind,string id,string json,string source="user",string operationId=null){lock(gate){operationId=operationId??OperationOrigin.Id;source=OperationOrigin.Source??source;if(operationId!=null){var previous=FindOperation(operationId);if(previous!=null)return previous;}ValidateResource(kind,id,json);json=CanonicalResource(kind,json);var p=new ResourcePatch{kind=kind,id=id,before=ResourceValue(kind,id),after=json};
+   if (kind == "space" && json != null) {
+    var proposed = ReportPeriods(Json.Deserialize<SpaceRecord>(json));
+    var current = ReportPeriods(FindSpaceRecord(id));
+    if (!SameResourceSnapshot(Json.Serialize(proposed), Json.Serialize(current))) throw SpreadsheetArtifactXml.Changed();
+   }
+   if(p.before==null&&p.after==null)throw new InvalidDataException("对象已移除。");var op=new Operation{id=operationId??Guid.NewGuid().ToString("N"),module="workspace",source=source,title=kind=="clip"?"编辑摘录":kind=="space"?"编辑空间":kind=="query"?"编辑智能集合":"编辑配方",created=DateTime.UtcNow.ToString("o"),resources=new List<ResourcePatch>{p}};CheckOpCapacity(op);OperationRows.Add(op);try{Save(false,new string[0],new[]{op.id});}catch{OperationRows.Remove(op);throw;}return op;}}
   public List<string> QueryCollection(CollectionQuery q){lock(gate){ValidateResource("query",q.id,Json.Serialize(q));HashSet<string> search=String.IsNullOrWhiteSpace(q.query)?null:new HashSet<string>(FullTextSearch(q.query));return Db.items.Where(i=>(q.kind==""||i.kind==q.kind)&&(q.ext==""||String.Equals(i.ext,q.ext,StringComparison.OrdinalIgnoreCase))&&(q.tag==""||i.tags.Contains(q.tag))&&(!q.unread||i.progress<=0)&& (q.days==0||String.CompareOrdinal(i.added,DateTime.UtcNow.AddDays(-q.days).ToString("o"))>=0)&&(search==null||search.Contains(i.id))).Select(i=>i.id).ToList();}}
   public object ReviewTimeline(){lock(gate){var recent=Db.items.Where(i=>!String.IsNullOrEmpty(i.opened)).Select(i=>new ReviewActivity{id=i.id,name=i.name,kind=i.kind,opened=i.opened,progress=i.progress});var days=store.Activities().Concat(recent).GroupBy(i=>i.opened.Substring(0,Math.Min(10,i.opened.Length))+"|"+i.id).Select(g=>g.OrderByDescending(i=>i.opened).First()).OrderByDescending(i=>i.opened).ToList();return new{opened=days,clips=Db.workspace.clips.OrderByDescending(c=>c.created),operations=OperationRows.Where(o=>o.state=="applied"||o.state=="undone").OrderByDescending(o=>o.created).Take(200)};}}
 
@@ -115,7 +134,7 @@ namespace kok {
    ModuleDefinitions.Action("reviewTimeline",Need.None,false,(c,a)=>Task.FromResult(c.Library.ReviewTimeline()),CapabilitySchema.Obj()),
    ModuleDefinitions.Action("indexContent",Need.None,true,(c,a)=>{var item=c.Library.Find(ModuleContext.Text(a,"id"));if(item==null)throw new FileNotFoundException("资料已移除。");c.Library.IndexItem(item,ModuleContext.Text(a,"text"));return Task.FromResult((object)true);},CapabilitySchema.Obj(CapabilitySchema.Fields("id",CapabilitySchema.Str(32),"text",CapabilitySchema.Str(2000000)),new[]{"id","text"})),
    ModuleDefinitions.Command("commandToday","今天","workspace.today"),ModuleDefinitions.Command("commandSpaces","空间","workspace.spaces"),ModuleDefinitions.Command("commandClips","摘录","workspace.clips"),ModuleDefinitions.Command("commandQueries","智能集合","workspace.queries"),ModuleDefinitions.Command("commandRecipes","配方","workspace.recipes",Need.NormalLibrary),ModuleDefinitions.Command("commandReview","回顾","workspace.review"),ContextAi(),ContextCommand("commandClip","创建摘录","workspace.clip"),ContextCommand("commandInspect","资料详情","workspace.inspect"),ContextCommand("commandAddSpace","加入空间","workspace.addSpace")
-  }.Concat(KnowledgeActions.Actions()).ToArray(),AgentTools=ClipTools.Tools(),Facets=new[]{new FacetSpec{Name="workspace"}}};}
+  }.Concat(KnowledgeActions.Actions()).Concat(ProjectReportActions.Actions()).ToArray(),AgentTools=ClipTools.Tools(),Facets=new[]{new FacetSpec{Name="workspace"}}};}
   static ActionSpec ContextAi(){var a=ContextCommand("commandContextAi","询问 AI","workspace.ai");a.Requires=Need.Ai|Need.NormalLibrary;return a;}
   static ActionSpec ContextCommand(string name,string title,string key){var a=ModuleDefinitions.Command(name,title,key);a.When="selection.count > 0";a.Surfaces=new[]{"palette","context-menu","action-bar"};return a;}
  }

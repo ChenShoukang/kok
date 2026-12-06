@@ -506,6 +506,25 @@ body[data-theme=dark] .preview-answer>i{background:#655b77}
 .project-delivery-head b,.project-delivery-path{min-width:0;overflow-wrap:anywhere}
 .project-delivery-path{margin-top:3px;color:var(--muted);font-size:11px;user-select:text}
 #project-delivery-list{max-height:min(36vh,280px);overflow-y:auto}
+.project-delivery-open{min-width:0;text-align:start;overflow-wrap:anywhere;white-space:normal}
+#project-detail .project-delivery-open{color:var(--ink);font-weight:600}
+.project-report-panel,.project-report-period{padding:12px 0;border-block-start:1px solid var(--line)}
+.project-report-panel h3,.project-report-period h4{margin:0;overflow-wrap:anywhere}
+.project-report-source-row,.project-report-file{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.project-report-source-row details{width:100%;color:var(--muted)}
+.project-report-source-row summary{cursor:pointer}
+.project-report-source-row ul{padding-inline-start:20px}
+.project-report-source-row li span:last-child{display:block}
+.project-report-file .text-button:first-child{flex:1 1 12rem}
+.project-report-review dd{margin:0;overflow-wrap:anywhere}
+.project-report-context{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin-block:8px}
+.project-report-context dt{color:var(--muted)}
+.project-report-form :is(select,input){min-width:0;width:100%}
+.project-report-import{justify-self:start}
+.project-report-error{margin:0;color:var(--danger);overflow-wrap:anywhere}
+#project-detail:has([data-project-period]) .project-delivery-empty{display:none}
+.project-report-review .sheet-link-results{max-height:min(48vh,440px);padding-inline:8px;border-radius:var(--radius-sm);scrollbar-gutter:stable}
+.project-report-review :focus-visible,.project-report-panel :focus-visible{outline:2px solid var(--focus-color);outline-offset:2px}
 .works-tool-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;min-width:0}
 .works-tool{display:flex;align-items:center;gap:10px;min-width:0;padding:13px 14px;border:1px solid var(--line);border-radius:var(--radius-md);background:transparent;color:var(--ink);text-align:left;font:12px/1.5 var(--user-font);cursor:pointer;transition:background-color var(--motion-fast,160ms) ease,border-color var(--motion-fast,160ms) ease}
 .works-tool:hover{background:var(--kok-hover);border-color:var(--muted)}

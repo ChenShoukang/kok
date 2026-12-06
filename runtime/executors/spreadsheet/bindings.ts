@@ -46,16 +46,21 @@ function chart(matrix: Matrix, type: ChartType): ChartData {
   return { type, labels, series };
 }
 
-export async function resolveBindings(file: string, selections: BindingSelection[]) {
+export async function resolveBindings(file: string, selections: BindingSelection[], strictAnchors = false) {
   if (!Array.isArray(selections) || selections.length < 1 || selections.length > 100) {
     throw new Error('Select 1–100 spreadsheet references.');
   }
-  const { signature, matrices } = await readWorkbookSelections(file, selections);
-  const values = selections.map(({ chartType }, index) => {
+  const { signature, matrices } = await readWorkbookSelections(file, selections, strictAnchors);
+  const values = selections.map(({ sheet, range, chartType }, index) => {
     const matrix = matrices[index];
-    if (chartType) return { chart: chart(matrix, chartType) };
-    if (matrix.length !== 1 || matrix[0].length !== 1) throw new Error('A text binding must select one cell.');
-    return { text: text(matrix[0][0]) };
+    try {
+      if (chartType) return { chart: chart(matrix, chartType) };
+      if (matrix.length !== 1 || matrix[0].length !== 1) throw new Error('A text binding must select one cell.');
+      return { text: text(matrix[0][0]) };
+    } catch (error) {
+      if (!strictAnchors || !(error instanceof Error)) throw error;
+      throw new Error(`${sheet}!${range} · ${error.message}`);
+    }
   });
   return { signature, values };
 }

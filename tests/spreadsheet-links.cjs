@@ -11,8 +11,8 @@ const { execute } = require('../dist/kok/runtime/research/spreadsheet.cjs');
 
 async function chartParts(bytes, expectedType) {
   const packageFile = await JSZip.loadAsync(bytes);
-  const chartPart = Object.keys(packageFile.files).find(name => /^ppt\/charts\/kok-.*\.xml$/.test(name));
-  const linkedWorkbook = Object.keys(packageFile.files).find(name => /^ppt\/embeddings\/kok-.*\.xlsx$/.test(name));
+  const chartPart = Object.keys(packageFile.files).find(name => /^ppt\/charts\/[^/]+\.xml$/.test(name));
+  const linkedWorkbook = Object.keys(packageFile.files).find(name => /^ppt\/embeddings\/[^/]+\.xlsx$/.test(name));
   assert(chartPart && linkedWorkbook);
   const chartXml = await packageFile.file(chartPart).async('string');
   assert.match(chartXml, new RegExp('<c:' + expectedType + 'Chart>'));
@@ -22,6 +22,179 @@ async function chartParts(bytes, expectedType) {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(await packageFile.file(linkedWorkbook).async('nodebuffer'));
   return { packageFile, chartXml, slideXml, workbook: workbook.getWorksheet('Sheet1') };
+}
+
+async function dropFiles(cdp, files) {
+  for (const type of ['dragEnter', 'dragOver', 'drop']) {
+    await cdp.send('Input.dispatchDragEvent', { type, x: 500, y: 300, data: { items: [], files, dragOperationsMask: 1 } });
+  }
+}
+
+async function listenForModel(server) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const endpoint = 'http://127.0.0.1:' + server.address().port + '/v1';
+    try {
+      const ready = await fetch(endpoint, { method: 'HEAD', signal: AbortSignal.timeout(4000) });
+      assert.equal(ready.status, 204);
+      return endpoint;
+    } catch (error) {
+      await new Promise(resolve => server.close(resolve));
+      if (error.cause?.message !== 'bad port') throw error;
+    }
+  }
+  throw new Error('No fetch-compatible loopback port for the model fixture.');
+}
+
+async function addManualReportNotes(doc, deck) {
+  const reportPackage = await JSZip.loadAsync(await fs.readFile(doc.path));
+  const body = await reportPackage.file('word/document.xml').async('string');
+  assert.match(body, /备注保留。/);
+  reportPackage.file('word/document.xml', body.replace('备注保留。', '客户确认保留现有交付节奏。'));
+  await fs.writeFile(doc.path, await reportPackage.generateAsync({ type: 'nodebuffer' }));
+  const presentation = await JSZip.loadAsync(await fs.readFile(deck.path));
+  const notesPart = 'ppt/notesSlides/notesSlide1.xml';
+  const notes = await presentation.file(notesPart).async('string');
+  assert.match(notes, /外部追加的演讲备注/);
+  presentation.file(notesPart, notes.replace('外部追加的演讲备注', '下周向客户复核里程碑。'));
+  await fs.writeFile(deck.path, await presentation.generateAsync({ type: 'nodebuffer' }));
+}
+
+async function verifyProjectEditions(page, cdp, folder, { sourceId, updated, doc, deck, pie }) {
+  await page.evaluate(async () => { await closeViewer(); navigate('works'); });
+  await page.locator('[data-project-new]').click();
+  await page.locator('#project-name').fill('晨湾客户周报');
+  await page.locator('#project-goal').fill('每周交付可编辑的客户进展报告和演示');
+  await page.locator(`[data-project-material="${sourceId}"]`).check();
+  await page.locator('[data-project-save]').click();
+  await page.locator('#operation-apply').press('Enter');
+  await page.locator('#small-dialog').waitFor({ state: 'hidden' });
+  const projectCard = page.locator('[data-project-card]').filter({ hasText: '晨湾客户周报' });
+  const projectId = await projectCard.getAttribute('data-project-card');
+  const reopen = async () => {
+    await page.evaluate(() => navigate('works'));
+    await projectCard.locator('[data-project-open]').press('Enter');
+  };
+  await reopen();
+  for (const item of [doc, deck]) {
+    await page.locator('[data-project-add-artifact]').click();
+    await page.locator(`[data-project-link-artifact="${item.id}"]`).click();
+    await page.locator(`#project-detail [data-project-artifact="${item.id}"]`).waitFor();
+  }
+  await page.locator('[data-project-back]').click();
+
+  await addManualReportNotes(doc, deck);
+  const previous = await Promise.all([doc, deck, pie].map(item => fs.readFile(item.path)));
+  const invalid = path.join(folder, '缺少合计行.xlsx');
+  const incomplete = new ExcelJS.Workbook();
+  incomplete.addWorksheet('预算').addRows([['项目', '金额'], ['纸张', 35]]);
+  await incomplete.xlsx.writeFile(invalid);
+
+  // Drop the replacement workbook as a separate library file, then reopen the project in a fresh renderer.
+  await page.locator('#small-dialog').waitFor({ state: 'hidden' });
+  await dropFiles(cdp, [updated, invalid]);
+  await page.waitForFunction(files => files.every(file => state.items.some(item => item.path === file)), [updated, invalid]);
+  const ids = await page.evaluate(files => files.map(file => state.items.find(item => item.path === file).id), [updated, invalid]);
+  const [nextSourceId, invalidId] = ids;
+  await page.reload();
+  await page.waitForFunction(() => typeof native === 'function' && !document.body.classList.contains('booting'));
+  await reopen();
+  const bindings = page.locator('[data-project-report-source]');
+  await bindings.locator('summary').press('Enter');
+  assert.match(await bindings.innerText(), /预算!B4/);
+  assert.match(await bindings.innerText(), /预算!A1:B3/);
+  await bindings.locator('[data-project-report-new]').press('Enter');
+  const form = page.locator('[data-project-report-form]');
+  await form.locator('[name=label]').fill('第 2 周');
+  await form.locator('[name=nextSourceId]').selectOption(invalidId);
+  await form.locator('[type=submit]').press('Enter');
+  await form.locator('[role=alert]').filter({ hasText: '预算!B4' }).waitFor();
+  await form.locator('[name=nextSourceId]').selectOption(nextSourceId);
+  await form.locator('[type=submit]').press('Enter');
+  const review = page.locator('[data-project-report-review]');
+  await review.waitFor();
+  assert.equal(await review.locator('[data-sheet-change]').count(), 3);
+  assert.match(await review.innerText(), /已重算/);
+  assert.match(await review.innerText(), /55/);
+  assert.match(await review.innerText(), /30/);
+  assert.deepEqual(await Promise.all([doc, deck, pie].map(item => fs.readFile(item.path))), previous);
+  await page.screenshot({ path: path.join(folder, 'project-edition-review.png') });
+
+  const replacement = await fs.readFile(updated);
+  await fs.appendFile(updated, Buffer.from('\n'));
+  await review.locator('[data-project-report-apply]').press('Enter');
+  await review.locator('[role=alert]').filter({ hasText: '关联内容已修改' }).waitFor();
+  await fs.writeFile(updated, replacement);
+  const beforeDeliver = await page.evaluate(() => state.items.filter(item => item.ownedDocument).length);
+  assert.equal(beforeDeliver, 3);
+  await review.locator('[data-project-report-back]').press('Enter');
+  assert.equal(await form.locator('[name=nextSourceId]').inputValue(), nextSourceId);
+  await page.evaluate(async () => { await setting({ theme: 'dark' }); applyTheme(); });
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: Math.floor(viewport.width / 1.25),
+    height: Math.floor(viewport.height / 1.25), deviceScaleFactor: 1.25, mobile: false });
+  await form.locator('[type=submit]').press('Enter');
+  await review.waitFor();
+  assert(await review.locator('[role=region]').evaluate(element => document.activeElement === element));
+  assert.equal(await page.evaluate(() => document.body.dataset.theme), 'dark');
+  assert(await review.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+  await page.screenshot({ path: path.join(folder, 'project-edition-review-dark-125.png') });
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  assert(await review.locator('[data-project-report-apply]').evaluate(element => document.activeElement === element));
+  await page.keyboard.press('Enter');
+  const history = page.locator('[data-project-report-history]');
+  await history.locator('[data-project-period]').waitFor();
+  assert.equal(await history.locator('[data-project-delivered]').count(), 4);
+  assert(await history.evaluate(element => !!(element.compareDocumentPosition(document.querySelector('[data-project-artifact]')) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  const period = await page.evaluate(async id => (await native('projectSpreadsheetState', { projectId: id })).periods[0], projectId);
+  assert.equal(period.source.id, nextSourceId);
+  const newFiles = await page.evaluate(ids => ids.map(byId), period.files.map(file => file.id));
+  const report = newFiles.find(item => item.ext === 'DOCX');
+  const slides = newFiles.find(item => item.ext === 'PPTX');
+  const reportText = await page.evaluate(id => native('documentSource', { id }), report.id);
+  assert.match(reportText.text, /合计为\s*55\s*元/);
+  assert.match(reportText.text, /客户确认保留现有交付节奏/);
+  const slidesParts = await chartParts(await fs.readFile(slides.path), 'bar');
+  assert.match(slidesParts.slideXml, />55</);
+  assert.equal(slidesParts.workbook.getCell('B2').value, 35);
+  assert.match(await slidesParts.packageFile.file('ppt/notesSlides/notesSlide1.xml').async('string'), /下周向客户复核里程碑/);
+  assert.deepEqual(await Promise.all([doc, deck, pie].map(item => fs.readFile(item.path))), previous);
+
+  const active = await page.evaluate(async id => (await native('workspaceState')).spaces.find(row => row.id === id), projectId);
+  assert.deepEqual(active.artifacts, [report.id, slides.id]);
+  assert.deepEqual(active.members, [nextSourceId]);
+  const oldLinks = await page.evaluate(id => native('spreadsheetLinks', { id }), sourceId);
+  assert.deepEqual(oldLinks.map(item => item.id), [pie.id]);
+  const currentLinks = await page.evaluate(id => native('spreadsheetLinks', { id }), nextSourceId);
+  assert.deepEqual(new Set(currentLinks.map(item => item.id)), new Set(active.artifacts));
+  await page.screenshot({ path: path.join(folder, 'project-edition-deliveries.png') });
+
+  for (const item of [doc, deck, report, slides]) {
+    await history.locator(`[data-project-delivered="${item.id}"]`).press('Enter');
+    await page.waitForFunction(id => state.viewer?.id === id, item.id);
+    if (item.ext === 'PPTX') await page.locator('#ppt-slide kok-spreadsheet-chart canvas').waitFor();
+    else await page.waitForFunction(() => state.book?.chapters?.length > 0);
+    await page.evaluate(() => closeViewer());
+    await reopen();
+  }
+  const persistedFiles = await Promise.all(newFiles.map(item => fs.readFile(item.path)));
+  await fs.appendFile(report.path, Buffer.from('\n'));
+  await history.locator('[data-project-report-undo]').press('Enter');
+  await history.locator('[role=alert]').filter({ hasText: '内容已被修改' }).waitFor();
+  assert.equal(await history.locator('[data-project-period] [data-project-delivered]').count(), 2);
+  await fs.writeFile(report.path, persistedFiles[newFiles.indexOf(report)]);
+  await history.locator('[data-project-report-undo]').press('Enter');
+  await history.locator('[data-project-period]').waitFor({ state: 'hidden' });
+  const restored = await page.evaluate(async id => (await native('workspaceState')).spaces.find(row => row.id === id), projectId);
+  assert.deepEqual(restored.artifacts, [doc.id, deck.id]);
+  assert.deepEqual(restored.members, [sourceId]);
+  assert.deepEqual(restored.reportPeriods, []);
+  assert.deepEqual(await Promise.all([doc, deck, pie].map(item => fs.readFile(item.path))), previous);
+  assert.deepEqual(await Promise.all(newFiles.map(item => fs.readFile(item.path))), persistedFiles);
+  await cdp.send('Emulation.clearDeviceMetricsOverride');
+  await fs.writeFile(path.join(folder, 'project-editions.json'), JSON.stringify({ projectId, officeMode: 'External Office package edits', sourceId, nextSourceId,
+    prior: [doc, deck], delivered: newFiles, valueBefore: 30, valueAfter: 55, originalFilesIdentical: true, undoRestoredProject: true }, null, 2));
 }
 
 async function main() {
@@ -40,6 +213,11 @@ async function main() {
   const errors = [];
   const fixtureErrors = [];
   const model = http.createServer((request, response) => {
+    if (request.method === 'HEAD') {
+      response.writeHead(204);
+      response.end();
+      return;
+    }
     let raw = '';
     request.on('data', chunk => { raw += chunk; });
     request.on('end', () => {
@@ -68,16 +246,14 @@ async function main() {
       }
     });
   });
-  await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
+  const endpoint = await listenForModel(model);
   try {
     browser = await chromium.connectOverCDP('http://127.0.0.1:9225');
     page = browser.contexts()[0].pages().find(view => view.url().startsWith('https://app.kok.local'));
     page.setDefaultTimeout(30000);
     page.on('pageerror', error => errors.push(error.message));
     const cdp = await page.context().newCDPSession(page);
-    for (const type of ['dragEnter', 'dragOver', 'drop']) {
-      await cdp.send('Input.dispatchDragEvent', { type, x: 500, y: 300, data: { items: [], files: [source], dragOperationsMask: 1 } });
-    }
+    await dropFiles(cdp, [source]);
     await page.waitForFunction(() => state.items.some(item => item.ext === 'XLSX'));
     sourceId = await page.evaluate(() => state.items.find(item => item.ext === 'XLSX').id);
     await page.evaluate(async ({ endpoint, id }) => {
@@ -86,7 +262,7 @@ async function main() {
       await AgentUi.newSession();
       Object.assign(AgentUi.state, { skill: '', intent: 'assist', protocol: 'auto', scope: 'selected', context: [id], requestLimit: 10 });
       AgentUi.render();
-    }, { endpoint: 'http://127.0.0.1:' + model.address().port + '/v1', id: sourceId });
+    }, { endpoint, id: sourceId });
     await page.locator('#agent-input').fill('创建 DOCX 预算报告，并制作 1 页 PPT。引用工作表选区 A1:B4，生成可编辑柱状图并引用 B4 的合计。');
     await page.locator('.agent-send').click();
     for (const tool of ['create_document', 'create_presentation']) {
@@ -171,9 +347,11 @@ async function main() {
     assert.deepEqual(await fs.readFile(deck.path), manuallyEdited);
     assert.deepEqual(await fs.readFile(doc.path), original(doc));
     assert.deepEqual(await fs.readFile(pie.path), original(pie));
+    await workbook.xlsx.writeFile(source);
+    await verifyProjectEditions(page, cdp, folder, { sourceId, updated, doc, deck, pie });
     assert.deepEqual(errors, []);
     assert.deepEqual(fixtureErrors, []);
-    console.log('Linked spreadsheet Electron suite passed: native charts, embedded workbook, DOCX/PPTX text bindings, stale review, conflict and whole-batch undo.');
+    console.log('Linked spreadsheet Electron suite passed: native charts, spreadsheet refresh, project editions, preserved Office edits and batch undo.');
   } catch (error) {
     if (page) {
       await page.screenshot({ path: path.join(folder, 'links-failure.png') }).catch(() => {});

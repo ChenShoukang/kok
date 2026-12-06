@@ -1,4 +1,5 @@
 import {AgentUi} from './agent-runtime.mjs';
+import {loadProjectReports} from './project-reports.mjs';
 'use strict';
 // 我的作品 is the creation and continuation area. It composes existing editors, routes and
 // warehouse data; creative projects are ordinary workspace records (kind="project") so the
@@ -106,7 +107,8 @@ function projectTextSection(title,text,empty){
 function deliveryRow(row){
  const date=new Date(row.created);
  const dateText=Number.isNaN(date.getTime())?'':date.toLocaleString();
- return `<article class="project-delivery"><div class="project-delivery-head"><b data-user-content>${esc(row.name)}</b>${row.available?`<button type="button" class="text-button" data-project-reveal="${esc(row.exportId)}">${t('在文件夹中显示')}</button>`:`<small>${t('文件可能已移动')}</small>`}</div><small data-user-content>${esc(row.source)} · ${esc(row.format)} · ${esc(dateText)} · <code title="${esc(row.sha256)}">${esc(row.sha256.slice(0,12))}</code></small><div class="project-delivery-path" data-user-content>${esc(row.path)}</div></article>`;
+ const name=row.available?`<button type="button" class="text-button project-delivery-open" data-project-delivered="${esc(row.exportId)}" data-user-content>${esc(row.name)}</button>`:`<b data-user-content>${esc(row.name)}</b>`;
+ return `<article class="project-delivery"><div class="project-delivery-head">${name}${row.available?`<button type="button" class="text-button" data-project-reveal="${esc(row.exportId)}">${t('在文件夹中显示')}</button>`:`<small>${t('文件可能已移动')}</small>`}</div><small data-user-content>${esc(row.source)} · ${esc(row.format)} · ${esc(dateText)} · <code title="${esc(row.sha256)}">${esc(row.sha256.slice(0,12))}</code></small><div class="project-delivery-path" data-user-content>${esc(row.path)}</div></article>`;
 }
 function projectDetailView(project){
  const counts=projectCounts(project),materials=(project.members||[]).map(byId).filter(Boolean),artifacts=(project.artifacts||[]).map(byId).filter(Boolean),sessions=(project.sessions||[]).filter(projectHex);
@@ -115,11 +117,12 @@ function projectDetailView(project){
  return `<div id="project-detail" data-project-detail="${id}">
  <h2 data-user-content>${esc(project.name||t('未命名项目'))}</h2>
  <p class="dialog-description">${esc(projectStatusLabel(project.status))} · ${t('资料')} ${counts.materials} · ${t('成果')} ${counts.artifacts}</p>
+ <div data-project-report-source></div>
  ${projectTextSection('目标',projectGoalText(project),'未填写目标')}
  ${projectTextSection('要求',String(project.requirements||'').trim(),'未填写要求')}
  ${projectSectionBlock('资料',counts.materials,materials,'data-project-item','还没有资料')}
  ${projectSectionBlock('成果',counts.artifacts,artifacts,'data-project-artifact','还没有成果',addArtifact)}
- <section class="works-project-detail-section"><h3>${t('交付记录')}</h3><div id="project-delivery-list" aria-live="polite"></div></section>
+ <section class="works-project-detail-section"><h3>${t('交付记录')}</h3><div data-project-report-history></div><div id="project-delivery-list" aria-live="polite"></div></section>
  <section class="works-project-detail-section"><h3>${t('会话')} · ${counts.sessions}</h3>
  ${sessions.length?`<p><small>${sessions.slice(0,12).map(id=>esc(id.slice(0,8))).join(' · ')}</small></p>`:`<p class="dialog-description">${t('暂无会话')}</p>`}
  <button type="button" class="text-button" data-project-resume="${id}">${t('继续此项目')}</button></section>
@@ -129,12 +132,20 @@ async function openProjectDetail(id,project=projectById(id)){
  if(state.isPrivate)return;
  if(!project){toast(t('找不到创作项目。'),true);return;}
  showSmall(projectDetailView(project));I18n.localize($('#small-dialog'));
+ const detail=$('#project-detail');
+ const reopen=async anchor=>{
+  const snapshot=await native('workspaceState');
+  if(!anchor.isConnected||!$('#small-dialog').open||state.isPrivate)return;
+  if(globalThis.Warehouse)globalThis.Warehouse.data=snapshot;
+  await openProjectDetail(id,snapshot.spaces.find(row=>row.id===id&&row.kind==='project')||null);
+ };
+ if(Kok.enabled('documents'))void loadProjectReports(project,detail,reopen);
  const panel=$('#project-delivery-list');
  if(!panel)return;
  try{
   const rows=await native('projectDeliveries',{projectId:id});
   if(!panel.isConnected||!$('#small-dialog').open||state.isPrivate)return;
-  panel.innerHTML=rows.length?rows.map(deliveryRow).join(''):`<p class="dialog-description">${t('导出项目成果后，副本会记录在这里。')}</p>`;
+  panel.innerHTML=rows.length?rows.map(deliveryRow).join(''):`<p class="dialog-description project-delivery-empty">${t('导出项目成果后，副本会记录在这里。')}</p>`;
  }catch{
   if(panel.isConnected)panel.textContent=t('暂时无法读取交付记录。');
  }
@@ -187,7 +198,7 @@ async function openProjectDialog(existing=null){
   let latest=null;
   try{const data=await native('workspaceState');latest=(data.spaces||[]).find(space=>space.id===projectId&&space.kind==='project')||null;if(globalThis.Warehouse)globalThis.Warehouse.data=data;}
   catch{latest=projectById(projectId);}
-  const value={...(project||{}),id:projectId,kind:'project',name,goal:$('#project-goal').value.trim().slice(0,1000),requirements:$('#project-requirements').value.trim().slice(0,4000),status:['draft','active','done'].includes($('#project-status').value)?$('#project-status').value:'active',updated:new Date().toISOString(),created:latest?.created||project?.created||new Date().toISOString(),view:latest?.view||project?.view||'grid',positions:latest?.positions||project?.positions||{},members:[...selected],artifacts:(latest?.artifacts||project?.artifacts||[]).filter(projectHex),sessions:(latest?.sessions||project?.sessions||[]).filter(projectHex)};
+  const value={...(project||{}),id:projectId,kind:'project',name,goal:$('#project-goal').value.trim().slice(0,1000),requirements:$('#project-requirements').value.trim().slice(0,4000),status:['draft','active','done'].includes($('#project-status').value)?$('#project-status').value:'active',updated:new Date().toISOString(),created:latest?.created||project?.created||new Date().toISOString(),view:latest?.view||project?.view||'grid',positions:latest?.positions||project?.positions||{},members:[...selected],artifacts:(latest?.artifacts||project?.artifacts||[]).filter(projectHex),sessions:(latest?.sessions||project?.sessions||[]).filter(projectHex),reportPeriods:latest?.reportPeriods||project?.reportPeriods||[]};
   await closeSmall();
   await saveProject(value);
   if(state.route==='works')WorksPage.render();
@@ -254,7 +265,7 @@ function installWorksClicks(){
  if(worksClicksInstalled)return;worksClicksInstalled=true;
  document.addEventListener('click',async event=>{
   try{
-   const button=event.target.closest('[data-works-new],[data-work-open],[data-work-agent],[data-works-tool],[data-works-media],[data-works-source],[data-project-new],[data-project-open],[data-project-continue],[data-project-resume],[data-project-edit],[data-project-item],[data-project-artifact],[data-project-directory],[data-project-add-artifact],[data-project-reveal]');
+   const button=event.target.closest('[data-works-new],[data-work-open],[data-work-agent],[data-works-tool],[data-works-media],[data-works-source],[data-project-new],[data-project-open],[data-project-continue],[data-project-resume],[data-project-edit],[data-project-item],[data-project-artifact],[data-project-directory],[data-project-add-artifact],[data-project-reveal],[data-project-delivered]');
    if(!button)return;
    if(button.hasAttribute('data-works-new')){if(canCreate())await DocumentUi.open();return;}
    if(button.dataset.workAgent){if(AgentUi.available())AgentUi.open({ids:[button.dataset.workAgent]});return;}
@@ -266,6 +277,7 @@ function installWorksClicks(){
    if(button.hasAttribute('data-project-directory')){openProjectDirectory();return;}
    if(button.dataset.projectAddArtifact){openProjectArtifactPicker(button.dataset.projectAddArtifact);return;}
    if(button.dataset.projectReveal){if(!state.isPrivate)await native('reveal',{id:button.dataset.projectReveal});return;}
+   if(button.dataset.projectDelivered){await closeSmall();return await openItem(button.dataset.projectDelivered,{play:false});}
    if(button.dataset.projectOpen){await openProjectDetail(button.dataset.projectOpen);return;}
    if(button.dataset.projectContinue||button.dataset.projectResume){await closeSmall();await AgentUi.openProject(button.dataset.projectContinue||button.dataset.projectResume);return;}
    if(button.dataset.projectEdit){

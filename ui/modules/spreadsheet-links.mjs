@@ -39,22 +39,26 @@ export function createChart(item, worksheet) {
   };
 }
 
-export async function refreshLinkedArtifacts(item, applied) {
-  const plan = await native('spreadsheetRefreshPreview', { id: item.id });
-  if (!plan.signature) return toast(t('关联成果已是最新版本。', 'Linked artifacts are up to date.'));
+export function renderSheetChanges(changes) {
   const seen = new Set();
-  const diff = plan.changes.map(change => {
+  return changes.map(change => {
     const heading = seen.has(change.artifactId) ? '' : `<h3 data-user-content>${esc(change.name)}</h3>`;
     seen.add(change.artifactId);
     const anchor = esc(change.sheet + '!' + change.range);
     return heading + `<section data-sheet-change>
       <b data-user-content>${anchor}</b>
       ${change.changed ? `<div class="sheet-link-diff">
-        <div><span>${t('更新前', 'Before')}</span><pre data-user-content>${esc(change.before)}</pre></div>
-        <div><span>${t('更新后', 'After')}</span><pre data-user-content>${esc(change.after)}</pre></div>
+        <div><span>${t('更新前', 'Before')}</span><pre data-user-content>${esc(change.before || t('空白', 'Blank'))}</pre></div>
+        <div><span>${t('更新后', 'After')}</span><pre data-user-content>${esc(change.after || t('空白', 'Blank'))}</pre></div>
       </div>` : `<p>${t('选区值相同，更新来源版本。', 'Values match. The source revision will be updated.')}</p>`}
     </section>`;
   }).join('');
+}
+
+export async function refreshLinkedArtifacts(item, applied) {
+  const plan = await native('spreadsheetRefreshPreview', { id: item.id });
+  if (!plan.signature) return toast(t('关联成果已是最新版本。', 'Linked artifacts are up to date.'));
+  const diff = renderSheetChanges(plan.changes);
   showSmall(`<section data-sheet-refresh-review><h2>${t('预览表格联动更新', 'Review linked spreadsheet updates')}</h2>
     <div class="sheet-link-results">${diff}</div><p role="alert" data-error></p>
     <div class="document-form-actions"><button type="button" class="text-button" data-close-dialog>${t('取消', 'Cancel')}</button>

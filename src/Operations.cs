@@ -15,8 +15,10 @@ namespace kok {
   public Operation Created(string id,string task,string module,Entry entry){return library.OperationCreated(id,"agent:"+task,module,entry);}
  }
  public partial class Library {
-        Entry InsertAgentFile(string stage, string name, string format, string operationId, string source, string module, string kind, bool ownedDocument,
-            string videoProjectId = null, string videoProjectVersion = null) {
+        Entry PlaceManagedFile(string stage, string name, string format, string operationId, string kind, bool ownedDocument) {
+            var info = new FileInfo(stage);
+            long size = info.Length;
+            string modified = info.LastWriteTimeUtc.ToString("o");
             string file = null;
             for (int n = 1; n <= 10000; n++) {
                 string candidate = Path.Combine(DocumentDirectory, name + (n == 1 ? "" : " (" + n + ")") + "." + format);
@@ -24,12 +26,16 @@ namespace kok {
                 catch (IOException) { if (!File.Exists(candidate)) throw; }
             }
             if (file == null) throw new IOException("同名文件过多，请更换名称。");
-            var info = new FileInfo(file);
-            var item = new Entry {
+            return new Entry {
                 id = Guid.NewGuid().ToString("N"), name = Path.GetFileNameWithoutExtension(file), path = file,
                 agentOperationId = operationId, ext = format.ToUpperInvariant(), kind = kind, ownedDocument = ownedDocument,
-                size = info.Length, added = DateTime.UtcNow.ToString("o"), modified = info.LastWriteTimeUtc.ToString("o")
+                size = size, added = DateTime.UtcNow.ToString("o"), modified = modified
             };
+        }
+
+        Entry InsertAgentFile(string stage, string name, string format, string operationId, string source, string module, string kind, bool ownedDocument,
+            string videoProjectId = null, string videoProjectVersion = null) {
+            var item = PlaceManagedFile(stage, name, format, operationId, kind, ownedDocument);
             Operation operation = null;
             Db.items.Add(item);
             try {
@@ -41,7 +47,7 @@ namespace kok {
             } catch {
                 if (operation != null) OperationRows.Remove(operation);
                 Db.items.Remove(item);
-                File.Delete(file);
+                File.Delete(item.path);
                 throw;
             }
         }
