@@ -265,7 +265,7 @@ function agentProjectBar(){
  const materials=(project.members||[]).length,artifacts=(project.artifacts||[]).length;
  return `<div class="agent-project agent-recovery" data-agent-project="${esc(project.id)}" style="grid-column:1/-1">${glyph('layers')}<span><b data-user-content>${esc(project.name||I18n.text('创作项目'))}</b>${project.goal?` · <small data-user-content>${esc(project.goal.slice(0,160))}</small>`:''}</span><small>${I18n.text('资料')} ${materials} · ${I18n.text('成果')} ${artifacts}</small><button type="button" class="icon-button" data-agent-project-clear aria-label="${I18n.text('清除项目')}" title="${I18n.text('清除项目')}">${svg('close')}</button></div>`;
 }
-async function openProject(projectId){
+async function openProject(projectId,{prompt=''}={}){
  if(!agentAvailable()){toast(I18n.text('创作项目需要在智能模式下继续。'),true);return false;}
  if(agent.job||agent.inputFlight){toast(I18n.text('请先停止当前任务。'),true);return false;}
  const session=agent.sessionId,epoch=agentArtifactEpoch;
@@ -278,6 +278,7 @@ async function openProject(projectId){
  // is the cross-session context; it never loads an unrelated old conversation.
  await agentNew();
  agent.project=agentProjectFromRecord(project);
+ if(prompt){agent.draft=prompt;agent.intent='assist';agent.skill='';}
  navigate('agent');
  agentPaint();await agentSave();
  setTimeout(()=>{const input=$('#agent-input');if(input){input.focus({preventScroll:true});input.setSelectionRange(input.value.length,input.value.length);}},60);

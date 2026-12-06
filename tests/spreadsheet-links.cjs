@@ -60,28 +60,12 @@ async function addManualReportNotes(doc, deck) {
   await fs.writeFile(deck.path, await presentation.generateAsync({ type: 'nodebuffer' }));
 }
 
-async function verifyProjectEditions(page, cdp, folder, { sourceId, updated, doc, deck, pie }) {
-  await page.evaluate(async () => { await closeViewer(); navigate('works'); });
-  await page.locator('[data-project-new]').click();
-  await page.locator('#project-name').fill('晨湾客户周报');
-  await page.locator('#project-goal').fill('每周交付可编辑的客户进展报告和演示');
-  await page.locator(`[data-project-material="${sourceId}"]`).check();
-  await page.locator('[data-project-save]').click();
-  await page.locator('#operation-apply').press('Enter');
-  await page.locator('#small-dialog').waitFor({ state: 'hidden' });
-  const projectCard = page.locator('[data-project-card]').filter({ hasText: '晨湾客户周报' });
-  const projectId = await projectCard.getAttribute('data-project-card');
+async function verifyProjectEditions(page, cdp, folder, { projectId, sourceId, notesId, updated, doc, deck, pie }) {
+  await page.evaluate(() => closeViewer());
   const reopen = async () => {
     await page.evaluate(() => navigate('works'));
-    await projectCard.locator('[data-project-open]').press('Enter');
+    await page.locator(`[data-project-card="${projectId}"] [data-project-open]`).press('Enter');
   };
-  await reopen();
-  for (const item of [doc, deck]) {
-    await page.locator('[data-project-add-artifact]').click();
-    await page.locator(`[data-project-link-artifact="${item.id}"]`).click();
-    await page.locator(`#project-detail [data-project-artifact="${item.id}"]`).waitFor();
-  }
-  await page.locator('[data-project-back]').click();
 
   await addManualReportNotes(doc, deck);
   const previous = await Promise.all([doc, deck, pie].map(item => fs.readFile(item.path)));
@@ -163,7 +147,7 @@ async function verifyProjectEditions(page, cdp, folder, { sourceId, updated, doc
 
   const active = await page.evaluate(async id => (await native('workspaceState')).spaces.find(row => row.id === id), projectId);
   assert.deepEqual(active.artifacts, [report.id, slides.id]);
-  assert.deepEqual(active.members, [nextSourceId]);
+  assert.deepEqual(active.members, [nextSourceId, notesId]);
   const oldLinks = await page.evaluate(id => native('spreadsheetLinks', { id }), sourceId);
   assert.deepEqual(oldLinks.map(item => item.id), [pie.id]);
   const currentLinks = await page.evaluate(id => native('spreadsheetLinks', { id }), nextSourceId);
@@ -188,7 +172,7 @@ async function verifyProjectEditions(page, cdp, folder, { sourceId, updated, doc
   await history.locator('[data-project-period]').waitFor({ state: 'hidden' });
   const restored = await page.evaluate(async id => (await native('workspaceState')).spaces.find(row => row.id === id), projectId);
   assert.deepEqual(restored.artifacts, [doc.id, deck.id]);
-  assert.deepEqual(restored.members, [sourceId]);
+  assert.deepEqual(restored.members, [sourceId, notesId]);
   assert.deepEqual(restored.reportPeriods, []);
   assert.deepEqual(await Promise.all([doc, deck, pie].map(item => fs.readFile(item.path))), previous);
   assert.deepEqual(await Promise.all(newFiles.map(item => fs.readFile(item.path))), persistedFiles);
@@ -201,12 +185,15 @@ async function main() {
   assert(process.env.KOK_TEST_PROFILE, 'Run tools/test-electron.ps1 -Suites spreadsheet-links.');
   const folder = path.resolve(process.env.KOK_TEST_PROFILE);
   const source = path.join(folder, '预算.xlsx');
+  const meetingNotes = path.join(folder, '第一周会议纪要.md');
+  await fs.writeFile(meetingNotes, '# 会议纪要\n\n客户希望下周一起复核交付节奏。\n');
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('预算');
   sheet.addRows([['项目', '金额'], ['纸张', 10], ['笔', 20]]);
   sheet.getCell('B4').value = { formula: 'SUM(B2:B3)', result: 30 };
   await workbook.xlsx.writeFile(source);
   let sourceId;
+  let notesId;
   let turn = 0;
   let browser;
   let page;
@@ -226,10 +213,12 @@ async function main() {
         const link = '{{sheet:' + sourceId + '!预算!B4}}';
         const actions = [
           ['read_spreadsheet', { id: sourceId, sheet: '预算', range: 'A1:B4' }],
-          ['create_document', { name: '预算报告', format: 'docx', text: '# 预算\n\n合计为 ' + link + ' 元。\n\n备注保留。' }],
+          ['read_items', { ids: [notesId] }],
+          ['create_document', { name: '预算报告', format: 'docx', text: '# 预算\n\n合计为 ' + link + ' 元。\n\n客户希望下周一起复核交付节奏。\n\n备注保留。' }],
           ['create_presentation', { title: '预算演示', slides: [{ title: '支出概览', subtitle: '合计 ' + link + ' 元',
             notes: '保留的演讲备注', sheet_chart: { id: sourceId, sheet: '预算', range: 'A1:B3', type: 'column' } }] }]
         ];
+        if (turn === 2) assert(body.messages.some(message => typeof message.content === 'string' && message.content.includes('客户希望下周一起复核交付节奏')));
         const action = actions[turn++];
         if (action) assert(body.tools.some(tool => tool.function.name === action[0]));
         const delta = action ? { role: 'assistant', tool_calls: [{ index: 0, id: randomUUID(), type: 'function',
@@ -253,17 +242,35 @@ async function main() {
     page.setDefaultTimeout(30000);
     page.on('pageerror', error => errors.push(error.message));
     const cdp = await page.context().newCDPSession(page);
-    await dropFiles(cdp, [source]);
-    await page.waitForFunction(() => state.items.some(item => item.ext === 'XLSX'));
-    sourceId = await page.evaluate(() => state.items.find(item => item.ext === 'XLSX').id);
-    await page.evaluate(async ({ endpoint, id }) => {
-      await native('saveAiConfig', { endpoint, model: 'links-fixture', clearKey: true, automatic: false });
-      navigate('agent');
-      await AgentUi.newSession();
-      Object.assign(AgentUi.state, { skill: '', intent: 'assist', protocol: 'auto', scope: 'selected', context: [id], requestLimit: 10 });
-      AgentUi.render();
-    }, { endpoint, id: sourceId });
-    await page.locator('#agent-input').fill('创建 DOCX 预算报告，并制作 1 页 PPT。引用工作表选区 A1:B4，生成可编辑柱状图并引用 B4 的合计。');
+    await page.evaluate(() => navigate('works'));
+    await page.locator('[data-project-weekly]').press('Enter');
+    await page.locator('#project-name').fill('晨湾客户周报');
+    await page.locator('[data-project-save]').press('Enter');
+    await page.locator('#project-form [role=alert]').filter({ hasText: 'XLSX 或 CSV' }).waitFor();
+    await page.locator('#project-form [data-close-small]').click();
+    await page.locator('#small-dialog').waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(async () => (await native('workspaceState')).spaces.length), 0);
+
+    await dropFiles(cdp, [source, meetingNotes]);
+    await page.waitForFunction(files => files.every(file => state.items.some(item => item.path === file)), [source, meetingNotes]);
+    [sourceId, notesId] = await page.evaluate(files => files.map(file => state.items.find(item => item.path === file).id), [source, meetingNotes]);
+    await page.evaluate(endpoint => native('saveAiConfig', { endpoint, model: 'links-fixture', clearKey: true, automatic: false }), endpoint);
+    await page.locator('.nav-primary [data-route="works"]').click();
+    await page.locator('[data-project-weekly]').press('Enter');
+    await page.locator('#project-name').fill('晨湾客户周报');
+    await page.locator(`[data-project-material="${notesId}"]`).check();
+    await page.locator(`[data-project-material="${sourceId}"]`).check();
+    await page.screenshot({ path: path.join(folder, 'first-week-project-form.png'), animations: 'disabled' });
+    await page.locator('[data-project-save]').press('Enter');
+    await page.locator('#operation-apply').press('Enter');
+    await page.locator('.agent-project[data-agent-project]').waitFor();
+    const projectId = await page.locator('.agent-project[data-agent-project]').getAttribute('data-agent-project');
+    const draft = await page.locator('#agent-input').inputValue();
+    assert.match(draft, /DOCX.*PPTX.*绑定.*可编辑图表/);
+    assert.equal(turn, 0);
+    const scope = await page.evaluate(() => AgentUi.scope());
+    assert.deepEqual(scope, { mode: 'selected', ids: [sourceId, notesId], collection: '' });
+    await page.screenshot({ path: path.join(folder, 'first-week-agent-draft.png') });
     await page.locator('.agent-send').click();
     for (const tool of ['create_document', 'create_presentation']) {
       await page.waitForFunction(name => AgentUi.state.messages.some(message => message.tool === name && message.status === 'pending'), tool);
@@ -290,6 +297,8 @@ async function main() {
     const doc = artifacts.find(item => item.ext === 'DOCX');
     const deck = artifacts.find(item => item.name === '预算演示');
     const pie = artifacts.find(item => item.name === '预算占比');
+    const firstProject = await page.evaluate(async id => (await native('workspaceState')).spaces.find(row => row.id === id), projectId);
+    assert.deepEqual(firstProject.artifacts, [doc.id, deck.id]);
     const before = await Promise.all(artifacts.map(item => fs.readFile(item.path)));
     const original = item => before[artifacts.indexOf(item)];
     const deckBefore = await chartParts(original(deck), 'bar');
@@ -348,7 +357,7 @@ async function main() {
     assert.deepEqual(await fs.readFile(doc.path), original(doc));
     assert.deepEqual(await fs.readFile(pie.path), original(pie));
     await workbook.xlsx.writeFile(source);
-    await verifyProjectEditions(page, cdp, folder, { sourceId, updated, doc, deck, pie });
+    await verifyProjectEditions(page, cdp, folder, { projectId, sourceId, notesId, updated, doc, deck, pie });
     assert.deepEqual(errors, []);
     assert.deepEqual(fixtureErrors, []);
     console.log('Linked spreadsheet Electron suite passed: native charts, spreadsheet refresh, project editions, preserved Office edits and batch undo.');

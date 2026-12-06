@@ -173,9 +173,11 @@ export function deriveContract(input: PlanningInput): Contract {
   }
   const requestedText = messages.join('\n');
   const formats = input.environment?.selectedFormats || [];
-  const anchoredWorkbook = formats.length > 0
-    && formats.every(format => format === 'XLSX' || format === 'CSV')
-    && /单元格|工作表|选区|(?<![A-Za-z])(?:cell|worksheet|range)\b/i.test(requestedText);
+  const workbookFormats = formats.filter(format => format === 'XLSX' || format === 'CSV');
+  const activeRequest = actions(requestedText);
+  const anchoredWorkbook = workbookFormats.length > 0
+    && /单元格|工作表|选区|(?<![A-Za-z])(?:cell|worksheet|range)\b/i.test(activeRequest)
+    && (workbookFormats.length === formats.length || /绑定|联动|链接到|\b(?:link(?:ed)?|bind|binding)\b/i.test(activeRequest));
   result.RequiresFullSourceCoverage = fullRead ?? ((result.RequiresDocument || result.RequiresPresentation) && input.scope.mode === 'selected'
     && input.allowed.length > 0 && source.test(requestedText) && !sample.test(requestedText) && !anchoredWorkbook);
   if (!result.RequiresDocument) { result.RequiredDocumentFormat = ''; result.RequiredSections = []; } if (!result.RequiresTargetedEdit) result.EditVersionHint = '';

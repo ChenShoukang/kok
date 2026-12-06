@@ -4,6 +4,23 @@ const t = (zh, en) => I18n.language === 'en' ? en : zh;
 const missingSource = () => t('来源表格已移除', 'Source spreadsheet was removed');
 const sourceName = file => file.name || missingSource();
 
+export const isReportWorkbook = item => item?.ext === 'XLSX' || item?.ext === 'CSV';
+
+export function firstReportProject() {
+  return {
+    title: t('新建客户周报', 'New client update'),
+    intro: t('选一份本期表格。可以一并选入会议纪要或进展记录。', 'Choose this week’s spreadsheet. Add meeting notes or progress records if you have them.'),
+    materialLabel: t('本期资料', 'Files for this week'),
+    workbookRequired: t('请选择至少一份 XLSX 或 CSV 表格。', 'Select at least one XLSX or CSV spreadsheet.'),
+    save: t('保存并起草', 'Save and draft'),
+    goal: t('持续交付可更新的客户周报和演示', 'Keep delivering a client update and slide deck that can be refreshed'),
+    prompt: t(
+      '用项目资料写首期客户周报。按所需选区读取本期表格，参考已选会议纪要或进展记录，说明本期进展、风险或待确认事项以及下一步。生成一份可编辑的 Word（DOCX）和一份简洁的 PowerPoint（PPTX）。把两份文件的关键数字绑定到原工作表，PowerPoint 还要包含可编辑图表，图表也绑定到同一表格。请选择有明确表头和标签的选区。缺少依据的信息标为待确认。分别给我预览和确认实际文件。',
+      'Write the first weekly client update from this project. Read the needed spreadsheet ranges and use the selected meeting notes or progress records. Cover progress, risks or open questions, and next actions. Create an editable Word report (DOCX) and a concise PowerPoint deck (PPTX). Bind each file’s key figures to the source worksheet and include an editable chart linked to the same workbook. Choose a range with headers and labels. Mark unsupported details as open questions. Let me review and approve each file.'
+    )
+  };
+}
+
 function sourceRows(sources) {
   return sources.map(({ file, bindings }) => {
     const name = file.available
@@ -71,7 +88,7 @@ function localDate() {
 }
 
 function workbookOptions(selected) {
-  const books = state.items.filter(item => item.ext === 'XLSX' || item.ext === 'CSV');
+  const books = state.items.filter(isReportWorkbook);
   books.sort((a, b) => String(b.added || '').localeCompare(String(a.added || '')));
   return `<option value="">${t('选择本期表格', 'Select the current spreadsheet')}</option>` + books.map(item =>
     `<option value="${esc(item.id)}" ${item.id === selected ? 'selected' : ''}>${esc(item.name)} · ${esc(item.ext)}</option>`).join('');
@@ -100,7 +117,7 @@ function openPeriodForm(project, sources, reopen, values = {}) {
     try {
       const imported = await importItems('importFiles');
       if (!imported || !form.isConnected) return;
-      const added = state.items.filter(item => !before.has(item.id) && (item.ext === 'XLSX' || item.ext === 'CSV'));
+      const added = state.items.filter(item => !before.has(item.id) && isReportWorkbook(item));
       form.elements.nextSourceId.innerHTML = workbookOptions(added.length === 1 ? added[0].id : form.elements.nextSourceId.value);
       form.elements.nextSourceId.focus();
     } catch (error) {

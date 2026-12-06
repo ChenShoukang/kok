@@ -6,7 +6,7 @@
 
 ## Current priorities
 
-M4 is complete. The Agent translates project captions and delivers an SRT sidecar or an MP4 with burned-in captions from the result card. Next, focus on project leads who send a weekly client update. They should be able to reopen last week's project in My Works, apply this week's figures to the report and slide deck, and keep edits made in Office. Test this first use of M7's dependency tracking over two real delivery cycles before expanding M5. Repeated manual steps in the pilot will determine which web imports or desktop exports to build. [Pilot goals and acceptance criteria (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md#近期执行顺序)
+M4 is complete. The Agent translates project captions and delivers an SRT sidecar or an MP4 with burned-in captions from the result card. The weekly client update now runs from a new project in My Works through an Agent-drafted report and slide deck to a spreadsheet refresh the following week. The next pilot follows the same five project leads over two real delivery cycles. Repeated manual steps will determine which web import or desktop export to build first in M5. [Pilot record and acceptance criteria (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md#两期试用记录)
 
 ## Personal agent and design
 

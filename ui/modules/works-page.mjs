@@ -1,5 +1,5 @@
 import {AgentUi} from './agent-runtime.mjs';
-import {loadProjectReports} from './project-reports.mjs';
+import {firstReportProject,isReportWorkbook,loadProjectReports} from './project-reports.mjs';
 'use strict';
 // 我的作品 is the creation and continuation area. It composes existing editors, routes and
 // warehouse data; creative projects are ordinary workspace records (kind="project") so the
@@ -16,6 +16,7 @@ const t=value=>I18n.text(value);
 const isDraft=item=>!!item.editDraft&&Object.keys(item.editDraft).length>0;
 const workLabel=item=>t(labels[item.kind]||item.kind||'');
 const canCreate=()=>Kok.enabled('documents')||Kok.enabled('presentations');
+const canStartReport=()=>AgentUi.available()&&Kok.enabled('workspace')&&Kok.enabled('documents')&&Kok.enabled('presentations');
 // P1 creative projects: workspace records with kind="project". Goal/requirements/status plus
 // material, artifact and session links live on the record; the Agent only receives the project id.
 const PROJECT_STATUS={draft:'草稿',active:'进行中',done:'已完成'};
@@ -78,8 +79,10 @@ function projectCard(project){
 function projectSection(){
  if(state.isPrivate)return '';
  const rows=projectRows(),cards=rows.slice(0,WORK_LIMIT).map(projectCard).join('');
- if(!rows.length)return `<section class="works-continue works-projects is-empty-projects"><div class="works-projects-banner"><div class="works-projects-lead">${WORKS_HERO_ART}<div class="works-projects-copy"><h2>${t('创作项目')}</h2><p class="works-project-hint">${t('把资料、要求和成果放进同一个创作项目，之后可以从这里继续。')}</p></div></div><button type="button" class="button secondary works-new-button" data-project-new>${svg('plus')}<span>${t('新建创作项目')}</span></button></div></section>`;
- return `<section class="works-continue works-projects"><div class="works-projects-head"><h2>${t('创作项目')}</h2><div class="works-projects-actions"><small>${esc(t(rows.length+' 个创作项目'))}</small><button type="button" class="button secondary works-new-button" data-project-new>${svg('plus')}<span>${t('新建创作项目')}</span></button><button type="button" class="text-button" data-project-directory>${t('全部项目')}</button></div></div><div class="works-grid works-project-grid">${cards}</div></section>`;
+ const create=`<button type="button" class="button secondary works-new-button" data-project-new>${svg('plus')}<span>${t('新建创作项目')}</span></button>`;
+ const weekly=canStartReport()?`<button type="button" class="text-button" data-project-weekly>${firstReportProject().title}</button>`:'';
+ if(!rows.length)return `<section class="works-continue works-projects is-empty-projects"><div class="works-projects-banner"><div class="works-projects-lead">${WORKS_HERO_ART}<div class="works-projects-copy"><h2>${t('创作项目')}</h2><p class="works-project-hint">${t('把资料、要求和成果放进同一个创作项目，之后可以从这里继续。')}</p></div></div><div class="works-projects-actions">${create}${weekly}</div></div></section>`;
+ return `<section class="works-continue works-projects"><div class="works-projects-head"><h2>${t('创作项目')}</h2><div class="works-projects-actions"><small>${esc(t(rows.length+' 个创作项目'))}</small>${create}${weekly}<button type="button" class="text-button" data-project-directory>${t('全部项目')}</button></div></div><div class="works-grid works-project-grid">${cards}</div></section>`;
 }
 function openProjectDirectory(){
  showSmall(`<h2>${t('全部项目')}</h2><input id="project-directory-search" class="works-source-search" type="search" autocomplete="off" aria-label="${esc(t('搜索项目'))}" placeholder="${esc(t('搜索项目'))}"><div id="project-directory-list" class="works-source-list"></div><div class="document-form-actions"><button type="button" class="text-button" data-close-small>${t('关闭')}</button><button type="button" class="button secondary" id="project-directory-more">${t('显示更多')}</button></div>`);
@@ -175,10 +178,17 @@ function openProjectArtifactPicker(id){
  };
  paint();I18n.localize($('#small-dialog'));search.focus();
 }
-async function openProjectDialog(existing=null){
+async function openProjectDialog(existing=null,weekly=false){
  const project=existing?structuredClone(existing):null,selected=new Set((project?.members||[]).filter(id=>byId(id))),projectId=project?.id||uid(),status=project?.status||'active';
- showSmall(`<h2>${t(project?'编辑项目':'新建创作项目')}</h2><form id="project-form"><label class="form-label">${t('名称')}<input id="project-name" maxlength="100" required value="${esc(project?.name||'')}"></label><label class="form-label">${t('目标')}<textarea id="project-goal" rows="3" maxlength="1000">${esc(project?.goal||'')}</textarea></label><label class="form-label">${t('要求')}<textarea id="project-requirements" rows="3" maxlength="4000">${esc(project?.requirements||'')}</textarea></label><label class="form-label">${t('状态')}<select id="project-status">${[['draft','草稿'],['active','进行中'],['done','已完成']].map(([value,label])=>`<option value="${value}" ${status===value?'selected':''}>${t(label)}</option>`).join('')}</select></label><div class="form-label">${t('资料')}<input id="project-material-search" type="search" autocomplete="off" placeholder="${t('搜索名称')}" aria-label="${t('搜索名称')}"><div id="project-material-list" class="works-source-list"></div><div id="project-materials" class="agent-context"></div></div><div class="document-form-actions"><button type="button" class="text-button" data-close-small>${t('取消')}</button><button type="submit" class="button primary" data-project-save>${t('保存')}</button></div></form>`);
+ const report=weekly?firstReportProject():null;
+ const details=report?'':`<label class="form-label">${t('目标')}<textarea id="project-goal" rows="3" maxlength="1000">${esc(project?.goal||'')}</textarea></label><label class="form-label">${t('要求')}<textarea id="project-requirements" rows="3" maxlength="4000">${esc(project?.requirements||'')}</textarea></label><label class="form-label">${t('状态')}<select id="project-status">${[['draft','草稿'],['active','进行中'],['done','已完成']].map(([value,label])=>`<option value="${value}" ${status===value?'selected':''}>${t(label)}</option>`).join('')}</select></label>`;
+ const importButton=report?`<button type="button" class="text-button" data-project-import>${t('导入文件')}…</button>`:'';
+ showSmall(`<h2>${report?.title||t(project?'编辑项目':'新建创作项目')}</h2>${report?`<p class="dialog-description">${report.intro}</p>`:''}
+ <form id="project-form"><label class="form-label">${t('名称')}<input id="project-name" maxlength="100" required value="${esc(project?.name||'')}"></label>${details}
+ <div class="form-label"><div class="project-section-heading"><span>${report?.materialLabel||t('资料')}</span>${importButton}</div><input id="project-material-search" type="search" autocomplete="off" placeholder="${t('搜索名称')}" aria-label="${t('搜索名称')}"><div id="project-material-list" class="works-source-list"></div><div id="project-materials" class="agent-context"></div></div>
+ <p class="project-report-error" role="alert"></p><div class="document-form-actions"><button type="button" class="text-button" data-close-small>${t('取消')}</button><button type="submit" class="button primary" data-project-save>${report?.save||t('保存')}</button></div></form>`);
  I18n.localize($('#small-dialog'));
+ const form=$('#project-form'),save=form.querySelector('[data-project-save]'),message=form.querySelector('[role=alert]');
  const search=$('#project-material-search'),list=$('#project-material-list'),chips=$('#project-materials');
  const renderChips=()=>{chips.innerHTML=[...selected].map(byId).filter(Boolean).map(item=>`<span class="agent-chip"><b data-user-content>${esc(item.name)}</b><button type="button" data-project-unpick="${esc(item.id)}" aria-label="${t('移除资料')}" title="${t('移除资料')}">${svg('close')}</button></span>`).join('');};
  const paintMaterials=()=>{
@@ -190,18 +200,45 @@ async function openProjectDialog(existing=null){
  paintMaterials();search.oninput=paintMaterials;
  list.onchange=event=>{const box=event.target.closest('[data-project-material]');if(!box)return;if(box.checked)selected.add(box.dataset.projectMaterial);else selected.delete(box.dataset.projectMaterial);renderChips();};
  chips.onclick=event=>{const button=event.target.closest('[data-project-unpick]');if(!button)return;const id=button.dataset.projectUnpick;selected.delete(id);const box=list.querySelector(`[data-project-material="${CSS.escape(id)}"]`);if(box)box.checked=false;renderChips();};
- $('#project-form').onsubmit=async event=>{
+ const importer=form.querySelector('[data-project-import]');
+ if(importer)importer.onclick=async()=>{
+  const before=new Set(state.items.map(item=>item.id));
+  save.disabled=importer.disabled=true;
+  try{
+   if(!await importItems('importFiles')||!form.isConnected)return;
+   for(const item of state.items)if(!before.has(item.id))selected.add(item.id);
+   search.value='';message.textContent='';paintMaterials();
+  }catch(error){message.textContent=I18n.text(error.message);}
+  finally{save.disabled=importer.disabled=false;}
+ };
+ form.onsubmit=async event=>{
   event.preventDefault();
+  if(save.disabled)return;
   const name=$('#project-name').value.trim();
   if(!name){toast(t('项目名称不能为空。'),true);$('#project-name').focus();return;}
+  const members=[...selected].filter(byId);
+  if(report){
+   const workbook=members.findIndex(id=>isReportWorkbook(byId(id)));
+   if(workbook<0){message.textContent=report.workbookRequired;search.focus();return;}
+   members.unshift(...members.splice(workbook,1));
+  }
+  const goal=report?.goal||$('#project-goal')?.value.trim().slice(0,1000)||'';
+  const requirements=$('#project-requirements')?.value.trim().slice(0,4000)||'';
+  const nextStatus=$('#project-status')?.value||'active';
+  save.disabled=true;
   // Keep host-linked artifacts/sessions: a task may have linked them since this card was painted.
   let latest=null;
   try{const data=await native('workspaceState');latest=(data.spaces||[]).find(space=>space.id===projectId&&space.kind==='project')||null;if(globalThis.Warehouse)globalThis.Warehouse.data=data;}
   catch{latest=projectById(projectId);}
-  const value={...(project||{}),id:projectId,kind:'project',name,goal:$('#project-goal').value.trim().slice(0,1000),requirements:$('#project-requirements').value.trim().slice(0,4000),status:['draft','active','done'].includes($('#project-status').value)?$('#project-status').value:'active',updated:new Date().toISOString(),created:latest?.created||project?.created||new Date().toISOString(),view:latest?.view||project?.view||'grid',positions:latest?.positions||project?.positions||{},members:[...selected],artifacts:(latest?.artifacts||project?.artifacts||[]).filter(projectHex),sessions:(latest?.sessions||project?.sessions||[]).filter(projectHex),reportPeriods:latest?.reportPeriods||project?.reportPeriods||[]};
-  await closeSmall();
-  await saveProject(value);
-  if(state.route==='works')WorksPage.render();
+  const dialog=form.closest('dialog');
+  if(!dialog?.open||dialog.inert||state.isPrivate)return;
+  const value={...(project||{}),id:projectId,kind:'project',name,goal,requirements,status:['draft','active','done'].includes(nextStatus)?nextStatus:'active',updated:new Date().toISOString(),created:latest?.created||project?.created||new Date().toISOString(),view:latest?.view||project?.view||'grid',positions:latest?.positions||project?.positions||{},members,artifacts:(latest?.artifacts||project?.artifacts||[]).filter(projectHex),sessions:(latest?.sessions||project?.sessions||[]).filter(projectHex),reportPeriods:latest?.reportPeriods||project?.reportPeriods||[]};
+  try{
+   await closeSmall();
+   const saved=await saveProject(value);
+   if(saved&&report&&state.route==='works')await AgentUi.openProject(projectId,{prompt:report.prompt});
+   if(state.route==='works')WorksPage.render();
+  }catch(error){fail(error);}finally{save.disabled=false;}
  };
 }
 function kindIcon(kind){return glyph(labels[kind]?kind:'document');}
@@ -265,7 +302,7 @@ function installWorksClicks(){
  if(worksClicksInstalled)return;worksClicksInstalled=true;
  document.addEventListener('click',async event=>{
   try{
-   const button=event.target.closest('[data-works-new],[data-work-open],[data-work-agent],[data-works-tool],[data-works-media],[data-works-source],[data-project-new],[data-project-open],[data-project-continue],[data-project-resume],[data-project-edit],[data-project-item],[data-project-artifact],[data-project-directory],[data-project-add-artifact],[data-project-reveal],[data-project-delivered]');
+   const button=event.target.closest('[data-works-new],[data-work-open],[data-work-agent],[data-works-tool],[data-works-media],[data-works-source],[data-project-new],[data-project-weekly],[data-project-open],[data-project-continue],[data-project-resume],[data-project-edit],[data-project-item],[data-project-artifact],[data-project-directory],[data-project-add-artifact],[data-project-reveal],[data-project-delivered]');
    if(!button)return;
    if(button.hasAttribute('data-works-new')){if(canCreate())await DocumentUi.open();return;}
    if(button.dataset.workAgent){if(AgentUi.available())AgentUi.open({ids:[button.dataset.workAgent]});return;}
@@ -274,6 +311,7 @@ function installWorksClicks(){
    if(button.dataset.worksMedia)return await openSourcePicker(button.dataset.worksMedia);
    if(button.dataset.worksSource)return await openSource(button.dataset.worksSource);
    if(button.hasAttribute('data-project-new')){await openProjectDialog();return;}
+   if(button.hasAttribute('data-project-weekly')&&canStartReport()){await openProjectDialog(null,true);return;}
    if(button.hasAttribute('data-project-directory')){openProjectDirectory();return;}
    if(button.dataset.projectAddArtifact){openProjectArtifactPicker(button.dataset.projectAddArtifact);return;}
    if(button.dataset.projectReveal){if(!state.isPrivate)await native('reveal',{id:button.dataset.projectReveal});return;}

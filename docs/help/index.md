@@ -24,6 +24,7 @@ kok 是一个本地优先的工作台。你可以读、看、听电脑里的资�
 | 你想做什么 | 操作说明 |
 | --- | --- |
 | 新建 PPT、双击改字或拖动换页 | [制作与编辑演示文稿](works/presentations.md) |
+| 做一份下周可换表继续交付的客户周报 | [从表格开始做客户周报](getting-started/first-agent-project.md#做一期可接着更新的客户周报) |
 | 改报告中的一段，或找回旧稿 | [编辑、对比与恢复文档](works/create-documents.md) |
 | 过几天继续做同一件作品 | [继续创作项目](works/continue-editing.md) |
 | 查找较早的项目和导出的副本 | [项目搜索与交付记录](works/continue-editing.md#项目搜索与交付记录) |

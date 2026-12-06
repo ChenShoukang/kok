@@ -40,6 +40,20 @@ test('business: a CSV checklist uses spreadsheet tools without demanding a DOCX 
  assert.equal(deriveContract(input('根据 CSV 生成一份活动报告。')).RequiresDocument,true);
  assert.equal(deriveContract(input('创建一份 DOCX 报告，同时创建报价清单 CSV。')).RequiresDocument,true);
 });
+test('business: a linked weekly report can read workbook ranges alongside meeting notes', () => {
+ const goal = '根据所选资料生成客户周报 DOCX 和 PPTX。读取所需选区，把关键数字绑定到工作表。';
+ const scenario = input(goal);
+ scenario.environment.selectedFormats = ['XLSX', 'MD'];
+ const linked = deriveContract(scenario);
+ assert.equal(linked.RequiresDocument, true);
+ assert.equal(linked.RequiresPresentation, true);
+ assert.equal(linked.RequiresFullSourceCoverage, false);
+ assert.deepEqual(linked.RequiredSourceIds, scenario.allowed);
+ const explicit = deriveContract({ ...scenario, adjustments: ['完整阅读全部资料后再生成。'] });
+ assert.equal(explicit.RequiresFullSourceCoverage, true);
+ const ordinary = deriveContract({ ...scenario, goal: '根据所选会议纪要和资料生成报告，请说明工作表的来历。' });
+ assert.equal(ordinary.RequiresFullSourceCoverage, true);
+});
 test('business: an attached image project exposes scoped caption edits and supports read-only mode',()=>{
  const scenario=input('把尺寸 2 的标题向上移动到 14%。',{environment:{workspace:true,rendering:true,imageProject:true,tools:[...names,'read_image_project','edit_image_project'],selectedFormats:['PNG']}});
  const edit=planTask(scenario);
