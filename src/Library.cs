@@ -214,7 +214,54 @@ namespace kok {
         }
         static double Clamp(double n,double a,double b) { return double.IsNaN(n) || double.IsInfinity(n) ? a : Math.Max(a,Math.Min(b,n)); }
         public void Remove(string id) { lock(gate) { var item=Find(id); if(item!=null&&!Db.ignoredAutoPaths.Contains(item.path))Db.ignoredAutoPaths.Add(item.path); Db.items.RemoveAll(x=>x.id==id); Save(); } }
-        public void Settings(Dictionary<string,object> value) { lock(gate) { var previousSettings=Db.settings;Db.settings=new Dictionary<string,object>(previousSettings);try{var clean=ValidateReadingAppearance(value);foreach(var pair in value) if(new[]{"theme","readerSize","readerTheme","volume","view","sort","loop","shuffle","fontFamily","videoRate","smartSpeed","uiLanguage","readerToc","videoVolume","readerFollowTheme","videoShortcutsEnabled","videoPlayKey","videoSeekKeys","videoSeekSeconds","videoVolumeKeys","videoDoubleClick","organizeMode"}.Contains(pair.Key)) Db.settings[pair.Key] = pair.Value;foreach(var pair in clean)Db.settings[pair.Key]=pair.Value;object skin;if(value.TryGetValue("skin",out skin)){string look=Convert.ToString(skin);if(look!="classic"&&look!="graphite")throw new InvalidDataException("界面风格无效。");Db.settings["skin"]=look;}object start;if(value.TryGetValue("startPage",out start)){string page=Convert.ToString(start);if(page!="agent"&&page!="overview"&&page!="today")throw new InvalidDataException("启动页无效。");Db.settings["startPage"]=page;}object density;if(value.TryGetValue("viewerDensity",out density)){var modes=Json.Deserialize<Dictionary<string,string>>(Json.Serialize(density));if(modes==null||modes.Count>5||modes.Any(p=>!new[]{"video","photo","music","document","book"}.Contains(p.Key)||!new[]{"work","immersion"}.Contains(p.Value)))throw new InvalidDataException("查看器模式无效。");Db.settings["viewerDensity"]=modes;}Save(false,new string[0],new string[0]);}catch{Db.settings=previousSettings;throw;} } }
+        const string ProjectDeliveryPreferenceKey = "projectDeliveryPreference";
+
+        internal string ProjectDeliveryPreference() {
+            lock (gate) {
+                return Db.settings.TryGetValue(ProjectDeliveryPreferenceKey, out var value) ? value as string ?? "" : "";
+            }
+        }
+
+        public void Settings(Dictionary<string,object> value) {
+            lock (gate) {
+                var previousSettings = Db.settings;
+                Db.settings = new Dictionary<string,object>(previousSettings);
+                try {
+                    var clean = ValidateReadingAppearance(value);
+                    var options = new[]{"theme","readerSize","readerTheme","volume","view","sort","loop","shuffle","fontFamily",
+                        "videoRate","smartSpeed","uiLanguage","readerToc","videoVolume","readerFollowTheme","videoShortcutsEnabled",
+                        "videoPlayKey","videoSeekKeys","videoSeekSeconds","videoVolumeKeys","videoDoubleClick","organizeMode"};
+                    foreach (var pair in value) if (options.Contains(pair.Key)) Db.settings[pair.Key] = pair.Value;
+                    foreach (var pair in clean) Db.settings[pair.Key] = pair.Value;
+                    if (value.TryGetValue("skin", out var skin)) {
+                        string look = Convert.ToString(skin);
+                        if (look != "classic" && look != "graphite") throw new InvalidDataException("界面风格无效。");
+                        Db.settings["skin"] = look;
+                    }
+                    if (value.TryGetValue("startPage", out var start)) {
+                        string page = Convert.ToString(start);
+                        if (page != "agent" && page != "overview" && page != "today") throw new InvalidDataException("启动页无效。");
+                        Db.settings["startPage"] = page;
+                    }
+                    if (value.TryGetValue("viewerDensity", out var density)) {
+                        var modes = Json.Deserialize<Dictionary<string,string>>(Json.Serialize(density));
+                        if (modes == null || modes.Count > 5 || modes.Any(p => !new[]{"video","photo","music","document","book"}.Contains(p.Key)
+                            || !new[]{"work","immersion"}.Contains(p.Value))) throw new InvalidDataException("查看器模式无效。");
+                        Db.settings["viewerDensity"] = modes;
+                    }
+                    if (value.TryGetValue(ProjectDeliveryPreferenceKey, out var preference)) {
+                        if (!(preference is string text) || text.Length > 1000)
+                            throw new InvalidDataException("个人交付偏好最多 1000 字。");
+                        if (String.IsNullOrWhiteSpace(text)) Db.settings.Remove(ProjectDeliveryPreferenceKey);
+                        else Db.settings[ProjectDeliveryPreferenceKey] = text.Trim();
+                    }
+                    Save(false,new string[0],new string[0]);
+                } catch {
+                    Db.settings = previousSettings;
+                    throw;
+                }
+            }
+        }
         public FontAsset ImportFont(string source) {
             var info=new FileInfo(source);if(info.Length>20*1024*1024)throw new InvalidDataException("字体文件不可超过 20 MB。");
             using(var stream=File.OpenRead(source)){byte[] head=new byte[4];if(stream.Read(head,0,4)!=4||!((head[0]==0&&head[1]==1&&head[2]==0&&head[3]==0)||Encoding.ASCII.GetString(head)=="OTTO"))throw new InvalidDataException("请选择有效的 TTF 或 OTF 字体。");}

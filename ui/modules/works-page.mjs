@@ -1,5 +1,6 @@
 import {AgentUi} from './agent-runtime.mjs';
 import {firstReportProject,isReportWorkbook,loadProjectReports} from './project-reports.mjs';
+import {personalDeliveryPreference} from './project-preferences.mjs';
 'use strict';
 // 我的作品 is the creation and continuation area. It composes existing editors, routes and
 // warehouse data; creative projects are ordinary workspace records (kind="project") so the
@@ -107,6 +108,12 @@ function projectSectionBlock(title,count,rows,attribute,empty,action=''){
 function projectTextSection(title,text,empty){
  return `<section class="works-project-detail-section"><h3>${t(title)}</h3><p data-user-content>${esc(text||t(empty))}</p></section>`;
 }
+function projectPreferenceSection(project){
+ const requirements=String(project.requirements||'').trim();
+ const preference=requirements?'':personalDeliveryPreference();
+ const title=preference?'项目约定 · 来自个人交付偏好':'项目约定';
+ return `<div data-project-preference-source="${requirements?'project':preference?'personal':'none'}">${projectTextSection(title,requirements||preference,'未填写项目约定')}</div>`;
+}
 function deliveryRow(row){
  const date=new Date(row.created);
  const dateText=Number.isNaN(date.getTime())?'':date.toLocaleString();
@@ -122,7 +129,7 @@ function projectDetailView(project){
  <p class="dialog-description">${esc(projectStatusLabel(project.status))} · ${t('资料')} ${counts.materials} · ${t('成果')} ${counts.artifacts}</p>
  <div data-project-report-source></div>
  ${projectTextSection('目标',projectGoalText(project),'未填写目标')}
- ${projectTextSection('项目约定',String(project.requirements||'').trim(),'未填写项目约定')}
+ ${projectPreferenceSection(project)}
  ${projectSectionBlock('资料',counts.materials,materials,'data-project-item','还没有资料')}
  ${projectSectionBlock('成果',counts.artifacts,artifacts,'data-project-artifact','还没有成果',addArtifact)}
  <section class="works-project-detail-section"><h3>${t('交付记录')}</h3><div data-project-report-history></div><div id="project-delivery-list" aria-live="polite"></div></section>

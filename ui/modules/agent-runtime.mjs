@@ -4,6 +4,7 @@ import {AgentArtifacts,piEditorKeyDown,piSplitStyle} from './pi-agent-view.mjs';
 import {openSavedImageProject,previewAgentCaption} from './image-projects.mjs';
 import {openSavedVideoProject} from './video-project.mjs';
 import {AgentProjectHome} from './agent-project-home.mjs';
+import {addDeliveryPreferenceSetting} from './project-preferences.mjs';
 // Migrated intact from agent-ui.js
 'use strict';
 // Interaction patterns: assistant-ui tool groups/sources/reviewable diffs, OpenHands event grouping,
@@ -1449,6 +1450,7 @@ function agentSetupSettings(){
  const ai=$('[data-ai-settings]')?.closest('.setting-row');
  if(ai&&!$('#start-page-select'))ai.insertAdjacentHTML('beforebegin',`<div class="setting-row smart-settings-row"><div>${I18n.text('启动页')}<small>${I18n.text('智能模式下打开 kok 时显示')}</small></div><select id="start-page-select" aria-label="${esc(I18n.text('启动页'))}"><option value="agent">Agent</option><option value="overview">${I18n.text('资料库')}</option></select></div>`);
  const select=$('#start-page-select');if(select)select.value=state.settings.startPage==='overview'?'overview':'agent';
+ addDeliveryPreferenceSetting(ai,agentAvailable);
 }
 document.addEventListener('change',event=>{if(event.target.id==='start-page-select')setting({startPage:event.target.value}).catch(fail);});
 // The viewer's Agent panel answers about the open file; "交给 Agent" carries the file to the Agent page for actions.
