@@ -65,6 +65,7 @@ namespace kok {
         }
         sealed class LinkChange {
             public string artifactId, name, sheet, range, before, after, kind;
+            public string nextSheet, nextRange;
             public bool changed;
         }
         sealed class LinkedUpdate {
@@ -246,17 +247,19 @@ namespace kok {
         }
 
         LinkRefresh PlanSpreadsheetRefresh(string id, string nextSourceId, string sourceHash, LinkedArtifact[] links,
-            CancellationToken token, bool strictAnchors = false) {
+            CancellationToken token, bool strictAnchors = false, IReadOnlyDictionary<string, SpreadsheetAnchor> overrides = null) {
             var plan = new LinkRefresh { sourceHash = sourceHash };
             if (links.Length == 0) return plan;
             var rows = links.SelectMany(link => link.manifest.dependencies).Where(row => row.sourceItemId == id).ToArray();
+            if (overrides != null && overrides.Keys.Except(rows.Select(row => row.id)).Any()) throw SpreadsheetArtifactXml.Changed();
             if (rows.Length > 100 || links.Sum(link => new FileInfo(link.item.path).Length) > 64L * 1024 * 1024)
                 throw new InvalidDataException("Linked artifacts exceed the refresh limit.");
             var resolved = rows.GroupBy(row => row.id).Select(group => {
                 var row = group.First();
                 if (group.Any(copy => copy.anchor.sheet != row.anchor.sheet || copy.anchor.range != row.anchor.range || copy.chart?.type != row.chart?.type))
                     throw SpreadsheetArtifactXml.Changed();
-                return new SpreadsheetDependency { id = row.id, anchor = row.anchor, sourceItemId = nextSourceId, chartType = row.chart?.type };
+                var anchor = overrides != null && overrides.TryGetValue(row.id, out var replacement) ? replacement : row.anchor;
+                return new SpreadsheetDependency { id = row.id, anchor = anchor, sourceItemId = nextSourceId, chartType = row.chart?.type };
             }).ToList();
             ResolveSpreadsheetBindings(resolved, candidate => candidate == nextSourceId, token, strictAnchors);
             if (resolved[0].sourceHash != sourceHash) throw new AgentConflictException(SpreadsheetTools.SourceChanged);
@@ -276,6 +279,7 @@ namespace kok {
                     var current = plan.resolved[old.id];
                     string previous = BoundValue(old), next = BoundValue(current);
                     plan.changes.Add(new LinkChange { artifactId = item.id, name = item.name, sheet = old.anchor.sheet, range = old.anchor.range,
+                        nextSheet = current.anchor.sheet, nextRange = current.anchor.range,
                         before = previous, after = next, changed = previous != next, kind = old.chart == null ? "cell" : old.chart.type });
                 }
             }

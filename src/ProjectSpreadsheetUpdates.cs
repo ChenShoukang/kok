@@ -15,11 +15,18 @@ namespace kok {
         public string id, previousId, baseName;
     }
 
+    public sealed class ProjectReportRebind {
+        public string id, sheet, range;
+    }
+
     internal static class ProjectReportActions {
         internal static ActionSpec[] Actions() {
             var fields = CapabilitySchema.Fields("projectId", AgentRules.Id, "sourceId", AgentRules.Id,
                 "nextSourceId", AgentRules.Id, "label", CapabilitySchema.Str(48));
             var required = fields.Keys.ToArray();
+            fields.Add("rebind", AgentRules.Arr("Replacement anchors for this edition", 100, CapabilitySchema.Obj(
+                CapabilitySchema.Fields("id", AgentRules.Id, "sheet", CapabilitySchema.Str(31), "range", CapabilitySchema.Str(32)),
+                new[] { "id", "sheet", "range" })));
             var preview = CapabilitySchema.Obj(new Dictionary<string, object>(fields), required);
             fields.Add("signature", CapabilitySchema.Str(80));
             return new[] {
@@ -36,7 +43,7 @@ namespace kok {
                         return new { operationId = operation.id };
                     }
                 }, CapabilitySchema.Obj(fields, required.Concat(new[] { "signature" }).ToArray()))
-            };
+            }.Concat(ProjectSpreadsheetTemplateActions.Actions()).ToArray();
         }
     }
 
@@ -69,14 +76,14 @@ namespace kok {
             lock (gate) {
                 var project = ReportProject(id);
                 var links = ProjectLinkedArtifacts(project).SelectMany(link => link.manifest.dependencies.Select(binding => new {
-                    link.item, binding.sourceItemId, binding.anchor.sheet, binding.anchor.range, chart = binding.chart?.type
+                    link.item, binding.id, binding.sourceItemId, binding.anchor.sheet, binding.anchor.range, chart = binding.chart?.type
                 })).ToArray();
                 var periods = ReportPeriods(project).ToArray();
                 var delivered = new HashSet<string>(periods.SelectMany(period => period.files).Select(file => file.id));
                 return new {
                     sources = links.GroupBy(link => link.sourceItemId).Select(group => new {
                         file = ReportReference(group.Key),
-                        bindings = group.Select(row => new { name = row.item.name, row.item.ext, row.sheet, row.range, row.chart }).ToArray()
+                        bindings = group.Select(row => new { row.id, name = row.item.name, row.item.ext, row.sheet, row.range, row.chart }).ToArray()
                     }).ToArray(),
                     periods = periods.Take(12).Select(period => new {
                         period.operationId, period.label, source = ReportReference(period.sourceId),
@@ -102,7 +109,13 @@ namespace kok {
             var source = SpreadsheetSource(ModuleContext.Text(args, "nextSourceId"));
             var links = ProjectLinkedArtifacts(project, true).Where(link => link.manifest.dependencies.Any(row => row.sourceItemId == sourceId)).ToArray();
             if (links.Length == 0) throw new InvalidDataException("当前项目没有引用这份表格的 Word 或 PowerPoint 文件。");
-            var plan = PlanSpreadsheetRefresh(sourceId, source.id, DocumentHash(source.path), links, token, true);
+            var overrides = new Dictionary<string, SpreadsheetAnchor>();
+            foreach (var row in AgentTaskState.Get<ProjectReportRebind[]>(args, "rebind") ?? new ProjectReportRebind[0]) {
+                if (overrides.ContainsKey(row.id) || String.IsNullOrWhiteSpace(row.sheet) || String.IsNullOrWhiteSpace(row.range))
+                    throw new FormatException("请为每个要更改的引用位置填写工作表和选区。");
+                overrides.Add(row.id, new SpreadsheetAnchor { sheet = row.sheet, range = row.range.Trim().ToUpperInvariant() });
+            }
+            var plan = PlanSpreadsheetRefresh(sourceId, source.id, DocumentHash(source.path), links, token, true, overrides);
             return new ProjectReportPlan {
                 project = project, source = source, refresh = plan, sourceId = sourceId, label = label,
                 signature = StudyHash(new { project, label, plan.signature })
@@ -125,6 +138,27 @@ namespace kok {
             return baseName.Substring(0, length).TrimEnd() + suffix;
         }
 
+        Entry StageProjectReportFile(Operation operation, List<string> files, Entry template, string name, byte[] bytes) {
+            string stage = Path.Combine(DocumentDirectory, Guid.NewGuid().ToString("N") + ".tmp");
+            files.Add(stage);
+            File.WriteAllBytes(stage, bytes);
+            var next = PlaceManagedFile(stage, name, template.ext.ToLowerInvariant(), operation.id, "document", true);
+            files.Add(next.path);
+            next.collection = template.collection;
+            operation.resources.Add(new ResourcePatch { kind = "item", id = next.id, after = Json.Serialize(next),
+                createdStamp = CreatedDocumentStamp(next) });
+            return next;
+        }
+
+        void DiscardProjectReportFiles(Operation operation, IEnumerable<string> files) {
+            OperationRows.Remove(operation);
+            foreach (string file in files) {
+                try { File.Delete(file); }
+                catch (IOException error) { RuntimeLog.Write("project-report-cleanup", error); }
+                catch (UnauthorizedAccessException error) { RuntimeLog.Write("project-report-cleanup", error); }
+            }
+        }
+
         internal Operation DeliverProjectSpreadsheet(Dictionary<string, object> args, CancellationToken token) {
             lock (gate) {
                 var plan = PlanProjectSpreadsheet(args, token);
@@ -143,17 +177,10 @@ namespace kok {
                         var item = target.item;
                         byte[] updated = SpreadsheetArtifactXml.Refresh(target.before, item.ext == "DOCX", plan.sourceId,
                             plan.refresh.resolved, chart => NativeChartBytes(chart, token), true);
-                        string stage = Path.Combine(DocumentDirectory, Guid.NewGuid().ToString("N") + ".tmp");
-                        files.Add(stage);
-                        File.WriteAllBytes(stage, updated);
                         string baseName;
                         if (!currentNames.TryGetValue(item.id, out baseName)) baseName = item.name;
-                        var next = PlaceManagedFile(stage, ReportFileName(baseName, plan.label), item.ext.ToLowerInvariant(), operation.id, "document", true);
-                        files.Add(next.path);
-                        next.collection = item.collection;
+                        var next = StageProjectReportFile(operation, files, item, ReportFileName(baseName, plan.label), updated);
                         period.files.Add(new ProjectReportFile { id = next.id, previousId = item.id, baseName = baseName });
-                        operation.resources.Add(new ResourcePatch { kind = "item", id = next.id, after = Json.Serialize(next),
-                            createdStamp = CreatedDocumentStamp(next) });
                     }
                     var updatedIds = period.files.ToDictionary(file => file.previousId, file => file.id);
                     project.artifacts = project.artifacts.Select(id => updatedIds.ContainsKey(id) ? updatedIds[id] : id).ToList();
@@ -167,12 +194,7 @@ namespace kok {
                     OperationRows.Add(operation);
                     return ApplyResources(operation, false);
                 } catch {
-                    OperationRows.Remove(operation);
-                    foreach (string file in files) {
-                        try { File.Delete(file); }
-                        catch (IOException error) { RuntimeLog.Write("project-report-cleanup", error); }
-                        catch (UnauthorizedAccessException error) { RuntimeLog.Write("project-report-cleanup", error); }
-                    }
+                    DiscardProjectReportFiles(operation, files);
                     throw;
                 }
             }

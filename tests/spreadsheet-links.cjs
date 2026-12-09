@@ -6,8 +6,9 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const ExcelJS = require('exceljs');
 const JSZip = require('jszip');
+const PptxGenJS = require('pptxgenjs');
 const { chromium } = require('./browser.cjs');
-const { execute } = require('../dist/kok/runtime/research/spreadsheet.cjs');
+const { execute } = require(path.join(process.env.KOK_TEST_RUNTIME || path.join(__dirname, '../dist/kok/runtime/research'), 'spreadsheet.cjs'));
 
 async function chartParts(bytes, expectedType) {
   const packageFile = await JSZip.loadAsync(bytes);
@@ -22,6 +23,100 @@ async function chartParts(bytes, expectedType) {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(await packageFile.file(linkedWorkbook).async('nodebuffer'));
   return { packageFile, chartXml, slideXml, workbook: workbook.getWorksheet('Sheet1') };
+}
+
+async function verifyExistingTemplates(page, cdp, folder, sourceId) {
+  const word = await page.evaluate(() => native('createDocument', { name: '海桥周报模板', format: 'docx',
+    text: '# 海桥项目进度\n\n阶段金额 {{sheet:预算!B4}} 元\n\n保留正文：里程碑待复核。', collection: '' }));
+  const wordPath = path.join(folder, '现有海桥周报.docx');
+  const slidesPath = path.join(folder, '现有海桥演示.pptx');
+  await fs.copyFile(word.path, wordPath);
+  const presentation = new PptxGenJS();
+  const slide = presentation.addSlide();
+  slide.background = { color: '173854' };
+  slide.addText('阶段金额 {{sheet:预算!B4}} 元', { x: 1.2, y: 2.1, w: 7, h: 1, color: 'D9EEE6', fontSize: 30 });
+  slide.addNotes('下周复核的演讲备注');
+  await presentation.writeFile({ fileName: slidesPath });
+
+  const replacementPath = path.join(folder, '新版指标表.xlsx');
+  const replacement = new ExcelJS.Workbook();
+  replacement.addWorksheet('新预算').addRows([['项目', '金额'], ['纸张', 35], ['装订', 10], ['运输', 28], ['合计', 73]]);
+  await replacement.xlsx.writeFile(replacementPath);
+  const paths = [wordPath, slidesPath, replacementPath];
+  const originals = await Promise.all(paths.map(file => fs.readFile(file)));
+  await dropFiles(cdp, paths);
+  await page.waitForFunction(files => files.every(file => state.items.some(item => item.path === file)), paths);
+  const [wordId, slidesId, replacementId] = await page.evaluate(files => files.map(file => state.items.find(item => item.path === file).id), paths);
+
+  await page.locator('.nav-primary [data-route="works"]').click();
+  await page.locator('[data-project-new]').press('Enter');
+  await page.locator('#project-name').fill('海桥模板续做');
+  await page.locator(`[data-project-material="${sourceId}"]`).check();
+  await page.locator('[data-project-save]').press('Enter');
+  await page.locator('#operation-apply').press('Enter');
+  const card = page.locator('[data-project-card]').filter({ hasText: '海桥模板续做' });
+  const projectId = await card.getAttribute('data-project-card');
+  await card.locator('[data-project-open]').press('Enter');
+  const detail = page.locator(`[data-project-detail="${projectId}"]`);
+  const templateForm = page.locator('[data-project-template-form]');
+  const templateReview = page.locator('[data-project-template-review]');
+  for (const templateId of [wordId, slidesId]) {
+    await detail.locator('[data-project-template]').press('Enter');
+    assert.equal(await templateForm.locator('[name=sourceId]').inputValue(), sourceId);
+    await templateForm.locator('[name=templateId]').selectOption(templateId);
+    await templateForm.locator('[type=submit]').press('Enter');
+    await templateReview.waitFor();
+    assert.match(await templateReview.innerText(), /预算!B4[\s\S]*30/);
+    if (templateId === wordId) {
+      await fs.appendFile(wordPath, Buffer.from('\n'));
+      await templateReview.locator('[data-template-apply]').press('Enter');
+      await templateReview.locator('[role=alert]').filter({ hasText: '关联内容已修改' }).waitFor();
+      await fs.writeFile(wordPath, originals[0]);
+    }
+    await templateReview.locator('[data-template-apply]').press('Enter');
+    await detail.waitFor();
+  }
+  const linked = await page.evaluate(async id => (await native('workspaceState')).spaces.find(project => project.id === id).artifacts.map(byId), projectId);
+  const docs = await Promise.all(linked.map(item => fs.readFile(item.path)));
+  for (const [index, originalPart] of ['word/styles.xml', 'ppt/slideMasters/slideMaster1.xml'].entries()) {
+    const original = await JSZip.loadAsync(originals[index]);
+    const current = await JSZip.loadAsync(docs[index]);
+    assert.deepEqual(await current.file(originalPart).async('nodebuffer'), await original.file(originalPart).async('nodebuffer'));
+  }
+  assert.deepEqual(await Promise.all(paths.map(file => fs.readFile(file))), originals);
+
+  await detail.locator('[data-project-report-new]').press('Enter');
+  const periodForm = page.locator('[data-project-report-form]');
+  await periodForm.locator('[name=label]').fill('新版指标');
+  await periodForm.locator('[name=nextSourceId]').selectOption(replacementId);
+  await periodForm.locator('[type=submit]').press('Enter');
+  await periodForm.locator('[role=alert]').filter({ hasText: '预算!B4' }).waitFor();
+  await periodForm.locator('[data-project-report-rebind] summary').press('Enter');
+  const rows = periodForm.locator('[data-report-binding]');
+  assert.equal(await rows.count(), 2);
+  for (const row of await rows.all()) {
+    await row.locator('[data-rebind-sheet]').fill('新预算');
+    await row.locator('[data-rebind-range]').fill('B5');
+  }
+  await periodForm.locator('[type=submit]').press('Enter');
+  const periodReview = page.locator('[data-project-report-review]');
+  await periodReview.locator('[data-sheet-change]').first().waitFor();
+  assert.match(await periodReview.innerText(), /预算!B4 → 新预算!B5[\s\S]*73/);
+  await periodReview.locator('[data-project-report-apply]').press('Enter');
+  await detail.locator('[data-project-period]').waitFor();
+  const updated = await page.evaluate(async id => {
+    const result = await native('projectSpreadsheetState', { projectId: id });
+    return { bindings: result.sources[0].bindings, files: result.periods[0].files.map(file => byId(file.id)) };
+  }, projectId);
+  assert(updated.bindings.every(row => row.sheet === '新预算' && row.range === 'B5'));
+  const document = await page.evaluate(id => native('documentSource', { id }), updated.files[0].id);
+  assert.match(document.text, /阶段金额\s*73\s*元[\s\S]*里程碑待复核/);
+  const deck = await JSZip.loadAsync(await fs.readFile(updated.files[1].path));
+  assert.match(await deck.file('ppt/slides/slide1.xml').async('string'), /173854[\s\S]*D9EEE6[\s\S]*>73</);
+  assert.match(await deck.file('ppt/notesSlides/notesSlide1.xml').async('string'), /下周复核的演讲备注/);
+  await detail.locator('[data-project-report-undo]').press('Enter');
+  await detail.locator('[data-project-period]').waitFor({ state: 'hidden' });
+  assert.deepEqual(await Promise.all(linked.map(item => fs.readFile(item.path))), docs);
 }
 
 async function dropFiles(cdp, files) {
@@ -417,6 +512,7 @@ async function main() {
     assert.deepEqual(await fs.readFile(pie.path), original(pie));
     await workbook.xlsx.writeFile(source);
     await verifyProjectEditions(page, cdp, folder, { projectId, sourceId, notesId, updated, doc, deck, pie });
+    await verifyExistingTemplates(page, cdp, folder, sourceId);
     assert.deepEqual(errors, []);
     assert.deepEqual(fixtureErrors, []);
     console.log('Linked spreadsheet Electron suite passed: native charts, spreadsheet refresh, project editions, preserved Office edits and batch undo.');

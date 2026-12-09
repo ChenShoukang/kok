@@ -44,7 +44,9 @@ export function renderSheetChanges(changes) {
   return changes.map(change => {
     const heading = seen.has(change.artifactId) ? '' : `<h3 data-user-content>${esc(change.name)}</h3>`;
     seen.add(change.artifactId);
-    const anchor = esc(change.sheet + '!' + change.range);
+    const previous = change.sheet + '!' + change.range;
+    const next = change.nextSheet == null ? previous : change.nextSheet + '!' + change.nextRange;
+    const anchor = esc(previous === next ? previous : previous + ' → ' + next);
     return heading + `<section data-sheet-change>
       <b data-user-content>${anchor}</b>
       ${change.changed ? `<div class="sheet-link-diff">

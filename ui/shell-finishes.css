@@ -515,6 +515,12 @@ body[data-theme=dark] .preview-answer>i{background:#655b77}
 .project-report-source-row summary{cursor:pointer}
 .project-report-source-row ul{padding-inline-start:20px}
 .project-report-source-row li span:last-child{display:block}
+.project-report-buttons{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px 8px}
+.project-report-rebind-list{display:grid;gap:8px;margin-block-start:8px}
+.project-report-rebind-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px;border:1px solid var(--line);border-radius:var(--r-sm)}
+.project-report-rebind-row>b{grid-column:1/-1;font-size:12px;overflow-wrap:anywhere}
+.project-report-rebind-row input{min-width:0}
+[data-project-report-rebind]>summary{cursor:pointer;color:var(--muted)}
 .project-report-file .text-button:first-child{flex:1 1 12rem}
 .project-report-review dd{margin:0;overflow-wrap:anywhere}
 .project-report-context{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin-block:8px}

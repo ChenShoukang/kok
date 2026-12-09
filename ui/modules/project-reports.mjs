@@ -57,13 +57,14 @@ export async function loadProjectReports(project, detail, reopen, requestedSourc
     const dialog = detail.closest('dialog');
     if (!detail.isConnected || !dialog?.open || dialog.inert || state.isPrivate) return;
     const current = currentReportSource(report);
-    if (report.sources.length) {
-      sources.innerHTML = `<section class="project-report-panel" aria-labelledby="project-report-title">
-        <div class="project-section-heading"><h3 id="project-report-title">${t('表格联动', 'Linked spreadsheets')}</h3>
-          <button type="button" class="button primary" data-project-report-new>${t('交付下一期', 'Deliver next edition')}</button></div>
-        ${sourceRows(report.sources)}</section>`;
-      sources.querySelector('[data-project-report-new]').onclick = () => openPeriodForm(project, report.sources, reopen, { sourceId: current?.id });
-    }
+    const next = report.sources.length ? `<button type="button" class="button primary" data-project-report-new>${t('交付下一期', 'Deliver next edition')}</button>` : '';
+    sources.innerHTML = `<section class="project-report-panel" aria-labelledby="project-report-title">
+      <div class="project-section-heading"><h3 id="project-report-title">${t('表格联动', 'Linked spreadsheets')}</h3>
+        <div class="project-report-buttons"><button type="button" class="text-button" data-project-template>${t('沿用 Word / PPT', 'Reuse Word / PPT')}</button>${next}</div></div>
+      ${sourceRows(report.sources)}</section>`;
+    sources.querySelector('[data-project-template]').onclick = () => openTemplateForm(project, reopen, { sourceId: current?.available ? current.id : '' });
+    const deliver = sources.querySelector('[data-project-report-new]');
+    if (deliver) deliver.onclick = () => openPeriodForm(project, report.sources, reopen, { sourceId: current?.id });
     history.innerHTML = report.periods.map((period, index) => `<section class="project-report-period" data-project-period="${esc(period.operationId)}">
       <div class="project-section-heading"><h4 data-user-content>${esc(period.label)}</h4>
         ${index === 0 ? `<button type="button" class="text-button" data-project-report-undo="${esc(period.operationId)}">${t('撤销本期', 'Undo edition')}</button>` : ''}</div>
@@ -106,6 +107,108 @@ function workbookOptions(selected) {
     `<option value="${esc(item.id)}" ${item.id === selected ? 'selected' : ''}>${esc(item.name)} · ${esc(item.ext)}</option>`).join('');
 }
 
+const isOfficeTemplate = item => (item?.ext === 'DOCX' && Kok.enabled('documents')) || (item?.ext === 'PPTX' && Kok.enabled('presentations'));
+
+function templateOptions(selected) {
+  const templates = state.items.filter(isOfficeTemplate).sort((a, b) => String(b.added || '').localeCompare(String(a.added || '')));
+  return `<option value="">${t('选择一份文件', 'Select a file')}</option>` + templates.map(item =>
+    `<option value="${esc(item.id)}" ${selected === item.id ? 'selected' : ''}>${esc(item.name)} · ${esc(item.ext)}</option>`).join('');
+}
+
+function openTemplateForm(project, reopen, values) {
+  const books = (project.members || []).map(byId).filter(isReportWorkbook);
+  const sourceId = values.sourceId || (books.length === 1 ? books[0].id : '');
+  showSmall(`<form class="sheet-link-form" data-project-template-form aria-labelledby="project-template-title">
+    <h2 id="project-template-title">${t('沿用 Word / PPT', 'Reuse Word / PPT')}</h2>
+    <p class="dialog-description">${t('在 Word 正文或 PPT 幻灯片的取值位置，完整粘贴形如', 'Paste a complete marker such as')} <code>{{sheet:Sheet1!B4}}</code> ${t('的标记。选择模板和表格，kok 会用单元格的值生成项目副本。', 'in Word body text or on a PowerPoint slide. Select the file and workbook to populate a project copy.')}</p>
+    <label>${t('现有文件', 'Existing file')}<select name="templateId" required>${templateOptions(values.templateId)}</select></label>
+    <label>${t('数据来源', 'Data source')}<select name="sourceId" required>${workbookOptions(sourceId)}</select></label>
+    <button type="button" class="text-button project-report-import" data-project-template-import>${t('导入文件…', 'Import files…')}</button>
+    <p class="project-report-error" role="alert"></p>
+    <div class="document-form-actions"><button type="button" class="text-button" data-project-open="${esc(project.id)}">${t('返回项目', 'Back to project')}</button>
+      <button type="submit" class="button primary">${t('预览填入的值', 'Preview values')}</button></div>
+  </form>`);
+  const form = $('[data-project-template-form]');
+  const importer = form.querySelector('[data-project-template-import]');
+  const preview = form.querySelector('[type=submit]');
+  const message = form.querySelector('[role=alert]');
+  const template = form.elements.templateId;
+  const source = form.elements.sourceId;
+  template.focus();
+  importer.onclick = async () => {
+    const before = new Set(state.items.map(item => item.id));
+    importer.disabled = preview.disabled = true;
+    try {
+      if (!await importItems('importFiles') || !form.isConnected) return;
+      const added = state.items.filter(item => !before.has(item.id));
+      const templates = added.filter(isOfficeTemplate);
+      const workbooks = added.filter(isReportWorkbook);
+      template.innerHTML = templateOptions(templates.length === 1 ? templates[0].id : template.value);
+      source.innerHTML = workbookOptions(workbooks.length === 1 ? workbooks[0].id : source.value);
+      template.focus();
+    } catch (error) {
+      message.textContent = I18n.text(error.message);
+    } finally {
+      importer.disabled = preview.disabled = false;
+    }
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (preview.disabled) return;
+    const args = { projectId: project.id, ...Object.fromEntries(new FormData(form)) };
+    importer.disabled = preview.disabled = true;
+    message.textContent = '';
+    try {
+      const plan = await native('projectTemplatePreview', args);
+      if (form.isConnected) openTemplateReview(project, plan, args, reopen);
+    } catch (error) {
+      message.textContent = I18n.text(error.message);
+    } finally {
+      importer.disabled = preview.disabled = false;
+    }
+  };
+}
+
+function openTemplateReview(project, plan, args, reopen) {
+  showSmall(`<section class="project-report-review" data-project-template-review aria-labelledby="project-template-review-title">
+    <h2 id="project-template-review-title">${t('核对模板取值', 'Review template values')}</h2>
+    <p class="dialog-description" data-user-content>${esc(plan.template.name)} · ${esc(plan.source.name)}</p>
+    <div class="sheet-link-results" tabindex="0" role="region" aria-label="${t('填入的值', 'Populated values')}">${renderSheetChanges(plan.changes)}</div>
+    <p class="project-report-error" role="alert"></p>
+    <div class="document-form-actions"><button type="button" class="text-button" data-template-back>${t('返回选文件', 'Back to selection')}</button>
+      <button type="button" class="button primary" data-template-apply>${t('生成联动副本', 'Create linked copy')}</button></div>
+  </section>`);
+  const review = $('[data-project-template-review]');
+  const back = review.querySelector('[data-template-back]');
+  const apply = review.querySelector('[data-template-apply]');
+  review.querySelector('[role=region]').focus();
+  back.onclick = () => openTemplateForm(project, reopen, args);
+  apply.onclick = async () => {
+    back.disabled = apply.disabled = true;
+    try {
+      await native('projectTemplateApply', { ...args, signature: plan.signature });
+      await refresh();
+      if (review.isConnected) await reopen(review);
+      toast(t('联动副本已加入项目。', 'Linked copy added to the project.'));
+    } catch (error) {
+      back.disabled = apply.disabled = false;
+      review.querySelector('[role=alert]').textContent = I18n.text(error.message);
+    }
+  };
+}
+
+function rebindRows(source, saved = []) {
+  const rows = new Map(source?.bindings.map(row => [row.id, row]) || []);
+  return [...rows.values()].map(row => {
+    const mapping = saved.find(candidate => candidate.id === row.id) || row;
+    return `<div class="project-report-rebind-row" data-report-binding="${esc(row.id)}" data-sheet="${esc(row.sheet)}" data-range="${esc(row.range)}">
+      <b data-user-content>${esc(row.name)} · ${esc(row.sheet)}!${esc(row.range)}</b>
+      <label>${t('工作表', 'Worksheet')}<input data-rebind-sheet value="${esc(mapping.sheet)}" maxlength="31" required></label>
+      <label>${t('单元格或选区', 'Cell or range')}<input data-rebind-range value="${esc(mapping.range)}" maxlength="32" required></label>
+    </div>`;
+  }).join('');
+}
+
 function openPeriodForm(project, sources, reopen, values = {}) {
   showSmall(`<form class="sheet-link-form project-report-form" data-project-report-form aria-labelledby="report-form-title">
     <h2 id="report-form-title">${t('交付下一期', 'Deliver next edition')}</h2><p class="dialog-description" data-user-content>${esc(project.name)}</p>
@@ -114,6 +217,10 @@ function openPeriodForm(project, sources, reopen, values = {}) {
       `<option value="${esc(file.id)}" ${file.id === values.sourceId ? 'selected' : ''}>${esc(sourceName(file))}</option>`).join('')}</select></label>
     <label>${t('本期使用的表格', 'Spreadsheet for this edition')}<select name="nextSourceId" required>${workbookOptions(values.nextSourceId)}</select></label>
     <button type="button" class="text-button project-report-import" data-project-report-import>${t('导入表格…', 'Import spreadsheet…')}</button>
+    <details data-project-report-rebind ${values.rebind?.length ? 'open' : ''}>
+      <summary>${t('修正本期引用位置', 'Adjust linked ranges for this edition')}</summary>
+      <div class="project-report-rebind-list"></div>
+    </details>
     <p class="project-report-error" role="alert"></p>
     <div class="document-form-actions"><button type="button" class="text-button" data-project-open="${esc(project.id)}">${t('返回项目', 'Back to project')}</button>
       <button type="submit" class="button primary">${t('预览差异', 'Preview changes')}</button></div>
@@ -122,6 +229,10 @@ function openPeriodForm(project, sources, reopen, values = {}) {
   const message = form.querySelector('[role=alert]');
   const preview = form.querySelector('[type=submit]');
   const importer = form.querySelector('[data-project-report-import]');
+  const repair = form.querySelector('.project-report-rebind-list');
+  const updateLocations = (saved = []) => { repair.innerHTML = rebindRows(sources.find(row => row.file.id === form.elements.sourceId.value), saved); };
+  form.elements.sourceId.onchange = () => updateLocations();
+  updateLocations(values.rebind);
   form.elements.nextSourceId.focus();
   importer.onclick = async () => {
     const before = new Set(state.items.map(item => item.id));
@@ -142,6 +253,11 @@ function openPeriodForm(project, sources, reopen, values = {}) {
     event.preventDefault();
     if (preview.disabled) return;
     const args = { projectId: project.id, ...Object.fromEntries(new FormData(form)) };
+    args.rebind = [...repair.querySelectorAll('[data-report-binding]')].flatMap(row => {
+      const sheet = row.querySelector('[data-rebind-sheet]').value;
+      const range = row.querySelector('[data-rebind-range]').value.trim().toUpperCase();
+      return sheet === row.dataset.sheet && range === row.dataset.range ? [] : [{ id: row.dataset.reportBinding, sheet, range }];
+    });
     importer.disabled = preview.disabled = true;
     message.textContent = '';
     try {

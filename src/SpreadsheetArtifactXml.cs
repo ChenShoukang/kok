@@ -37,6 +37,8 @@ namespace kok {
         static readonly XNamespace M = "urn:kok:artifact-manifest:v1";
         static readonly Regex Token = new Regex(@"\{\{sheet:([a-f0-9]{32})!([^{}\r\n]{1,31})!([A-Z]{1,3}[1-9]\d{0,6})\}\}",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        static readonly Regex TemplateToken = new Regex(@"\{\{sheet:([^{}\r\n]{1,31})!([A-Z]{1,3}[1-9]\d{0,6})\}\}",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         internal static bool ContainsTokens(string text) { return text != null && text.IndexOf("{{sheet:", StringComparison.OrdinalIgnoreCase) >= 0; }
         internal static AgentConflictException Changed() { return new AgentConflictException("关联内容已修改，请重新检查绑定和当前值。"); }
 
@@ -147,14 +149,16 @@ namespace kok {
             public SpreadsheetDependency[] bindings;
         }
 
-        static List<TextSlot> FindTokens(XElement xml, bool document) {
+        static List<TextSlot> FindTokens(XElement xml, bool document, string templateSourceId) {
             var ns = document ? W : A;
+            var pattern = templateSourceId == null ? Token : TemplateToken;
             var result = new List<TextSlot>();
             foreach (var node in xml.Descendants(ns + "t").Where(node => ContainsTokens(node.Value))) {
                 var text = node.Value;
-                var matches = Token.Matches(text).Cast<Match>().ToArray();
-                if (matches.Length == 0 || ContainsTokens(Token.Replace(text, "")) || node.Parent.Name != ns + "r"
+                var matches = pattern.Matches(text).Cast<Match>().ToArray();
+                if (matches.Length == 0 || ContainsTokens(pattern.Replace(text, "")) || node.Parent.Name != ns + "r"
                     || node.Parent.Elements().Any(element => element.Name != ns + "rPr" && element != node)) {
+                    if (templateSourceId != null) throw new FormatException("请在同一文本样式中完整粘贴标记，例如 {{sheet:Sheet1!B4}}。");
                     throw new FormatException("Use an intact spreadsheet reference such as {{sheet:itemId!Sheet1!B4}}.");
                 }
                 var segments = new string[matches.Length + 1];
@@ -164,9 +168,10 @@ namespace kok {
                     var match = matches[i];
                     segments[i] = text.Substring(offset, match.Index - offset);
                     offset = match.Index + match.Length;
+                    int sheet = templateSourceId == null ? 2 : 1;
                     bindings[i] = new SpreadsheetDependency {
-                        id = Guid.NewGuid().ToString("N"), sourceItemId = match.Groups[1].Value.ToLowerInvariant(),
-                        anchor = new SpreadsheetAnchor { sheet = match.Groups[2].Value, range = match.Groups[3].Value.ToUpperInvariant() }
+                        id = Guid.NewGuid().ToString("N"), sourceItemId = templateSourceId ?? match.Groups[1].Value.ToLowerInvariant(),
+                        anchor = new SpreadsheetAnchor { sheet = match.Groups[sheet].Value, range = match.Groups[sheet + 1].Value.ToUpperInvariant() }
                     };
                 }
                 segments[matches.Length] = text.Substring(offset);
@@ -200,13 +205,15 @@ namespace kok {
 
         internal static byte[] Compile(byte[] original, bool document, Dictionary<int, SpreadsheetDependency> charts,
             Action<List<SpreadsheetDependency>> resolve, Func<SpreadsheetChartData, byte[]> nativeChart,
-            out SpreadsheetArtifactManifest manifest) {
+            out SpreadsheetArtifactManifest manifest, string templateSourceId = null) {
             using (var buffer = new MemoryStream()) {
                 buffer.Write(original, 0, original.Length);
                 using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, true)) {
                     CheckPackage(zip);
+                    if (templateSourceId != null && (zip.GetEntry(ManifestName) != null || ManifestPart(zip, document) != null))
+                        throw new FormatException("此模板已有表格绑定，请从项目的交付流程更新。");
                     var pages = TextParts(zip, document).ToDictionary(part => part, part => AgentPresentationXml.Read(zip, part));
-                    var slots = pages.ToDictionary(pair => pair.Key, pair => FindTokens(pair.Value, document));
+                    var slots = pages.ToDictionary(pair => pair.Key, pair => FindTokens(pair.Value, document, templateSourceId));
                     var dependencies = slots.Values.SelectMany(list => list).SelectMany(slot => slot.bindings).Concat(charts.Values).ToList();
                     manifest = null;
                     if (dependencies.Count == 0) return original;
@@ -282,6 +289,7 @@ namespace kok {
                         }
                         dependency.sourceItemId = current.sourceItemId;
                         dependency.sourceHash = current.sourceHash;
+                        dependency.anchor = current.anchor;
                         dependency.lastSyncedAt = current.lastSyncedAt;
                     }
                     if (nativeChart == null) return null;
