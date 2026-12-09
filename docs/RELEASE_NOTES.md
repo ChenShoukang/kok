@@ -1,4 +1,4 @@
-# kok v0.17.0 Preview
+# kok v0.17.0 本地候选
 
 kok 是一个用本地资料持续交付的 Windows 个人 Agent。这一版从一份客户周报开始，保留源表、项目约定和上期成果，换表后可以核对差异并交付下一版。
 
@@ -9,7 +9,7 @@ kok 是一个用本地资料持续交付的 Windows 个人 Agent。这一版从�
 
 从 ZIP 中的 `samples/weekly-report` 开始练习。在 **我的作品 → 新建客户周报** 选第一周表格和纪要，确认 Agent 的首期文件。第二周从 **交付下一期** 换表，样例的预算合计从 30 更新到 55。[周报入门](help/getting-started/first-agent-project.md) · [继续交付和沿用模板](help/works/continue-editing.md)
 
-升级前退出 kok 并备份资料库，一起保留原资料路径。Preview 附 SHA-256 校验。真实用户的两期交付和更广的 Office/WPS 模板兼容性在后续版本继续验证。[安装与升级](help/getting-started/install.md) · [后续计划](LONG_TERM_PLAN_0.17_TO_1.0.md)
+本地候选包附 SHA-256 校验。路线图各部分完成后一起公开发布。真实用户的两期交付和更广的 Office/WPS 模板兼容性仍在验证清单上。[安装与升级](help/getting-started/install.md) · [后续计划](LONG_TERM_PLAN_0.17_TO_1.0.md)
 
 ## English
 

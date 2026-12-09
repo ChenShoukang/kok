@@ -8,7 +8,7 @@ kok 是 Windows 本地个人 Agent。把资料、约定和可编辑的成果放�
 
 [下载已发布版本](https://github.com/ChenShoukang/kok/releases) · [帮助中心](docs/help/index.md) · [使用指南](docs/GUIDE.md) · [English](README.en.md) · [格式支持](docs/FORMATS.md)
 
-**v0.17.0 Preview** 带来 Electron 桌面版、持续更新的客户周报、多尺寸海报工程和可重开的字幕工程。[版本说明](docs/RELEASE_NOTES.md) · [路线图](ROADMAP.md) · [版本记录](CHANGELOG.md)
+**v0.17.0 开发中。** 当前候选已包含 Electron 桌面版、持续更新的客户周报、多尺寸海报工程和可重开的字幕工程。路线图各部分完成后一起发布。[候选说明](docs/RELEASE_NOTES.md) · [路线图](ROADMAP.md) · [版本记录](CHANGELOG.md)
 
 ![kok 我的作品，使用内置原创示例](docs/screenshots/works-zh.png)
 
@@ -39,11 +39,11 @@ kok 是 Windows 本地个人 Agent。把资料、约定和可编辑的成果放�
 
 ## 开始使用
 
-1. 下载 `kok-0.17.0-win-x64.zip` 和对应的 SHA-256 校验文件，完整解压后运行 `kok.exe`。[v0.17.0 Preview 下载](https://github.com/ChenShoukang/kok/releases/tag/v0.17.0)
+1. 下载已公开的 `kok-0.16.2-win-x64.zip` 和对应的 SHA-256 校验文件，完整解压后运行 `kok.exe`。[v0.16.2 下载](https://github.com/ChenShoukang/kok/releases/tag/v0.16.2)
 2. 首次选择**纯净模式**或**智能模式**；不配置 AI 也能使用本地基础功能。
 3. 从「我的作品」点「用示例试一次」写一份笔记，或在资料库导入自己的文件。
 
-需要 **Windows 10 / 11 x64 和 .NET Framework 4.8**。ZIP 内含 Electron 和 Node.js。旧版 WebView2 入口及依赖它的功能需要系统 WebView2 Runtime。当前为未签名的 **Preview 预览版**。[安装与升级](docs/help/getting-started/install.md)
+需要 **Windows 10 / 11 x64 和 .NET Framework 4.8**。v0.16.2 需要系统 WebView2 Runtime，v0.17.0 候选包内含 Electron 和 Node.js。[安装与升级](docs/help/getting-started/install.md)
 
 ## 本地使用，AI 由你选择
 
@@ -69,7 +69,7 @@ kok 是 Windows 本地个人 Agent。把资料、约定和可编辑的成果放�
 [帮助中心](docs/help/index.md) · [使用指南](docs/GUIDE.md) · [文档目录](docs/README.md) · [创作项目](docs/CREATIVE_PROJECTS_0.10.10.md) · [版本与局部改稿](docs/VERSIONS_0.10.11.md) · [无界面 CLI](docs/AGENT_CLI_0.10.7.md) · [扩展包](docs/PLUGINS_0.10.8.md) · [验证记录](docs/VALIDATION_0.16.3.md) · [路线图](ROADMAP.md)
 
 ```powershell
-npm ci --omit=optional
+npm ci
 .\build.ps1 -Test
 ```
 

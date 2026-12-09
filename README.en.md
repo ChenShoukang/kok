@@ -8,7 +8,7 @@ The top level is organized by what you are doing — Agent, My works and Library
 
 [Published releases](https://github.com/ChenShoukang/kok/releases) · [Help center (Chinese)](docs/help/index.md) · [User guide](docs/GUIDE.en.md) · [中文](README.md) · [Supported formats](docs/FORMATS.en.md)
 
-**v0.17.0 Preview** brings an Electron desktop app, recurring client reports, multi-size poster projects and resumable caption edits. [Release notes](docs/RELEASE_NOTES.md) · [Roadmap](ROADMAP.en.md) · [Changelog](CHANGELOG.en.md)
+**v0.17.0 is in development.** The candidate includes an Electron desktop app, recurring client reports, multi-size poster projects and resumable caption edits. Publication follows completion of the roadmap scope. [Candidate notes](docs/RELEASE_NOTES.md) · [Roadmap](ROADMAP.en.md) · [Changelog](CHANGELOG.en.md)
 
 ![kok library home with continue-watching rows, using bundled original samples](docs/screenshots/library-en.png)
 
@@ -39,11 +39,11 @@ See the [kok help center (Chinese)](docs/help/index.md) and the [user guide](doc
 
 ## Get started
 
-1. Download `kok-0.17.0-win-x64.zip` and its SHA-256 checksum. Extract the full ZIP and run `kok.exe`. [Download v0.17.0 Preview](https://github.com/ChenShoukang/kok/releases/tag/v0.17.0)
+1. Download the published `kok-0.16.2-win-x64.zip` and its SHA-256 checksum. Extract the full ZIP and run `kok.exe`. [Download v0.16.2](https://github.com/ChenShoukang/kok/releases/tag/v0.16.2)
 2. Choose **Pure** or **Smart**. Local essentials work without configuring AI.
 3. Explore the original samples or drop in your own files, then create a Space or save a Clip.
 
-Requires **Windows 10/11 x64 and .NET Framework 4.8**. The ZIP includes Electron and Node.js. The legacy WebView2 entry point and features that use it require the system WebView2 Runtime. This is an unsigned **Preview**.
+Requires **Windows 10/11 x64 and .NET Framework 4.8**. The v0.16.2 release uses the system WebView2 Runtime. The v0.17.0 candidate ZIP includes Electron and Node.js.
 
 ## Local by default, AI by choice
 
@@ -69,7 +69,7 @@ Choose light/dark themes, background and glass colors, bundled Smiley Sans/LXGW 
 [Help center (Chinese)](docs/help/index.md) · [User guide](docs/GUIDE.en.md) · [Documentation](docs/README.en.md) · [Creative projects](docs/CREATIVE_PROJECTS_0.10.10.md) · [Versions and revision](docs/VERSIONS_0.10.11.md) · [Agent CLI](docs/AGENT_CLI_0.10.7.md) · [Validation](docs/VALIDATION_0.16.3.md) · [Roadmap](ROADMAP.en.md)
 
 ```powershell
-npm ci --omit=optional
+npm ci
 .\build.ps1 -Test
 ```
 

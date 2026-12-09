@@ -2,11 +2,11 @@
 
 [中文](ROADMAP.md) · English
 
-> Updated 2026-12-09. kok is a **local Windows personal agent designed around how you work and the quality of what you deliver**. Return to your files, projects and deliverables to pick up where you left off. **v0.17.0 Preview** ships the core workflows in a portable Windows ZIP. [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
+> Updated 2026-12-09. kok is a **local Windows personal agent designed around how you work and the quality of what you deliver**. Return to your files, projects and deliverables to pick up where you left off. v0.17.0 is a local candidate. Public release follows completion of the remaining roadmap scope and package acceptance. [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
 
 ## Current priorities
 
-v0.17.0 covers the Electron ZIP, resuming from Agent Home, recurring client reports, image projects and caption delivery. Mark cells in existing Word and PowerPoint files to create linked copies, then repair worksheet and range references when needed. After the preview, follow the same five project leads over two real delivery cycles and broaden Office/WPS compatibility checks. Repeated manual steps will determine which web import or desktop export to build first in M5. [Pilot record and acceptance criteria (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md#两期试用记录)
+The local candidate covers the Electron ZIP, resuming from Agent Home, recurring client reports, image projects and caption delivery. Mark cells in existing Word and PowerPoint files to create linked copies, then repair worksheet and range references when needed. Continue the real report pilot, targeted browser and desktop tasks in M5, project integration in M7, and migration and release acceptance in M8. [Milestone acceptance (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
 
 ## Personal agent and design
 

@@ -1,6 +1,6 @@
 # kok changelog
 
-## v0.17.0 · Preview
+## v0.17.0 · Development candidate
 
 - The Windows ZIP launches the Electron desktop app. Projects and library data stay on this computer.
 - Resume recent projects from Agent Home. Weekly reports support spreadsheet links, change review, new editions, prior files and batch undo.

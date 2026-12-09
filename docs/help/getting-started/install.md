@@ -8,16 +8,16 @@ kok 是 Windows 桌面应用，解压已发布的 ZIP 即可运行，不需要�
 | --- | --- |
 | 操作系统 | Windows 10 / 11，x64 |
 | 运行库 | .NET Framework 4.8（Windows 10/11 通常已自带） |
-| 桌面内核 | Electron，已随 v0.17.0 ZIP 提供 |
+| 桌面内核 | 公开版 v0.16.2 使用系统 WebView2。v0.17.0 本地候选附 Electron |
 | 可选组件 | FFmpeg / FFprobe（音视频导出）、本地语音识别引擎、系统 OCR（扫描件文字） |
 
 v0.16.x 旧包和依赖 WebView2 的功能使用 Microsoft 的 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 ## 下载并运行
 
-1. 打开 GitHub 发布页下载 `kok-0.17.0-win-x64.zip` 和对应的 `.sha256` 校验文件。[v0.17.0 Preview](https://github.com/ChenShoukang/kok/releases/tag/v0.17.0)
+1. 打开 GitHub 发布页下载 `kok-0.16.2-win-x64.zip` 和对应的 `.sha256` 校验文件。[v0.16.2 Preview](https://github.com/ChenShoukang/kok/releases/tag/v0.16.2)
 2. 校验下载的 ZIP（可选）：将文件哈希与 `.sha256` 内容比较。
-3. 把完整 ZIP 解压到一个**可写目录**（例如 `D:\Apps\kok`）。运行时需要保留 `kok.exe` 旁的文件和 `resources` 目录。
+3. 把完整 ZIP 解压到一个**可写目录**（例如 `D:\Apps\kok`），保留 `kok.exe` 旁随包附带的文件和目录。
 4. 双击 `kok.exe` 启动。
 
 ## 首次启动

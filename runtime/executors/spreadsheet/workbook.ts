@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { open, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import ExcelJS, { type Cell, type Workbook, type Worksheet } from 'exceljs';
+import type { Cell, Workbook, Worksheet } from 'exceljs';
+import ExcelWorkbook from 'exceljs/lib/doc/workbook.js';
+import { FormulaType } from 'exceljs/lib/doc/enums.js';
 import { cellInput, recalculate } from './formula.ts';
 
 type Format = 'xlsx' | 'csv';
@@ -87,7 +89,7 @@ async function load(file: string, expected?: string): Promise<Source> {
   }
   const signature = hash(bytes);
   if (expected !== undefined && expected !== signature) throw new SpreadsheetConflict('Spreadsheet changed. Read it again and request a new approval.');
-  const workbook = new ExcelJS.Workbook();
+  const workbook = new ExcelWorkbook();
   if (format === 'xlsx') {
     await workbook.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   } else {
@@ -222,7 +224,7 @@ type WriteOptions = { sheet?: string; edits: unknown; format?: Format; signature
 export async function changeWorkbook(operation: 'create' | 'edit' | 'recalculate', file: string | undefined, options: WriteOptions) {
   const source = file === undefined ? undefined : await load(file, options.signature);
   const format = source?.format ?? spreadsheetFormat(options.format ?? 'xlsx');
-  const workbook = source?.workbook ?? new ExcelJS.Workbook();
+  const workbook = source?.workbook ?? new ExcelWorkbook();
   if (operation === 'recalculate' && format !== 'xlsx') throw new Error('CSV has no workbook formulas.');
   const name = options.sheet ?? 'Sheet1';
   if (!source && (typeof name !== 'string' || !name.trim() || name.length > 31 || /[:\\/?*[\]]/.test(name)
@@ -249,7 +251,7 @@ export async function changeWorkbook(operation: 'create' | 'edit' | 'recalculate
     workbook.eachSheet(ws => ws.eachRow(row => row.eachCell(cell => {
       const model = cell.model as { shareType?: string };
       if (model.shareType === 'array') throw new Error('This workbook contains array formulas.');
-      if (cell.formulaType === ExcelJS.FormulaType.Shared) shared.push({ cell, formula: cell.formula, result: cell.result });
+      if (cell.formulaType === FormulaType.Shared) shared.push({ cell, formula: cell.formula, result: cell.result });
     })));
     for (const { cell, formula, result } of shared) cell.value = { formula, result };
   }

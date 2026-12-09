@@ -2,9 +2,13 @@
 
 中文 · [English](TESTING.en.md) · [文档目录](README.md)
 
-**已发布版本为 v0.8.1 Preview。开发中的 [v0.8.2 验证](VALIDATION_0.8.2.md) 单独记录，不沿用旧版的测试数量。最新结果、复现命令和验证边界统一记录在 [v0.8.1 验证记录](VALIDATION_0.8.1.md)。** 本页保留早期版本的历史证据和通用检查步骤，下方的旧测试数量不代表当前版本。
+本页记录当前本地候选的验收方式，以及各版本的历史检查。[版本记录](help/reference/versions.md)
 
 自动检查通过说明已覆盖的路径能够工作，不代表所有 Windows 电脑、编码或 AI 服务都已验证。
+
+## v0.17.0 本地候选
+
+用 `package.ps1` 生成 Windows ZIP 和 SHA-256。`tools/test-package.ps1` 校验并解压 ZIP，从其中的 `kok.exe` 启动 Electron，覆盖首页、模式切换、周报、表格和海报等流程。脚本同时复核随包的 WebView2 原生入口。传入包含 FFmpeg 和 FFprobe 的目录时，可以从同一 ZIP 运行视频工程和字幕交付检查。发布以 [路线图各部分的完成状态](MILESTONES_0.17_TO_1.0.md) 和整包验收为准。
 
 ## v0.6.2 发布前检查
 
