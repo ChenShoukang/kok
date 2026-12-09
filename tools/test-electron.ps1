@@ -1,14 +1,16 @@
 param(
     [string[]]$Suites = @('ui', 'works-navigation', 'agent-home-layout', 'agent-reviews', 'agent-evidence', 'spreadsheet', 'spreadsheet-links', 'image-projects', 'image-agent'),
     [string]$AuditDirectory,
-    [string]$MediaToolsDirectory
+    [string]$MediaToolsDirectory,
+    [string]$Executable
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
-$electronExe = Join-Path $projectRoot 'shell\node_modules\electron\dist\electron.exe'
 $shellDir = Join-Path $projectRoot 'shell'
-if (-not (Test-Path -LiteralPath $electronExe)) { throw "Electron binary missing: $electronExe. Run 'node node_modules/electron/install.js' in shell/." }
-$bridgeExe = Join-Path $projectRoot 'dist\kok\kok-agent.exe'
+$electronExe = if ($Executable) { (Resolve-Path -LiteralPath $Executable).Path } else { Join-Path $shellDir 'node_modules\electron\dist\electron.exe' }
+if (-not (Test-Path -LiteralPath $electronExe)) { throw "Electron binary missing: $electronExe. Run npm ci in shell/." }
+$nativeRoot = if ($Executable) { Join-Path (Split-Path -Parent $electronExe) 'resources\kok' } else { Join-Path $projectRoot 'dist\kok' }
+$bridgeExe = Join-Path $nativeRoot 'kok-agent.exe'
 if (-not (Test-Path -LiteralPath $bridgeExe)) { throw "C# bridge binary missing: $bridgeExe. Run build.ps1 first." }
 
 $auditRoot = if ($AuditDirectory) { [IO.Path]::GetFullPath($AuditDirectory) } else { Join-Path $projectRoot ('test-output\electron-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) }
@@ -36,11 +38,16 @@ foreach ($suite in $Suites) {
 
     $previousAgentRuntime = $env:KOK_AGENT_RUNTIME
     $previousCdpEndpoint = $env:KOK_TEST_CDP_ENDPOINT
+    $previousFixtureRuntime = $env:KOK_TEST_RUNTIME
     $env:KOK_AGENT_RUNTIME = if ($suite -in @('agent-research', 'agent-foundation', 'agent-coding', 'agent-browser', 'agent-reviews', 'agent-evidence', 'agent-requirements', 'agent-requirement-change', 'spreadsheet', 'spreadsheet-links', 'image-agent', 'video-projects')) { 'research' } else { 'native' }
     $chromiumProfile = Join-Path $profile 'chromium'
     $portFile = Join-Path $chromiumProfile 'DevToolsActivePort'
-    $process = Start-Process -FilePath $electronExe -ArgumentList @('--remote-debugging-port=0', ('--user-data-dir="' + $chromiumProfile + '"'), ('"' + $shellDir + '"'), '--kok-debug', '--test-silent', '--data-dir', ('"' + $profile + '"')) -PassThru -WindowStyle Hidden
+    $arguments = @('--remote-debugging-port=0', ('--user-data-dir="' + $chromiumProfile + '"'))
+    if (!$Executable) { $arguments += '"' + $shellDir + '"' }
+    $arguments += @('--kok-debug', '--test-silent', '--data-dir', ('"' + $profile + '"'))
+    $process = Start-Process -FilePath $electronExe -ArgumentList $arguments -PassThru -WindowStyle Hidden
     $env:KOK_TEST_PROFILE = $profile
+    $env:KOK_TEST_RUNTIME = Join-Path $nativeRoot 'runtime\research'
     try {
         $ready = $false
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
@@ -66,6 +73,7 @@ foreach ($suite in $Suites) {
     } finally {
         $env:KOK_AGENT_RUNTIME = $previousAgentRuntime
         $env:KOK_TEST_CDP_ENDPOINT = $previousCdpEndpoint
+        $env:KOK_TEST_RUNTIME = $previousFixtureRuntime
         Remove-Item Env:KOK_TEST_PROFILE -ErrorAction SilentlyContinue
         try {
             $owned = Get-Process -Id $process.Id -ErrorAction SilentlyContinue

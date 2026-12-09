@@ -1,14 +1,14 @@
 # kok · 个人 AI Agent 工作台
 
-**说出目标，交给 Agent。**
+**打开手头的项目，接着做下一版。**
 
-从一个想法开始，让 Agent 帮你规划、整理、写作并生成可继续编辑的成果；在“我的作品”里继续草稿、项目与素材；也可以在资料库独立看视频、听音乐、阅读文档和电子书，保留进度与收藏。
+kok 是 Windows 本地个人 Agent。把资料、约定和可编辑的成果放在同一个项目里。下次换了源表，从首页打开项目，核对变化并交付新版。资料库还可以独立看视频、听音乐、读文档和电子书，保留进度与收藏。
 
 一级入口按使用场景组织为 Agent、我的作品和资料库，文件类型和工具留在各自区域内部。见[Agent 首页与交互](docs/AGENT_HOME_UI.md)和[功能结构](docs/CREATION_PRODUCT_FLOW.md)。
 
 [下载已发布版本](https://github.com/ChenShoukang/kok/releases) · [帮助中心](docs/help/index.md) · [使用指南](docs/GUIDE.md) · [English](README.en.md) · [格式支持](docs/FORMATS.md)
 
-**v0.17 开发中，暂不发布。** `v0.16.3-baseline` 已冻结为基线；当前按[新路线图（v0.17 → v1.0）](ROADMAP.md)与[M0–M8 里程碑清单](docs/MILESTONES_0.17_TO_1.0.md)推进代码瘦身、Electron 新壳切换与多领域 TypeScript 执行器建设。[历史验证记录](docs/VALIDATION_0.16.3.md) · [版本记录](CHANGELOG.md)
+**v0.17.0 Preview** 带来 Electron 桌面版、持续更新的客户周报、多尺寸海报工程和可重开的字幕工程。[版本说明](docs/RELEASE_NOTES.md) · [路线图](ROADMAP.md) · [版本记录](CHANGELOG.md)
 
 ![kok 我的作品，使用内置原创示例](docs/screenshots/works-zh.png)
 
@@ -32,17 +32,18 @@
 | AI 翻译与内容助手 | 选词解释、文档左右对照 / 仅译文、对应格式副本、多文件对比、笔记回顾；视频字幕翻译与字幕目录，也可配置语音识别生成字幕 |
 | Agent 与配方 | 限定资料范围后检索、阅读、整理、写笔记或创建文档 / 演示；修改先审核。内置指令技能与用量限制；配方串联读取、摘要、笔记和演示，活动与历史展示进度和可撤销修改 |
 | 我的作品 | 新建文档 / 演示文稿；继续编辑在 kok 中新建或修改过的内容；进入项目空间、素材摘录、创作配方；从已有视频、音频、PDF、文档开始剪辑或页面整理；成品导出后仍在资料库直接欣赏 |
+| 持续交付 | 周报项目重开后换入新表格，逐项预览 Word、PPT 数字和图表的变化；保留上期文件，支持整批撤销。已有 Word、PPT 可以用单元格标记生成联动副本 |
 | 视频下载 | Bilibili / YouTube / 抖音适配、通用网页与直链；资源选择、队列、续传、登录会话与下载后入库，分轨 / 流媒体合并使用可选组件 |
 
 完整操作、编辑导出范围和常见使用场景见[kok 帮助中心](docs/help/index.md)与[使用指南](docs/GUIDE.md)。
 
 ## 开始使用
 
-1. 下载 `kok-0.16.2-win-x64.zip` 和对应的 SHA-256 校验文件，完整解压后运行 `kok.exe`。[v0.16.2 公开下载](https://github.com/ChenShoukang/kok/releases/tag/v0.16.2)
+1. 下载 `kok-0.17.0-win-x64.zip` 和对应的 SHA-256 校验文件，完整解压后运行 `kok.exe`。[v0.17.0 Preview 下载](https://github.com/ChenShoukang/kok/releases/tag/v0.17.0)
 2. 首次选择**纯净模式**或**智能模式**；不配置 AI 也能使用本地基础功能。
 3. 从「我的作品」点「用示例试一次」写一份笔记，或在资料库导入自己的文件。
 
-需要 **Windows 10 / 11 x64、.NET Framework 4.8、[WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)**。研究内核所需的 Node.js 随包提供，无需另行安装 Node.js 或 .NET SDK。当前是未签名的 **Preview 预览版**。
+需要 **Windows 10 / 11 x64 和 .NET Framework 4.8**。ZIP 内含 Electron 和 Node.js。旧版 WebView2 入口及依赖它的功能需要系统 WebView2 Runtime。当前为未签名的 **Preview 预览版**。[安装与升级](docs/help/getting-started/install.md)
 
 ## 本地使用，AI 由你选择
 
@@ -60,7 +61,7 @@
 
 - **收录不搬动原件，移除记录不删除原件。** 普通索引、笔记和历史使用本地 SQLite；备份索引不等于备份原文件。
 - 私密文件夹保护应用内记录，**不会加密原文件**，也不会追溯加密此前独立 AI 历史、导出或外部备份。密码无法找回。[私密与备份说明](docs/MODES.md)。
-- 播放依赖 WebView2 / 系统支持的实际编码，未内置独立解码器；扫描 PDF 可按需使用本机 Windows OCR，不处理 DRM。[格式清单](docs/FORMATS.md)。
+- 播放取决于内核和系统支持的编码。扫描 PDF 可按需使用本机 Windows OCR。[格式清单](docs/FORMATS.md)。
 - PPTX 与导入文档提供基础编辑；DOCX / EPUB 编辑重建简洁正文，编辑过的 PDF 画布页面导出为图像。音视频导出 / 合并和本地语音识别需要额外组件；网站下载适配也有范围限制。[编辑与组件说明](docs/GUIDE.md#编辑导出与可选组件)。
 
 ## 文档与开发

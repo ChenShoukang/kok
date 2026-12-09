@@ -338,7 +338,7 @@ async function verifyCancelledPreview(page, profile, previewId) {
 }
 
 async function verifyPackagedFrame(encoder, source) {
-  const runtime = path.resolve('dist/kok/runtime/research');
+  const runtime = path.resolve(process.env.KOK_TEST_RUNTIME || 'dist/kok/runtime/research');
   const job = execute(path.join(runtime, 'node.exe'), [path.join(runtime, 'video.cjs')], options);
   job.child.stdin.end(JSON.stringify({ operation: 'frame', input: { encoder, source, seconds: 7 } }) + '\n');
   const { stdout } = await job;

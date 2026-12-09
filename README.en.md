@@ -1,14 +1,14 @@
 # kok · A personal AI agent workspace
 
-**Describe your goal. Work with Agent.**
+**Open your project and pick up the next delivery.**
 
-Start with an idea and let Agent help plan, organize, write and create editable results; continue drafts, projects and material in **My works**; or use the library on its own to watch videos, listen to music and read documents and books with progress and favorites.
+kok is a local personal agent for Windows. Keep source files, project preferences and editable work together. When your data changes, reopen the project, review the differences and deliver the next edition. The library also keeps your progress and favorites for videos, music, documents and books.
 
 The top level is organized by what you are doing — Agent, My works and Library — while file types and tools live inside those areas. See [Agent home and interactions](docs/AGENT_HOME_UI.md) and [the product structure](docs/CREATION_PRODUCT_FLOW.md).
 
 [Published releases](https://github.com/ChenShoukang/kok/releases) · [Help center (Chinese)](docs/help/index.md) · [User guide](docs/GUIDE.en.md) · [中文](README.md) · [Supported formats](docs/FORMATS.en.md)
 
-**v0.17 is in active development and unpublished.** `v0.16.3-baseline` is tagged as the frozen baseline; work now follows the [v0.17 → v1.0 roadmap](ROADMAP.en.md) and [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md) covering codebase slimming, the Electron shell transition and multi-domain TypeScript executors. [v0.16.3 validation](docs/VALIDATION_0.16.3.md) · [Changelog](CHANGELOG.en.md)
+**v0.17.0 Preview** brings an Electron desktop app, recurring client reports, multi-size poster projects and resumable caption edits. [Release notes](docs/RELEASE_NOTES.md) · [Roadmap](ROADMAP.en.md) · [Changelog](CHANGELOG.en.md)
 
 ![kok library home with continue-watching rows, using bundled original samples](docs/screenshots/library-en.png)
 
@@ -32,17 +32,18 @@ The top level is organized by what you are doing — Agent, My works and Library
 | AI translation and file chat | Selected-text explanations, side-by-side or translation-only documents, matching-format copies, multi-file comparison and note review; subtitle translation/outlines and separately configured speech recognition |
 | Agent and Recipes | Scoped search/read, organization, notes and new documents/presentations, with review before changes; instruction skills and usage limits; Recipes connect reading, summaries, notes and slides, with activity and operation history |
 | My works | Create documents or presentations; continue editing content created or modified in kok; open project spaces, saved clips and creative recipes; start editing existing videos, audio, PDFs or documents; exported results remain playable in the library |
+| Recurring deliveries | Replace a workbook, review changes across Word and PowerPoint, keep previous editions and undo a delivery together. Add cell markers to reuse an existing Word or PowerPoint file as a linked copy. |
 | Video downloads | Bilibili/YouTube/Douyin adapters, generic pages and direct links, source selection, queues, resume, sign-in sessions and import; optional components merge split tracks and streams |
 
 See the [kok help center (Chinese)](docs/help/index.md) and the [user guide](docs/GUIDE.en.md) for workflows, editing/export scope and practical examples.
 
 ## Get started
 
-1. Download `kok-0.16.2-win-x64.zip` and its SHA-256 checksum. Extract the full ZIP and run `kok.exe`. [Download v0.16.2](https://github.com/ChenShoukang/kok/releases/tag/v0.16.2)
+1. Download `kok-0.17.0-win-x64.zip` and its SHA-256 checksum. Extract the full ZIP and run `kok.exe`. [Download v0.17.0 Preview](https://github.com/ChenShoukang/kok/releases/tag/v0.17.0)
 2. Choose **Pure** or **Smart**. Local essentials work without configuring AI.
 3. Explore the original samples or drop in your own files, then create a Space or save a Clip.
 
-Requires **Windows 10/11 x64, .NET Framework 4.8 and [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)**. Node.js and the .NET SDK are not required to run the app. This is an unsigned **Preview**.
+Requires **Windows 10/11 x64 and .NET Framework 4.8**. The ZIP includes Electron and Node.js. The legacy WebView2 entry point and features that use it require the system WebView2 Runtime. This is an unsigned **Preview**.
 
 ## Local by default, AI by choice
 
@@ -60,7 +61,7 @@ Choose light/dark themes, background and glass colors, bundled Smiley Sans/LXGW 
 
 - **Importing references originals; removing an entry does not delete its file.** The ordinary index, notes and history use local SQLite. An index backup is not a backup of source files.
 - The private folder protects application records; **original files are not encrypted**. Earlier independent AI history, exports and external backups are not retroactively encrypted. Lost passwords cannot be recovered. See [privacy and backups](docs/MODES.en.md).
-- Playback depends on codecs supported by WebView2/the system; no separate decoder engine is bundled. Scanned PDFs support optional offline Windows OCR and DRM is not decrypted. See [formats](docs/FORMATS.en.md).
+- Playback depends on codecs supported by the browser engine and the system. Scanned PDFs support optional Windows OCR. See [formats](docs/FORMATS.en.md).
 - PPTX/imported-document editing is basic. DOCX/EPUB editing rebuilds simple body text; canvas-edited PDF pages export as images. Media export/merging and local speech recognition need extra components; website download coverage has limits. See [editing and components](docs/GUIDE.en.md#editing-exports-and-optional-components).
 
 ## Documentation and development

@@ -1,5 +1,7 @@
 # Third-party notices
 
+Starting with v0.17.0, the Windows archive bundles Electron. Its version is pinned in [the shell lockfile](shell/package-lock.json). `ELECTRON-LICENSE.txt` and `LICENSES.chromium.html` in the extracted archive contain the upstream notices.
+
 The research kernel added in v0.13.0 redistributes Node.js and a bundled JavaScript
 worker using Deep Agents, LangGraph, LangChain and their dependencies. Exact
 versions and hashes are recorded in `runtime/research/manifest.json` in the

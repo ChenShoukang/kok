@@ -22,14 +22,14 @@ if (silentTest) {
 }
 
 const repoRoot = path.resolve(__dirname, '..');
-const distDir = path.join(repoRoot, 'dist', 'kok');
-const uiRoot = fs.existsSync(path.join(distDir, 'ui', 'index.html'))
-  ? path.join(distDir, 'ui')
-  : path.join(repoRoot, 'ui');
+const distDir = app.isPackaged ? path.join(process.resourcesPath, 'kok') : path.join(repoRoot, 'dist', 'kok');
+const builtUi = path.join(distDir, 'ui');
+const uiRoot = app.isPackaged || fs.existsSync(path.join(builtUi, 'index.html')) ? builtUi : path.join(repoRoot, 'ui');
 const bridgeExecutable = path.join(distDir, 'kok-agent.exe');
 const daemonEntry = path.join(distDir, 'runtime', 'research', 'daemon.mjs');
 const spreadsheetEntry = path.join(distDir, 'runtime', 'research', 'spreadsheet.cjs');
-const dataDir = path.resolve(readArg('--data-dir') || path.join(distDir, 'data'));
+const portableRoot = app.isPackaged ? path.dirname(process.execPath) : distDir;
+const dataDir = path.resolve(readArg('--data-dir') || path.join(portableRoot, 'data'));
 
 const MEDIA_CHUNK_LIMIT = 4 * 1024 * 1024;
 const MIME_TYPES = {

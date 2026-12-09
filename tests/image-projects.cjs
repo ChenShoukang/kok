@@ -8,7 +8,7 @@ const { chromium } = require('./browser.cjs');
 async function main() {
   assert(process.env.KOK_TEST_PROFILE, 'Run tools/test-electron.ps1 -Suites image-projects.');
   const profile = path.resolve(process.env.KOK_TEST_PROFILE);
-  const runtime = path.resolve('dist/kok/runtime/research');
+  const runtime = path.resolve(process.env.KOK_TEST_RUNTIME || 'dist/kok/runtime/research');
   assert(require.resolve('sharp', { paths: [runtime] }).startsWith(path.join(runtime, 'node_modules') + path.sep));
   const originals = [];
   for (let index = 0; index < 12; index++) {

@@ -1,5 +1,13 @@
 # kok changelog
 
+## v0.17.0 · Preview
+
+- The Windows ZIP launches the Electron desktop app. Projects and library data stay on this computer.
+- Resume recent projects from Agent Home. Weekly reports support spreadsheet links, change review, new editions, prior files and batch undo.
+- Reuse an existing Word or PowerPoint file through cell markers, and adjust worksheet names and ranges before creating an edition.
+- Image projects support batch work and targeted revisions to poster variants. Video projects support caption translation, segment rendering, SRT export and MP4 with burned-in captions.
+- [Installation and release scope](docs/RELEASE_NOTES.md)
+
 ## v0.16.3 · In development, unpublished
 
 - Publication is on hold at the user's request. The main branch disables publishing while the [v0.16 completion checklist](docs/archive/V016_COMPLETION_CHECKLIST.md) is implemented and verified.
