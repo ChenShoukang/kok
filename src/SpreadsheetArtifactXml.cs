@@ -149,16 +149,62 @@ namespace kok {
             public SpreadsheetDependency[] bindings;
         }
 
+        const string TemplateMarkerHelp = "请在同一段文字中完整粘贴标记，例如 {{sheet:Sheet1!B4}}。";
+
+        static void JoinTemplateMarkers(XElement xml, XNamespace ns) {
+            foreach (var parent in xml.Descendants(ns + "r").Select(run => run.Parent).Distinct().ToArray()) {
+                var group = new List<XElement>();
+                foreach (var run in parent.Elements().ToArray()) {
+                    var value = run.Name == ns + "r" ? run.Element(ns + "t") : null;
+                    if (value != null && run.Elements().All(child => child == value || child.Name == ns + "rPr")) group.Add(run);
+                    else if (run.Name == ns + "pPr" || run.Name == W + "proofErr") continue;
+                    else {
+                        JoinTemplateMarkers(group, ns);
+                        group.Clear();
+                    }
+                }
+                JoinTemplateMarkers(group, ns);
+            }
+        }
+
+        static void JoinTemplateMarkers(List<XElement> runs, XNamespace ns) {
+            if (runs.Count < 2) return;
+            string text = String.Concat(runs.Select(run => run.Element(ns + "t").Value));
+            if (!ContainsTokens(text)) return;
+            if (ContainsTokens(TemplateToken.Replace(text, ""))) throw new FormatException(TemplateMarkerHelp);
+            var matches = TemplateToken.Matches(text);
+            int offset = 0, next = 0;
+            foreach (var run in runs) {
+                int end = offset + run.Element(ns + "t").Value.Length;
+                int cursor = offset;
+                var pieces = new List<XElement>();
+                while (next < matches.Count && matches[next].Index < end) {
+                    var marker = matches[next];
+                    if (cursor < marker.Index) pieces.Add(TextRun(run, ns, text.Substring(cursor, marker.Index - cursor)));
+                    if (marker.Index >= offset) pieces.Add(TextRun(run, ns, marker.Value));
+                    cursor = marker.Index + marker.Length;
+                    if (cursor > end) break;
+                    next++;
+                }
+                if (cursor != offset) {
+                    if (cursor < end) pieces.Add(TextRun(run, ns, text.Substring(cursor, end - cursor)));
+                    run.ReplaceWith(pieces);
+                }
+                offset = end;
+            }
+        }
+
         static List<TextSlot> FindTokens(XElement xml, bool document, string templateSourceId) {
             var ns = document ? W : A;
             var pattern = templateSourceId == null ? Token : TemplateToken;
+            if (templateSourceId != null) JoinTemplateMarkers(xml, ns);
             var result = new List<TextSlot>();
             foreach (var node in xml.Descendants(ns + "t").Where(node => ContainsTokens(node.Value))) {
                 var text = node.Value;
                 var matches = pattern.Matches(text).Cast<Match>().ToArray();
                 if (matches.Length == 0 || ContainsTokens(pattern.Replace(text, "")) || node.Parent.Name != ns + "r"
                     || node.Parent.Elements().Any(element => element.Name != ns + "rPr" && element != node)) {
-                    if (templateSourceId != null) throw new FormatException("请在同一文本样式中完整粘贴标记，例如 {{sheet:Sheet1!B4}}。");
+                    if (templateSourceId != null) throw new FormatException(TemplateMarkerHelp);
                     throw new FormatException("Use an intact spreadsheet reference such as {{sheet:itemId!Sheet1!B4}}.");
                 }
                 var segments = new string[matches.Length + 1];

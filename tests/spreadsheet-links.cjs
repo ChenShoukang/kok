@@ -34,7 +34,7 @@ async function verifyExistingTemplates(page, cdp, folder, sourceId) {
   const presentation = new PptxGenJS();
   const slide = presentation.addSlide();
   slide.background = { color: '173854' };
-  slide.addText('阶段金额 {{sheet:预算!B4}} 元', { x: 1.2, y: 2.1, w: 7, h: 1, color: 'D9EEE6', fontSize: 30 });
+  slide.addText(['阶段金额 {{sheet:', '预算', '!B4}} 元'].map(text => ({ text })), { x: 1.2, y: 2.1, w: 7, h: 1, color: 'D9EEE6', fontSize: 30 });
   slide.addNotes('下周复核的演讲备注');
   await presentation.writeFile({ fileName: slidesPath });
 

@@ -53,7 +53,8 @@ namespace kok {
             if (manifest == null) throw new FormatException("请在 Word 正文或 PowerPoint 幻灯片中放入 {{sheet:Sheet1!B4}} 形式的标记。");
             return new ProjectTemplatePlan { template = template, source = source, projectBefore = projectBefore,
                 hash = hash, bytes = bytes, manifest = manifest,
-                signature = StudyHash(new { projectBefore, template.id, hash, bindings = BindingSignature(manifest.dependencies) }) };
+                signature = StudyHash(new { projectId = project.id, project.members, project.artifacts, template.id, template.name, hash,
+                    bindings = BindingSignature(manifest.dependencies) }) };
         }
 
         internal object PreviewProjectTemplate(Dictionary<string, object> args, CancellationToken token) {
