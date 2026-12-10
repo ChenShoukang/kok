@@ -34,11 +34,15 @@ namespace kok {
         }
 
         Entry InsertAgentFile(string stage, string name, string format, string operationId, string source, string module, string kind, bool ownedDocument,
-            string videoProjectId = null, string videoProjectVersion = null) {
+            string videoProjectId = null, string videoProjectVersion = null, string collection = null, CaptureOrigin origin = null) {
             var item = PlaceManagedFile(stage, name, format, operationId, kind, ownedDocument);
+            if (collection != null) item.collection = collection;
+            item.sourceInfo = origin;
+            bool addCollection = !String.IsNullOrEmpty(collection) && !Db.collections.Contains(collection);
             Operation operation = null;
             Db.items.Add(item);
             try {
+                if (addCollection) Db.collections.Add(collection);
                 operation = TrackCreatedOperation(item, operationId, source, module);
                 operation.videoProjectId = videoProjectId;
                 operation.videoProjectVersion = videoProjectVersion;
@@ -47,6 +51,7 @@ namespace kok {
             } catch {
                 if (operation != null) OperationRows.Remove(operation);
                 Db.items.Remove(item);
+                if (addCollection) Db.collections.Remove(collection);
                 File.Delete(item.path);
                 throw;
             }

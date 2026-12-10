@@ -10,8 +10,8 @@ using System.Collections.Generic;
 using System.Windows.Forms;
 using System.Diagnostics;
 namespace kok {
- public sealed class CaptureOrigin {public string url="",captured="",kind="",fingerprint="";}
- public sealed class CaptureRequest {public string title="",text="",url="",imageBase64="";}
+ public sealed class CaptureOrigin {public string url="",captured="",kind="",fingerprint="";public string contentHash;}
+ public sealed class CaptureRequest {public string title="",text="",url="",imageBase64="";public string[][] table;}
  public sealed class PortableFile {public string itemId,file,sha256;public long size;}
  public sealed class PortableLibrary {
   public string format="kok.portable",created,producer;public int version=2;
@@ -62,10 +62,11 @@ namespace kok {
     }restored.Db.collections=data.collections;restored.Db.collectionLogos=data.collectionLogos;restored.Db.workspace=data.workspace;restored.Db.settings=new Dictionary<string,object>{{"appMode","pure"}};restored.Save(false,null,new string[0],true);token.ThrowIfCancellationRequested();Directory.Move(stage,target);moved=true;lock(gate)RestoredLibraryDirectory=target;return new{restored=true,items=data.items.Count,missing,directory=target};}
    }finally{if(!moved&&Directory.Exists(stage)&&Below(stage,parent)&&Path.GetFileName(stage).StartsWith(Path.GetFileName(target)+".restore-",StringComparison.Ordinal))Directory.Delete(stage,true);}
   }
-  internal sealed class PreparedCapture {internal CaptureRequest request;internal byte[] image;internal string fingerprint;}
+  internal sealed class PreparedCapture {internal CaptureRequest request;internal byte[] image,workbook;internal string fingerprint;}
   internal static PreparedCapture PrepareCapture(CaptureRequest request,CancellationToken token){
    token.ThrowIfCancellationRequested();
    if(request==null||request.title==null||request.title.Length>200||request.text==null||request.text.Length>200000||request.url==null||request.url.Length>4000||request.imageBase64==null||request.imageBase64.Length>16*1024*1024)throw new InvalidDataException("Capture is empty or exceeds its size limit.");
+   if(request.table!=null)return PrepareWebTable(request,token);
    request=new CaptureRequest{title=request.title,text=request.text,url=request.url,imageBase64=request.imageBase64};
    if(request.url!=""){Uri uri;if(!Uri.TryCreate(request.url,UriKind.Absolute,out uri)||!new[]{"http","https"}.Contains(uri.Scheme)||uri.UserInfo!="")throw new InvalidDataException("Capture source must be an HTTP or HTTPS URL.");}
    if(String.IsNullOrWhiteSpace(request.text)&&request.url==""&&request.imageBase64=="")throw new InvalidDataException("Capture has no content.");
@@ -84,8 +85,12 @@ namespace kok {
   internal Entry CapturePrepared(PreparedCapture ready){
    EnsureNormalContent();var request=ready.request;string fingerprint=ready.fingerprint;
    lock(gate){
-    var existing=Db.items.FirstOrDefault(e=>e.sourceInfo!=null&&e.sourceInfo.fingerprint==fingerprint||e.agentOperationId==fingerprint.Substring(0,32));if(existing!=null)return existing;
+    var existing=ready.workbook==null
+     ?Db.items.FirstOrDefault(e=>e.sourceInfo!=null&&e.sourceInfo.fingerprint==fingerprint||e.agentOperationId==fingerprint.Substring(0,32))
+     :Db.items.FirstOrDefault(e=>IsCurrentWebCapture(e,fingerprint));
+    if(existing!=null)return existing;
     string title=String.IsNullOrWhiteSpace(request.title)?"Capture "+DateTime.Now.ToString("yyyy-MM-dd HHmmss"):request.title.Trim();title=String.Concat(title.Select(ch=>Path.GetInvalidFileNameChars().Contains(ch)?'_':ch)).Trim().TrimEnd('.');if(title.Length>100)title=title.Substring(0,100);if(title==""||System.Text.RegularExpressions.Regex.IsMatch(title,@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase))title="Capture "+title;
+    if(ready.workbook!=null)return SaveWebTable(ready,title);
     Entry result;
     if(ready.image!=null){string folder=Path.Combine(DataDir,"captures");Directory.CreateDirectory(folder);string file=Path.Combine(folder,Guid.NewGuid().ToString("N")+".png");File.WriteAllBytes(file,ready.image);try{Import(new[]{file},null);result=Db.items.First(e=>e.path==file);}catch{if(!Db.items.Any(e=>e.path==file)&&File.Exists(file))File.Delete(file);throw;}result.name=title;result.collection="Inbox";result.notes=request.text;}
     else result=CreateDocument(title,"md","Inbox",(request.url==""?"":"Source: ["+request.url.Replace("]","%5D")+"]("+request.url.Replace(")","%29")+")\n\n")+request.text,fingerprint.Substring(0,32),"capture");

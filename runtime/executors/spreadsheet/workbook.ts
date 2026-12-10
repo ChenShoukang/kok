@@ -221,6 +221,37 @@ function normalizedEdits(edits: unknown, format: Format): Edit[] {
 
 type WriteOptions = { sheet?: string; edits: unknown; format?: Format; signature?: string; output?: string };
 
+function capturedCell(text: string, header: boolean): string | number | null {
+  if (!text) return null;
+  const plain = text.replace(/,/g, '');
+  const decimal = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+  const grouped = /^-?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
+  if (header || (!decimal.test(text) && !grouped.test(text)) || plain.replace(/[^\d]/g, '').length > 15) return text;
+  const value = Number(plain);
+  return Number.isFinite(value) ? value : text;
+}
+
+export async function capturedWorkbook(input: unknown) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 500) throw new Error('Choose a table with 1–500 rows.');
+  const width: number = Array.isArray(input[0]) ? input[0].length : 0;
+  if (!width || width > 64) throw new Error('Choose a table with 1–64 columns.');
+  const workbook = new ExcelWorkbook();
+  const sheet = workbook.addWorksheet('Sheet1');
+  let count = 0;
+  for (const [index, row] of input.entries()) {
+    if (!Array.isArray(row) || row.length !== width) throw new Error('The table rows must have the same width.');
+    sheet.addRow(row.map((cell: unknown) => {
+      if (typeof cell !== 'string' || cell.length > 2000) throw new Error('A table cell exceeds the text limit.');
+      count += cell.length;
+      if (count > 180000) throw new Error('The table exceeds the text limit.');
+      return capturedCell(cell, index === 0);
+    }));
+  }
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+  if (buffer.length > 1024 * 1024) throw new Error('The captured spreadsheet exceeds 1 MiB.');
+  return buffer.toString('base64');
+}
+
 export async function changeWorkbook(operation: 'create' | 'edit' | 'recalculate', file: string | undefined, options: WriteOptions) {
   const source = file === undefined ? undefined : await load(file, options.signature);
   const format = source?.format ?? spreadsheetFormat(options.format ?? 'xlsx');

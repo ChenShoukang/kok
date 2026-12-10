@@ -6,7 +6,7 @@
 
 ## Current priorities
 
-The local candidate covers the Electron ZIP, resuming from Agent Home, recurring client reports, image projects and caption delivery. Mark cells in existing Word and PowerPoint files to create linked copies, then repair worksheet and range references when needed. Continue the real report pilot, targeted browser and desktop tasks in M5, project integration in M7, and migration and release acceptance in M8. [Milestone acceptance (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
+The local candidate covers resuming from Agent Home, recurring client reports, image projects and caption delivery. Reports can reuse existing Word and PowerPoint files or use a spreadsheet captured from the current page with the paired browser extension. The remaining work includes the report pilot, desktop export in M5, project integration in M7, and migration and release acceptance in M8. [Milestone acceptance (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
 
 ## Personal agent and design
 
@@ -32,7 +32,7 @@ Version labels and durations in the table come from the original estimates. The 
 | **M2 · v0.17.0 Spreadsheets & Data** (2–3 wks) | Read/write XLSX/CSV, formula recalculation (IronCalc), editable PPT charts; updating a source table refreshes linked figures in reports and slides | Migrate `AgentCalculator` and doc/PPT export helpers |
 | **M3 · v0.19 Image & Poster** (3 wks) | TS + `sharp` executor (crop, rotate, color, text layers, multi-size export, batching), reopenable project files, optional image-generation adapter; preview + parameter panel only | All-TS executor; no full manual photo editor |
 | **M4 · v0.20 Video, Captions & Speech** (4–5 wks) | FFprobe indexing → timeline JSON → compiled FFmpeg commands → proxy preview → render; wire speech recognition as Agent tools (generate, translate, burn/sidecar captions) | Migrate `MediaSequence`, `Subtitles`, `Speech`, `VideoFrame` |
-| **M5 · v0.21 Browser & Computer Use** (4 wks) | Import tabular data from an approved web source when pilot users repeatedly need it. Add Windows UIA for a specific desktop export observed in their work | Migrate `AgentBrowser`, `AgentWeb` and `AgentVision` as each workflow needs them |
+| **M5 · v0.21 Browser & Computer Use** (4 wks) | Preview and save a table from the current page with the paired extension. Verify capture on pilot users' sites and add Windows UIA for a specific desktop export observed in their work | Migrate `AgentBrowser`, `AgentWeb` and `AgentVision` as each workflow needs them |
 | **M7 · v0.23 Cross-domain & Kernel Convergence** (3 wks) | Extend the links piloted in weekly reports to other deliverables and flag affected outputs when a source changes | Finish the remaining `Agent*.cs` migration and retire `AgentLegacyRuntime`, `LegacyBridge` and the legacy WebView2 host |
 | **M8 · v1.0 Release Readiness** (3–4 wks) | Migrate SQLite, encrypted logs and DPAPI credentials to Electron `safeStorage`; one full ~40-case per-domain live evaluation; installer, auto-update and docs | C# remains a minimal Windows native helper only |
 

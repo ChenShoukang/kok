@@ -25,6 +25,107 @@ async function chartParts(bytes, expectedType) {
   return { packageFile, chartXml, slideXml, workbook: workbook.getWorksheet('Sheet1') };
 }
 
+async function verifyWebTableEdition(page, { projectId, sourceId }) {
+  const { inspectPageTables } = await import('../browser-extension/table-capture.mjs');
+  await page.evaluate(() => {
+    const fixture = document.createElement('section');
+    fixture.id = 'web-table-fixture';
+    fixture.style.cssText = 'position:fixed;left:-2000px;top:0;width:600px';
+    fixture.innerHTML = `<table hidden><caption>隐藏表</caption><tr><td>skip</td></tr></table>
+      <table><caption>其他项目</caption><tr><td>示例</td></tr></table>
+      <table><caption>晨湾项目预算</caption>
+        <thead><tr><th>项目</th><th>金额</th><th colspan="2">备注</th></tr></thead>
+        <tbody><tr style="display:none"><td>隐藏行</td><td>900</td></tr>
+          <tr><td>纸张</td><td>45</td><td rowspan="2">0012</td><td>=2+2</td></tr>
+          <tr><td>装订</td><td>30</td><td>需复核</td></tr>
+          <tr><td>合计</td><td>75</td><td></td><td></td></tr></tbody></table>`;
+    document.body.append(fixture);
+  });
+  const catalog = await page.evaluate(inspectPageTables);
+  assert.deepEqual(catalog.labels, ['其他项目', '晨湾项目预算']);
+  const table = await page.evaluate(inspectPageTables, 1);
+  assert.deepEqual(table.rows, [['项目','金额','备注',''],['纸张','45','0012','=2+2'],['装订','30','','需复核'],['合计','75','','']]);
+  await page.evaluate(() => document.querySelector('#web-table-fixture').remove());
+
+  await page.evaluate(async () => {
+    if ($('#small-dialog').open) await closeSmall();
+    navigate('works');
+  });
+  await page.locator(`[data-project-card="${projectId}"] [data-project-open]`).press('Enter');
+  await page.locator('[data-project-report-new]').press('Enter');
+  const form = page.locator('[data-project-report-form]');
+  await form.locator('[name=label]').fill('网页预算第 2 周');
+  const nextSource = form.locator('[name=nextSourceId]');
+  await nextSource.selectOption(sourceId);
+
+  const connection = await page.evaluate(async () => {
+    await native('libraryAccessConfigure', { capture: true, read: false, ids: [] });
+    return native('libraryAccessConnection');
+  });
+  const capture = { title: table.caption, url: 'https://client.example/projects/weekly?session=fixture#budget', table: table.rows };
+  const sendCapture = (request, token = connection.captureToken) => fetch(connection.captureUrl, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token, origin: 'chrome-extension://kok-fixture' },
+    body: JSON.stringify(request)
+  });
+  try {
+    assert.equal((await sendCapture(capture, 'unpaired-fixture')).status, 403);
+    assert.equal((await sendCapture({ ...capture, table: [['有效'], []] })).status, 400);
+    const response = await sendCapture(capture);
+    assert.equal(response.status, 200);
+    const saved = await response.json();
+    const duplicate = await sendCapture(capture);
+    assert.equal(duplicate.status, 200);
+    assert.equal((await duplicate.json()).id, saved.id);
+    await form.locator('[data-project-capture-status]').filter({ hasText: '已收到网页表格' }).waitFor();
+    assert.equal(await form.locator('[name=label]').inputValue(), '网页预算第 2 周');
+    assert.equal(await nextSource.inputValue(), sourceId);
+    await nextSource.selectOption(saved.id);
+    await form.locator('[data-project-capture-origin]').getByText('https://client.example/projects/weekly', { exact: true }).waitFor();
+    const workbook = await page.evaluate(id => byId(id), saved.id);
+    assert.equal(workbook.ext, 'XLSX');
+    assert.equal(workbook.sourceInfo.kind, 'table');
+    assert(!Number.isNaN(Date.parse(workbook.sourceInfo.captured)));
+    const data = new ExcelJS.Workbook();
+    await data.xlsx.readFile(workbook.path);
+    const sheet = data.getWorksheet('Sheet1');
+    assert.equal(sheet.getCell('B4').value, 75);
+    assert.equal(sheet.getCell('C2').value, '0012');
+    assert.equal(sheet.getCell('D2').value, '=2+2');
+    assert.equal(sheet.getCell('D2').formula, undefined);
+
+    await form.locator('[data-project-report-rebind] summary').press('Enter');
+    for (const field of await form.locator('[data-rebind-sheet]').all()) await field.fill('Sheet1');
+    await form.locator('[type=submit]').press('Enter');
+    const review = page.locator('[data-project-report-review]');
+    await review.getByText('https://client.example/projects/weekly', { exact: true }).waitFor();
+    assert.match(await review.innerText(), /预算!B4 → Sheet1!B4[\s\S]*75/);
+    await review.locator('[data-project-report-apply]').press('Enter');
+    const history = page.locator('[data-project-report-history]');
+    await history.locator('[data-project-period]').getByText('网页预算第 2 周', { exact: true }).waitFor();
+    const report = await page.evaluate(id => native('projectSpreadsheetState', { projectId: id }), projectId);
+    assert.equal(report.periods[0].source.id, saved.id);
+    assert.equal(report.periods[0].files.length, 2);
+    await history.locator('[data-project-report-undo]').press('Enter');
+    await history.locator('[data-project-period]').waitFor({ state: 'hidden' });
+    assert.equal((await page.evaluate(id => native('projectSpreadsheetState', { projectId: id }), projectId)).sources[0].file.id, sourceId);
+    assert(await page.evaluate(id => !!byId(id), saved.id));
+
+    // A saved snapshot that was modified in Excel must not stand in for a fresh capture.
+    const original = await fs.readFile(workbook.path);
+    try {
+      await fs.appendFile(workbook.path, '\n');
+      const fresh = await sendCapture(capture);
+      assert.equal(fresh.status, 200);
+      assert.notEqual((await fresh.json()).id, saved.id);
+    } finally {
+      await fs.writeFile(workbook.path, original);
+    }
+  } finally {
+    await page.evaluate(() => native('libraryAccessConfigure', { capture: false, read: false, ids: [] }));
+  }
+  console.log('PASS: visible web table, paired capture, workbook provenance, live report selection, edition and batch undo.');
+}
+
 async function verifyExistingTemplates(page, cdp, folder, sourceId) {
   const word = await page.evaluate(() => native('createDocument', { name: '海桥周报模板', format: 'docx',
     text: '# 海桥项目进度\n\n阶段金额 {{sheet:预算!B4}} 元\n\n保留正文：里程碑待复核。', collection: '' }));
@@ -513,6 +614,7 @@ async function main() {
     await workbook.xlsx.writeFile(source);
     await verifyProjectEditions(page, cdp, folder, { projectId, sourceId, notesId, updated, doc, deck, pie });
     await verifyExistingTemplates(page, cdp, folder, sourceId);
+    await verifyWebTableEdition(page, { projectId, sourceId });
     assert.deepEqual(errors, []);
     assert.deepEqual(fixtureErrors, []);
     console.log('Linked spreadsheet Electron suite passed: native charts, spreadsheet refresh, project editions, preserved Office edits and batch undo.');

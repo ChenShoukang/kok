@@ -3,7 +3,7 @@ import { parentPort } from 'node:worker_threads';
 import { calculate } from './calculate.ts';
 import { resolveBindings, type BindingSelection } from './bindings.ts';
 import { nativeChart, type ChartData } from './chart.ts';
-import { changeWorkbook, readWorkbook, SpreadsheetConflict, spreadsheetFormat } from './workbook.ts';
+import { capturedWorkbook, changeWorkbook, readWorkbook, SpreadsheetConflict, spreadsheetFormat } from './workbook.ts';
 
 type Input = Parameters<typeof readWorkbook>[1] & {
   file?: string;
@@ -15,6 +15,7 @@ type Input = Parameters<typeof readWorkbook>[1] & {
   selections?: BindingSelection[];
   strictAnchors?: boolean;
   chart?: ChartData;
+  rows?: unknown;
 };
 
 async function execute(message: { operation: string; input: Input }) {
@@ -27,6 +28,8 @@ async function execute(message: { operation: string; input: Input }) {
       value = await resolveBindings(input.file, input.selections, input.strictAnchors === true);
     } else if (operation === 'nativeChart' && input.chart) {
       value = { base64: await nativeChart(input.chart) };
+    } else if (operation === 'captureTable') {
+      value = { base64: await capturedWorkbook(input.rows) };
     } else if (operation === 'read' && input.file) {
       value = await readWorkbook(input.file, input);
     } else if (operation === 'create' || operation === 'edit' || operation === 'recalculate') {

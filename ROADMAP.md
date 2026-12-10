@@ -6,7 +6,7 @@
 
 ## 当前优先级
 
-本地候选已通过 Electron ZIP、Agent 首页续做、客户周报、图像工程和字幕导出的测试。用户可以在已有 Word 正文或 PowerPoint 幻灯片上标记取值位置，生成联动副本并修正引用范围。继续推进真实周报试用、M5 取数和桌面操作、M7 组合与内核收口，以及 M8 迁移和发行验收。发布后按实际反馈打磨细节。[逐项验收](docs/MILESTONES_0.17_TO_1.0.md)
+本地候选已通过 Agent 首页续做、客户周报、图像工程和字幕导出的测试。周报支持复用已有 Word 和 PowerPoint，也可以从配对的浏览器扩展选表，保存为带来源的 Excel，再预览本期变更。接着推进真实周报试用、M5 桌面操作、M7 组合与内核收口，以及 M8 迁移和发行验收。[逐项验收](docs/MILESTONES_0.17_TO_1.0.md)
 
 ## 个人 Agent 与设计
 
@@ -32,7 +32,7 @@
 | **M2 · v0.17.0 表格与数据**（2–3 周） | 读写 XLSX/CSV、公式重算（IronCalc）、生成可编辑 PPT 图表；改源表数值后联动更新报告与 PPT 引用 | 迁移 `AgentCalculator` 及文档/PPT 导出相关模块 |
 | **M3 · v0.19 图像与海报**（3 周） | TS + `sharp` 图像执行器（裁剪/旋转/调色/文字层/多尺寸导出/批处理）、可重开工程文件、可选生图 API 适配器；仅做预览与参数面板 | 新执行器全 TS，不重建传统修图器 |
 | **M4 · v0.20 视频 + 字幕 + 语音**（4–5 周） | FFprobe 素材索引 → 时间线 JSON → 编译 FFmpeg 命令 → 代理预览 → 渲染；语音识别接入 Agent 工具（生成/翻译/烧录字幕） | 迁移 `MediaSequence`、`Subtitles`、`Speech`、`VideoFrame` |
-| **M5 · v0.21 浏览器与电脑操作**（4 周） | 按试用中观察到的需求，从授权网页取表并记录来源。Windows UIA 围绕一个实际需要的桌面导出步骤接入 | 随用例迁移 `AgentBrowser`、`AgentWeb`、`AgentVision` |
+| **M5 · v0.21 浏览器与电脑操作**（4 周） | 从已配对的扩展选择当前页面的表格并记录来源。在试用中验证真实网站的取数，并为实际需要的桌面导出接入 Windows UIA | 随用例迁移 `AgentBrowser`、`AgentWeb`、`AgentVision` |
 | **M7 · v0.23 组合与内核收口**（3 周） | 从客户周报已验证的关联扩展到跨领域依赖追踪，素材变更后提示哪些成品需要更新 | 迁完剩余 `Agent*.cs`，删除 `AgentLegacyRuntime`、`LegacyBridge` 与旧 WebView2 入口 |
 | **M8 · v1.0 正式版准备**（3–4 周） | 旧版 SQLite / 加密日志 / DPAPI 凭据迁移至 Electron `safeStorage`；全领域 40 题单轮真实评测；安装包、自动更新与帮助文档 | C# 仅留 Windows 原生薄助手 |
 

@@ -1,1 +1,26 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Save to kok</title><link rel="stylesheet" href="style.css"><body><h1>kok</h1><p>保存到本地资料库 · Save locally</p><button data-mode="page">保存网页正文 / Save page text</button><button data-mode="selection">保存选中文字 / Save selection</button><p id="status" role="status"></p><button id="options">配对设置 / Pairing settings</button><script src="popup.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Save to kok</title>
+<link rel="stylesheet" href="style.css">
+<body class="capture-popup">
+  <div data-popup-home>
+    <h1>kok</h1>
+    <p>保存到本地资料库 · Save locally</p>
+    <button data-mode="page">保存网页正文 / Save page text</button>
+    <button data-mode="selection">保存选中文字 / Save selection</button>
+    <button data-table-start type="button">导入网页表格 / Import a web table</button>
+  </div>
+  <section data-table-capture hidden aria-labelledby="table-title">
+    <header><h2 id="table-title">网页表格</h2><button data-table-back type="button">返回</button></header>
+    <label><span>选一张表</span><select></select></label>
+    <p data-table-summary></p>
+    <div data-table-preview tabindex="0"></div>
+    <button data-table-save type="button" disabled>确认保存到 kok</button>
+  </section>
+  <p id="status" role="status"></p>
+  <button id="options">配对设置 / Pairing settings</button>
+  <script src="popup.js"></script>
+  <script src="table-popup.mjs" type="module"></script>
+</body>
+</html>
