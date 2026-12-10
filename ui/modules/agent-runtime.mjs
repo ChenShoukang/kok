@@ -70,7 +70,7 @@ function agentEntries(){
 }
 const spreadsheetWrites = ['create_spreadsheet', 'edit_spreadsheet', 'recalculate_sheet'];
 const agentBatchable = tool => !spreadsheetWrites.includes(tool) && !['edit_image_project','edit_video_subtitle','transcribe_video_project','translate_video_subtitles','apply_video_subtitles','export_video_project'].includes(tool)
-  && !['mcp_call','delegate_task','delegate_parallel','run_code','start_command_job','open_browser','browser_action','render_presentation','propose_task_spec'].includes(tool);
+  && !['mcp_call','delegate_task','delegate_parallel','run_code','start_command_job','open_browser','browser_action','render_presentation','propose_task_spec','web_search','fetch_url'].includes(tool);
 function agentBatch(){
  const pending=agent.messages.filter(m=>m.status==='pending');if(!pending.length)return '';
  if(pending.length===1){const m=pending[0],tool=AGENT_TOOLS[m.tool]||{label:m.tool};return `<div class="agent-batch agent-single-review" role="status"><button type="button" class="agent-review-target text-button" data-agent-review-target="${m.id}">${svg('info')}<span>${I18n.text('等待确认')} · ${esc(I18n.text(tool.label))}</span>${svg('chevron')}</button><div class="agent-dock-actions"><button type="button" class="button secondary" data-agent-dock-skip="${m.id}">${I18n.text('跳过')}</button><button type="button" class="button primary" data-agent-dock-run="${m.id}">${svg('check')}${I18n.text('执行')}</button></div></div>`;}

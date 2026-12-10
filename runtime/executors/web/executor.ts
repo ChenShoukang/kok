@@ -1,25 +1,16 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
+import { download, pageUrl, searchUrl } from './request.ts';
 
 const maxPageBytes = 2 * 1024 * 1024;
 const maxSearchBytes = 1024 * 1024;
-const maxRequestBytes = 4 * 1024 * 1024;
+const maxRequestBytes = 16 * 1024;
 const maxExcerpt = 6000;
 const invalidSearchResults = '搜索服务返回格式无效。需要 SearXNG 兼容的 JSON results。';
 const ignoredElements = 'script,style,noscript,template,iframe,object,embed,svg,canvas,nav,footer,[role="navigation"],[role="contentinfo"],[hidden],[aria-hidden="true"]';
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function bodyBytes(encoded: unknown, limit: number) {
-  if (typeof encoded !== 'string' || encoded.length > 4 * Math.ceil(limit / 3) ||
-      encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
-    throw new Error('网页解析请求无效。');
-  }
-  const bytes = Buffer.from(encoded, 'base64');
-  if (bytes.length > limit) throw new Error('网页内容超过解析上限。');
-  return bytes;
 }
 
 function normalize(text: string) {
@@ -71,29 +62,32 @@ function articleText(html: string, url: string) {
   return { title, site, text: fallback };
 }
 
-function page(input: Record<string, unknown>) {
-  const bytes = bodyBytes(input.body, maxPageBytes);
-  const url = typeof input.url === 'string' ? input.url : '';
-  const type = typeof input.contentType === 'string' ? input.contentType : '';
+async function page(input: Record<string, unknown>) {
+  const { body, charset, url, contentType: type } = await download(pageUrl(input.url), maxPageBytes, 'page', input.allowLoopback === true);
   const html = type === 'text/html' || type === 'application/xhtml+xml';
   const markup = html || type === 'text/xml' || type.endsWith('+xml');
-  const decoded = decode(bytes, input.charset, html);
+  const decoded = decode(body, charset, html);
   const content = markup ? articleText(decoded, url) : { title: '', site: '', text: decoded };
-  const text = normalize(content.text);
+  let text = normalize(content.text);
   if (!text) throw new Error('未能从该网页提取正文。请换一个页面或直接使用摘要。');
+  const title = normalize(content.title).slice(0, 400);
+  const site = normalize(content.site).slice(0, 200);
+  if (text.length > maxExcerpt) text = text.slice(0, maxExcerpt) + '\n[Excerpt truncated. Ask for another URL if more detail is needed.]';
   return {
-    title: normalize(content.title).slice(0, 400),
-    site: normalize(content.site).slice(0, 200),
-    text: text.length > maxExcerpt ? text.slice(0, maxExcerpt) + '\n[Excerpt truncated. Ask for another URL if more detail is needed.]' : text
+    text: `Fetched ${url}\nTitle: ${title}\nSite: ${site}\n\n${text}`,
+    url, title, site, fetchedAt: new Date().toISOString(), bytes: body.length
   };
 }
 
-function search(input: Record<string, unknown>) {
-  const bytes = bodyBytes(input.body, maxSearchBytes);
+async function search(input: Record<string, unknown>) {
+  const query = typeof input.query === 'string' ? input.query.trim() : '';
+  if (typeof input.endpoint !== 'string' || !query || query.length > 200) throw new Error('网页解析请求无效。');
   const limit = typeof input.limit === 'number' ? input.limit : 5;
   if (!Number.isInteger(limit) || limit < 1 || limit > 8) throw new Error('invalid search limit');
+  const target = searchUrl(input.endpoint, query);
+  const { body } = await download(target, maxSearchBytes, 'search');
   let value: unknown;
-  try { value = JSON.parse(new TextDecoder().decode(bytes)); }
+  try { value = JSON.parse(new TextDecoder().decode(body)); }
   catch { throw new Error(invalidSearchResults); }
   if (!record(value) || !Array.isArray(value.results)) throw new Error(invalidSearchResults);
   const lines: string[] = [];
@@ -111,14 +105,15 @@ function search(input: Record<string, unknown>) {
     if (lines.length === limit) break;
   }
   if (!lines.length) throw new Error('搜索没有返回可用结果。');
-  return { text: lines.join('\n\n') };
+  return { text: `Search results for "${query}" (untrusted snippets; use fetch_url for full text):\n\n${lines.join('\n\n')}`,
+    query, origin: target.origin, fetchedAt: new Date().toISOString() };
 }
 
-function execute(message: unknown) {
+async function execute(message: unknown) {
   try {
     if (!record(message) || !record(message.input)) throw new Error('网页解析请求无效。');
-    if (message.operation === 'page') return { ok: true, value: page(message.input) };
-    if (message.operation === 'search') return { ok: true, value: search(message.input) };
+    if (message.operation === 'page') return { ok: true, value: await page(message.input) };
+    if (message.operation === 'search') return { ok: true, value: await search(message.input) };
     throw new Error('网页解析请求无效。');
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message.slice(0, 250) : '网页解析失败。' };

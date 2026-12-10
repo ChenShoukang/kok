@@ -21,7 +21,7 @@ namespace kok {
             return start;
         }
         internal static Dictionary<string, object> Run(string entry, string label, string operation, object input,
-            CancellationToken token, string conflict = null) {
+            CancellationToken token, string conflict = null, int timeoutMilliseconds = 20000) {
             token.ThrowIfCancellationRequested();
             var start = StartInfo(entry, label);
             using (var process = Process.Start(start)) {
@@ -33,7 +33,7 @@ namespace kok {
                         using (var stdin = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false))) {
                             stdin.WriteLine(Library.Json.Serialize(new { operation, input }));
                         }
-                        if (!process.WaitForExit(20000)) throw new TimeoutException("本地" + label + "处理超时。");
+                        if (!process.WaitForExit(timeoutMilliseconds)) throw new TimeoutException("本地" + label + "处理超时。");
                         token.ThrowIfCancellationRequested();
                         string result = output.GetAwaiter().GetResult();
                         if (process.ExitCode != 0 || result.Length > 2000000) throw new InvalidDataException(label + "执行器未返回有效结果。");

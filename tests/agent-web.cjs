@@ -6,7 +6,7 @@ const { chromium } = require('./browser.cjs');
 
 (async () => {
   const hits = { search: 0, redirect: 0, article: 0 };
-  let requests = 0;
+  let requests = 0, searchParams;
   const title = 'Weekly sourcing fixture';
   const site = 'Kok local evidence';
   const quote = 'The verified weekly total is 94.';
@@ -14,9 +14,11 @@ const { chromium } = require('./browser.cjs');
     <body><nav>NAVIGATION_ONLY</nav><article><p>${quote}</p><p hidden>HIDDEN_ONLY</p></article></body></html>`;
   let origin;
   const server = http.createServer((request, response) => {
-    const route = new URL(request.url, origin).pathname;
+    const target = new URL(request.url, origin);
+    const route = target.pathname;
     if (route === '/search') {
       hits.search++;
+      searchParams = Object.fromEntries(target.searchParams);
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ results: [{ title, url: origin + '/read', content: 'Fixture evidence' }] }));
     } else if (route === '/read') {
@@ -73,22 +75,31 @@ const { chromium } = require('./browser.cjs');
     }
     const search = await approval('web_search');
     assert.deepEqual(hits, { search: 0, redirect: 0, article: 0 });
+    assert.equal(await page.locator('[data-agent-web-preview]').first().textContent(), `${origin}\nweekly evidence`);
+    const searchId = await search.getAttribute('data-agent-run');
+    await assert.rejects(() => page.evaluate(callId => native('agentTaskDecide', {
+      taskId: AgentUi.state.watch, callId, approve: true, batch: true
+    }), searchId), /逐项确认/);
+    assert.equal(hits.search, 0);
     await search.press('Enter');
     const read = await approval('fetch_url');
     assert.deepEqual(hits, { search: 1, redirect: 0, article: 0 });
+    assert.deepEqual(searchParams, { q: 'weekly evidence', format: 'json' });
+    assert((await page.locator('[data-agent-web-preview]').allTextContents()).includes(origin + '/read'));
     await read.press('Enter');
     await page.waitForFunction(() => !AgentUi.state.job);
     const task = await page.evaluate(() => native('agentTaskRead', { taskId: AgentUi.state.watch }));
     assert.equal(task.status, 'completed', task.error);
     const receipt = task.messages.find(message => message.tool === 'fetch_url' && message.status === 'done');
     assert(receipt, 'The approved read must produce a tool receipt.');
+    assert.deepEqual([receipt.result.url, receipt.result.title, receipt.result.site], [origin + '/article', title, site]);
     assert(receipt.readPreview.includes('Fetched ' + origin + '/article'));
     assert(receipt.readPreview.includes('Title: ' + title));
     assert(receipt.readPreview.includes('Site: ' + site));
     assert(receipt.readPreview.includes(quote));
     assert.doesNotMatch(receipt.readPreview, /NAVIGATION_ONLY|HIDDEN_ONLY/);
     assert.deepEqual(hits, { search: 1, redirect: 1, article: 1 });
-    console.log('PASS: real desktop approvals for search and reading, response parsed by the bundled executor, final source retained.');
+    console.log('PASS: Electron showed the approved search origin and query, required individual confirmation, and retained the final page source from the bundled executor.');
   } finally {
     if (browser) await browser.close();
     server.closeAllConnections();

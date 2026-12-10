@@ -150,6 +150,8 @@ namespace kok {
             if(AgentWorkspaceTools.Names.Contains(call.tool))keys.UnionWith(new[]{"path","workspaceId","sha256","beforeHash","reused","readBackVerified","startLine","totalLines","nextLine","hasMore","assets"});
             if(AgentCommandJobTools.Names.Contains(call.tool))keys.UnionWith(new[]{"jobId","state","title","error","result"});
             if(AgentBrowser.Names.Contains(call.tool))keys.UnionWith(new[]{"sessionId","pageVersion","url","title","text","controls","conditionVerified","actionApplied"});
+            if(call.tool=="fetch_url")keys.UnionWith(new[]{"url","title","site","fetchedAt","bytes"});
+            if(call.tool=="web_search")keys.UnionWith(new[]{"query","origin","fetchedAt"});
             if(SpreadsheetTools.Names.Contains(call.tool))keys.UnionWith(new[]{"sheet","signature","created","formulas","errorCount","diagnostics","verified","readBackVerified"});
             if(AgentImageProjectTools.IsTool(call.tool))keys.UnionWith(new[]{"imageProjectId","projectVersion","readBackVerified"});
             if(AgentVideoProjectTools.IsTool(call.tool))keys.UnionWith(new[]{"videoProjectId","projectVersion","readBackVerified","cueCount","format"});

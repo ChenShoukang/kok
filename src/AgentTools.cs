@@ -17,6 +17,7 @@ namespace kok {
                 if(c.tool=="replace_document_text")PrepareAgentDocument(c);
                 if(c.tool=="apply_workspace_patch")AgentWorkspaceTools.Prepare(this,c);
                 if(c.tool=="browser_action")AgentBrowser.Prepare(this,state.id,c);
+                if(c.tool=="web_search")AgentWeb.PrepareSearch(state,c);
                 if(c.tool=="edit_presentation")PrepareAgentPresentation(c);
                 if(SpreadsheetTools.IsWrite(c.tool))PrepareSpreadsheet(c);
                 if(AgentImageProjectTools.IsTool(c.tool))PrepareAgentImageProject(state.options,c);
