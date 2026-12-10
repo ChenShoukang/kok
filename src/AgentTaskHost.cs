@@ -117,7 +117,7 @@ namespace kok {
                 }
                 var branch=store.BranchEntries(sessionId);
                 var existing=new HashSet<string>(branch.Where(entry=>entry.type=="artifact").Select(entry=>SessionArtifactKey(SessionText(entry.data,"itemId"),SessionText(entry.data,"taskId"))),StringComparer.Ordinal);
-                int count=branch.Count(entry=>entry.type=="artifact");string leaf=store.Leaf(sessionId);bool appended=false;
+                int count=branch.Count(entry=>entry.type=="artifact");string leaf=branch.LastOrDefault()?.id;bool appended=false;
                 foreach(var item in items){
                     if(!existing.Add(SessionArtifactKey(item.id,task.id)))continue;
                     if(count>=AgentSessionStore.MaxArtifacts)break;
@@ -129,9 +129,9 @@ namespace kok {
             }catch(Exception error){RuntimeLog.Write("agent-session-artifacts",error);}
         }
         static string SessionArtifactKey(string itemId,string taskId){return (itemId??"")+"|"+(taskId??"");}
-        object[] SessionArtifacts(AgentSessionStore store,string sessionId,string leafId){
+        object[] SessionArtifacts(IEnumerable<Dictionary<string,object>> records){
             try{
-                return store.Artifacts(sessionId,leafId).Select(row=>{
+                return records.Select(row=>{
                     string itemId=Convert.ToString(row["itemId"]);var item=normalLibrary.Find(itemId);
                     return new{itemId,taskId=Convert.ToString(row["taskId"]),name=item!=null&&!String.IsNullOrEmpty(item.name)?item.name:Convert.ToString(row["name"]),ext=item==null?"":(item.ext??""),entryId=Convert.ToString(row["entryId"]),created=Convert.ToString(row["created"])};
                 }).ToArray();
@@ -298,8 +298,7 @@ return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??
             if(action=="agentTaskDecide"){await taskEngine.Decide(StringArg(a,"callId"),a.ContainsKey("approve")&&Convert.ToBoolean(a["approve"]),a.ContainsKey("batch")&&Convert.ToBoolean(a["batch"]),a.ContainsKey("grant")&&Convert.ToBoolean(a["grant"]));return TaskSnapshot(task);}
             throw new InvalidDataException("任务记录无效。");
         }
-        // Native session tree actions: the store is the fork/branch source while the legacy UI session JSON
-        // stays the rendering/draft store. All session IO goes through one lazy store instance.
+        // Synchronize task events before projecting the selected conversation branch.
         object HandleSessionAction(string action,Dictionary<string,object> a){
             var store=SessionStore;
             if(action=="agentSessionList")return store.List();
@@ -319,64 +318,24 @@ return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??
             EnsureSessionImported(sessionId);
             if(action=="agentSessionTree"){
                 SyncSession(sessionId);
-                return new{sessionId,title=SessionTitle(sessionId),leaf=store.Leaf(sessionId),entries=store.Tree(sessionId).Select(SessionTreeRow).ToArray()};
+                return store.TreeView(sessionId);
             }
-            if(action=="agentSessionProject"){
+            if(action=="agentSessionProject"||action=="agentSessionSwitch"){
                 SyncSession(sessionId);string leafId=StringArg(a,"leafId");
-                if(leafId!=""&&(!AgentJournal.ValidId(leafId)||!store.Entries(sessionId).Any(entry=>entry.id==leafId)))throw new InvalidDataException("Agent 会话无效。");
-                if(leafId=="")leafId=store.Leaf(sessionId)??"";
-                return new{sessionId,leafId,messages=ProjectSession(store,sessionId,leafId==""?null:leafId),artifacts=SessionArtifacts(store,sessionId,leafId==""?null:leafId)};
+                var view=action=="agentSessionSwitch"?store.SwitchView(sessionId,leafId):store.View(sessionId,leafId==""?null:leafId);
+                return new{sessionId,leafId=view.leafId??"",view.messages,artifacts=SessionArtifacts(view.artifacts)};
             }
             if(action=="agentSessionFork"){
                 SyncSession(sessionId);string entryId=StringArg(a,"entryId");
                 if(!AgentJournal.ValidId(entryId))throw new InvalidDataException("Agent 会话无效。");
                 string newId=StringArg(a,"newSessionId");
                 if(newId=="")newId=Guid.NewGuid().ToString("N");else if(!AgentJournal.ValidId(newId)||store.Exists(newId))throw new InvalidDataException("Agent 会话无效。");
-                if(!store.Entries(sessionId).Any(entry=>entry.id==entryId))throw new InvalidDataException("Agent 会话无效。");
                 string leafId=store.Fork(sessionId,entryId,newId);
-                return new{sessionId=newId,title=SessionTitle(newId),leafId,messages=ProjectSession(store,newId,null),artifacts=SessionArtifacts(store,newId,leafId)};
-            }
-            if(action=="agentSessionSwitch"){
-                SyncSession(sessionId);string leafId=StringArg(a,"leafId");
-                if(!AgentJournal.ValidId(leafId)||!store.Entries(sessionId).Any(entry=>entry.id==leafId))throw new InvalidDataException("Agent 会话无效。");
-                store.SetLeaf(sessionId,leafId);
-                return new{sessionId,leafId,messages=ProjectSession(store,sessionId,leafId),artifacts=SessionArtifacts(store,sessionId,leafId)};
+                var view=store.View(newId,leafId);
+                return new{sessionId=newId,view.title,leafId,view.messages,artifacts=SessionArtifacts(view.artifacts)};
             }
             throw new InvalidDataException("任务记录无效。");
         }
-        static object[] ProjectSession(AgentSessionStore store,string sessionId,string leafId){return store.ProjectionMessages(sessionId,leafId).Select(message=>new{message.id,message.role,message.content}).ToArray();}
-        // Additive tree rows: message rows carry role + a single-line 160-character preview, label rows
-        // carry their target/text and compaction rows expose the reason. Base fields stay unchanged.
-        static Dictionary<string,object> SessionTreeRow(AgentSessionEntry entry){
-            var row=new Dictionary<string,object>{{"type",entry.type},{"id",entry.id},{"parentId",entry.parentId},{"created",entry.created}};
-            if(entry.type=="message"){
-                row["role"]=SessionText(entry.data,"role");
-                row["preview"]=SessionPreview(SessionText(entry.data,"text"));
-            }else if(entry.type=="label"){
-                row["targetId"]=SessionText(entry.data,"targetId");
-                row["label"]=SessionText(entry.data,"label");
-            }else if(entry.type=="artifact"){
-                row["itemId"]=SessionText(entry.data,"itemId");
-                row["name"]=SessionPreview(SessionText(entry.data,"name"));
-            }else if(entry.type=="compaction"){
-                row["reason"]=SessionText(entry.data,"reason")??"";
-            }
-            return row;
-        }
-        static string SessionPreview(string text){
-            if(String.IsNullOrEmpty(text))return "";
-            const int max=160;var builder=new StringBuilder(max);
-            foreach(char c in text){
-                if(builder.Length>=max)break;
-                if(c=='\r'||c=='\n'||c=='\t'){if(builder.Length>0&&builder[builder.Length-1]!=' ')builder.Append(' ');continue;}
-                if(Char.IsControl(c))continue;
-                builder.Append(c);
-            }
-            string value=builder.ToString().Trim();
-            if(value.Length>0&&Char.IsHighSurrogate(value[value.Length-1]))value=value.Substring(0,value.Length-1);
-            return value;
-        }
-        string SessionTitle(string sessionId){var meta=SessionStore.List().FirstOrDefault(row=>row.id==sessionId);return meta==null?"":meta.title;}
         static string SessionTitleFrom(string text){if(String.IsNullOrWhiteSpace(text))return "";string value=text.Trim().Replace('\n',' ').Replace('\r',' ');return value.Length<=48?value:value.Substring(0,48);}
         static string SessionText(Dictionary<string,object> row,string key){object value;return row!=null&&row.TryGetValue(key,out value)&&value!=null?Convert.ToString(value):null;}
         // Legacy UI sessions become linear native message entries once; missing rows get an empty header.

@@ -8,7 +8,11 @@
 
 ## v0.17.0 本地候选
 
+日常开发只验受影响的入口。会话迁移可用 `npm --prefix runtime/research run check` 做类型检查，更新本地构建后用 `& ./tools/test-electron.ps1 -Suites agent-coding` 验证重开、回执和续接。发布前集中跑整包回归。同一 ZIP 的 SHA-256 一致时，沿用已通过的结果，补验改到的测试或缺失的路径。
+
 用 `package.ps1` 生成 Windows ZIP 和 SHA-256。`tools/test-package.ps1` 校验并解压 ZIP，从其中的 `kok.exe` 启动 Electron，覆盖首页、模式切换、周报、表格和海报等流程。脚本同时复核随包的 WebView2 原生入口。传入包含 FFmpeg 和 FFprobe 的目录时，可以从同一 ZIP 运行视频工程和字幕交付检查。发布以 [路线图各部分的完成状态](MILESTONES_0.17_TO_1.0.md) 和整包验收为准。
+
+会话回归使用旧格式的加密记录验证分支、摘要和成果，以及超过 400 万字符的历史读回。分叉核对旧记录中的长整型字段。桌面验收逐项批准测试工作区的修改和验证命令，重新打开会话后核对消息、退出码、输入散列和加密记录，再在同一会话继续一个新任务。[会话回归](../tests/AgentSessionTests.cs) · [桌面重开与续接](../tests/agent-coding.cjs)
 
 联网工具在隔离测试服务中核对搜索确认卡、单项审批、最终网址和正文。原生回归覆盖 GB18030、短 HTML 片段、纯文本、XML 订阅源、搜索服务变更和跨来源重定向，还会对响应解压后的大小执行限制。[桌面回归](../tests/agent-web.cjs) · [原生回归](../tests/AgentWebTests.cs)
 

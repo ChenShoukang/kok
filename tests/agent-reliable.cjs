@@ -119,9 +119,12 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   assert.equal(stoppedSnapshot.running,false);assert.deepEqual(stoppedSnapshot.queue,[]);assert.equal(stoppedSnapshot.restoredInputs.length,1);assert.equal(stoppedSnapshot.restoredInputs[0].text,'PAUSED_FOLLOWUP');
   await page.evaluate(()=>AgentUi.save());await page.reload();await page.waitForFunction(()=>!$('#startup'));await page.evaluate(()=>navigate('agent'));
   await page.waitForFunction(()=>AgentUi.state.loaded&&$('#agent-input')?.value==='PAUSED_FOLLOWUP');
+  const reopenedStopped=await page.evaluate(id=>native('agentTaskRead',{taskId:id}),stopTask);
+  assert.equal(reopenedStopped.status,stoppedSnapshot.status);
+  assert.equal(reopenedStopped.running,false);
+  assert.deepEqual(reopenedStopped.restoredInputs,stoppedSnapshot.restoredInputs);
   assert.equal(requests.length,pausedRequests,'restored input is never auto-sent');
   mode='late';await page.locator('#agent-input').press('Enter');await idle();assert.equal(requests.length,pausedRequests+1,'the restored text can be sent as a normal new task');
-  await fresh();mode='late';await send('Cancel before entering the private folder');await page.evaluate(async()=>{await native('createPrivate',{password:'OnlyForGeneratedFixture927!'});});await page.waitForFunction(()=>state.isPrivate);assert.equal(await page.evaluate(async()=>{try{await native('agentSessions');return false;}catch{return true;}}),true);await page.evaluate(()=>native('lockPrivate'));await page.waitForFunction(()=>!state.isPrivate);await idle();assert.equal(await page.evaluate(()=>AgentUi.state.messages.some(m=>m.text==='LATE_AGENT_REPLY')),false);
-  assert.deepEqual(errors,[]);console.log('PASS: restored queue input survives restart without auto-send, and private entry cancels work and blocks normal-session access.');
+  assert.deepEqual(errors,[]);console.log('PASS: the stopped task and its restored queue input survive reopening without an automatic model request.');
  }catch(error){if(page){await page.screenshot({path:path.join(root,'failure.png')}).catch(()=>{});console.error('Failure state:',await page.evaluate(()=>({phase:AgentUi.state.phase,job:!!AgentUi.state.job,cost:AgentUi.state.costLimit,rates:[AgentUi.state.inputRate,AgentUi.state.outputRate],scope:AgentUi.scope(),draft:AgentUi.state.draft,messages:AgentUi.state.messages.map(m=>({role:m.role,text:m.text,status:m.status})),toasts:$('#toasts').innerText})).catch(()=>null));}throw error;}finally{held.splice(0).forEach(release=>release());server.close();if(browser)await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -28,7 +28,7 @@ namespace kok {
         internal static string NodePath {get{return Path.Combine(application,"runtime","research","node.exe");}}
         internal static void Configure(string directory){if(!String.IsNullOrWhiteSpace(directory))application=Path.GetFullPath(directory);}
         internal static bool Available(string directory){return File.Exists(Path.Combine(directory,"runtime","research","business.mjs"))&&File.Exists(Path.Combine(directory,"runtime","research","node.exe"));}
-        internal static T Invoke<T>(string operation,object input){
+        internal static T Invoke<T>(string operation,object input,int maxResultLength=4000000){
             string directory=Path.Combine(application,"runtime","research");
             if(!Available(application))throw new AgentFailure("runtime","TypeScript Agent 主体组件缺失，请完整解压新版安装包。",true);
             var start=new ProcessStartInfo{FileName=Path.Combine(directory,"node.exe"),Arguments="--max-old-space-size=160 "+AgentExecution.QuoteArgument(Path.Combine(directory,"business.mjs")),WorkingDirectory=directory,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=new UTF8Encoding(false),StandardErrorEncoding=new UTF8Encoding(false)};
@@ -39,7 +39,7 @@ namespace kok {
                     using(var writer=new StreamWriter(process.StandardInput.BaseStream,new UTF8Encoding(false))){writer.WriteLine(Library.Json.Serialize(new{version=1,operation=operation,input=input}));writer.Flush();
                         if(!process.WaitForExit(8000))throw new TimeoutException("TypeScript Agent 业务计算超时。");}
                     string result=output.GetAwaiter().GetResult();
-                    if(process.ExitCode!=0||result.Length>4000000)throw new AgentFailure("runtime","TypeScript Agent 主体未返回有效结果。",true);
+                    if(process.ExitCode!=0||result.Length>maxResultLength)throw new AgentFailure("runtime","TypeScript Agent 主体未返回有效结果。",true);
                     var response=Library.Json.Deserialize<Dictionary<string,object>>(result.TrimStart('\uFEFF'));
                     if(AgentTaskState.Get<int>(response,"version")!=1||!AgentTaskState.Get<bool>(response,"ok"))throw new AgentFailure("runtime","TypeScript Agent 业务规则执行失败："+AgentWorkspaceTools.Redact(ModuleContext.Text(response,"error")),true);
                     return AgentTaskState.Get<T>(response,"value");

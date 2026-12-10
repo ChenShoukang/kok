@@ -10,7 +10,9 @@ const {chromium}=require('./browser.cjs');
  git(['init','-q']);git(['add','package.json','sum.ts']);git(['-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','baseline']);
  fs.appendFileSync(path.join(workspace,'sum.ts'),'// USER_UNCOMMITTED_CHANGE_KEEP\n');
  fs.writeFileSync(path.join(workspace,'verify.mjs'),"import assert from 'node:assert/strict';import fs from 'node:fs';import {add} from './sum.ts';assert.equal(add(2,3),5);fs.writeFileSync('result.json',JSON.stringify({value:add(2,3)}));console.log('CODE_CHECK_OK');\n");
- const expected=fs.readFileSync(path.join(workspace,'sum.ts'),'utf8').replace('a-b','a+b'),executable=path.join(path.dirname(process.env.KOK_TEST_EXECUTABLE),'runtime/research/node.exe');
+ const expected=fs.readFileSync(path.join(workspace,'sum.ts'),'utf8').replace('a-b','a+b');
+ const runtime=process.env.KOK_TEST_RUNTIME??path.join(path.dirname(process.env.KOK_TEST_EXECUTABLE),'runtime','research');
+ const executable=path.join(runtime,'node.exe');
  const bodies=[],errors=[];let browser,page,sha,workspaceId,jobId;
  const model=http.createServer((req,res)=>{let raw='';req.on('data',b=>raw+=b);req.on('end',()=>{
   const body=JSON.parse(raw);bodies.push(body);const receipts=body.messages.filter(m=>m.role==='tool').map(m=>{try{return JSON.parse(m.content);}catch{return {};}});
@@ -30,7 +32,7 @@ const {chromium}=require('./browser.cjs');
   const delta=calls.length?{role:'assistant',tool_calls:calls.map((c,index)=>({index,id:'call-'+randomUUID(),type:'function',function:{name:c.name,arguments:JSON.stringify(c.args)}}))}:{role:'assistant',content:'已精确修复加法，保留原有未提交注释，实际验证退出码为0，result.json 的结果为5。'};
   res.writeHead(200,{'content-type':'text/event-stream'});res.end('data: '+JSON.stringify({id:randomUUID(),object:'chat.completion.chunk',model:'code-fixture',choices:[{index:0,delta,finish_reason:calls.length?'tool_calls':'stop'}],usage:{prompt_tokens:100,completion_tokens:50}})+'\n\ndata: [DONE]\n\n');
  });});await new Promise(r=>model.listen(0,'127.0.0.1',r));
- const output=path.resolve('test-output/agent-coding');fs.mkdirSync(output,{recursive:true});
+ const output=path.join(profile,'evidence');fs.mkdirSync(output,{recursive:true});
  try{
   browser=await chromium.connectOverCDP('http://127.0.0.1:9225');page=browser.contexts()[0].pages().find(p=>p.url().startsWith('https://app.kok.local')&&!p.url().includes('preview='));page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));await page.waitForFunction(()=>!$('#startup'));
   await page.evaluate(async({workspace,endpoint})=>{await native('saveAiConfig',{endpoint,model:'code-fixture',clearKey:true,automatic:false});await native('createDocument',{name:'UNRELATED_LIBRARY_PRIVATE_CANARY',format:'md',text:'Irrelevant library source.'});await native('agentWorkspaceSave',{enabled:true,root:workspace,sandbox:false});await refresh();navigate('agent');await AgentUi.newSession();Object.assign(AgentUi.state,{skill:'',intent:'assist',protocol:'auto',scope:'all',requestLimit:9});AgentUi.render();},{workspace,endpoint:'http://127.0.0.1:'+model.address().port+'/v1'});
@@ -43,6 +45,18 @@ const {chromium}=require('./browser.cjs');
   const job=task.messages.find(m=>m.tool==='wait_command_job').result;assert.equal(job.state,'completed');assert.equal(job.result.exitCode,0);assert.equal(job.result.checkedInputs[0].sha256,task.messages.find(m=>m.tool==='apply_workspace_patch').result.sha256);assert(job.result.inputsCurrent);
   assert(task.messages.filter(m=>m.tool==='git_workspace').at(-1).readPreview.includes('USER_UNCOMMITTED_CHANGE_KEEP'));assert(task.assets.some(a=>a.path==='sum.ts'&&a.role==='artifact'));assert.deepEqual(errors,[]);
   assert.equal(await page.locator('[data-agent-workspace-reveal]').count(),2,'changed source and generated output are directly discoverable as workspace results');
+  const history=await page.evaluate(sessionId=>native('agentSessionProject',{sessionId}),task.sessionId);
+  assert(history.messages.some(message=>message.role==='assistant'&&message.content.includes('result.json')));
+  const historyFile=path.join(profile,'agent-sessions',task.sessionId+'.jsonl.sealed');
+  const originalHistory=fs.readFileSync(historyFile);
+  await page.evaluate(()=>AgentUi.save());
+  await page.reload();await page.waitForFunction(()=>!$('#startup'));await page.evaluate(()=>navigate('agent'));
+  await page.waitForFunction(sessionId=>AgentUi.state.sessionId===sessionId,task.sessionId);
+  const reopened=await page.evaluate(async({sessionId,taskId})=>({history:await native('agentSessionProject',{sessionId}),
+   task:await native('agentTaskRead',{taskId})}),{sessionId:task.sessionId,taskId:task.id});
+  assert.deepEqual(reopened.history,history);
+  assert.deepEqual(reopened.task.messages.find(message=>message.tool==='wait_command_job').result,job);
+  assert(fs.readFileSync(historyFile).equals(originalHistory),'reopening preserves the sealed session bytes');
   // A separate task in the same native chat must retain the real code workspace from the chosen
   // conversation branch. The new goal deliberately contains no language, extension or workspace keyword.
   await page.locator('#agent-input').fill('继续优化这个函数，并运行验证');await page.locator('.agent-send').click();
@@ -55,7 +69,7 @@ const {chromium}=require('./browser.cjs');
   assert(bodies[6].tools.some(t=>t.function.name==='apply_workspace_patch'));assert(!bodies[6].tools.some(t=>t.function.name==='create_document'));
   assert.equal(fs.readFileSync(path.join(workspace,'sum.ts'),'utf8'),expected.replace('return a+b;','const result = a+b; return result;'));
   assert.equal(await page.locator('[data-agent-continuation]').count(),1);assert.match(await page.locator('[data-agent-continuation]').innerText(),/sum\.ts/);assert.deepEqual(errors,[]);
-  await page.screenshot({path:path.join(output,'code-result.png'),fullPage:true});fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({passed:true,requests:bodies.length,workspaceVersion:task.options.workspaceVersion,sourcePreserved:true,checkedHash:job.result.checkedInputs[0].sha256,exitCode:0},null,2));
-  console.log('Code desktop: repository discovery, dirty-work preservation, actual verification, output assets and a separate same-chat TypeScript continuation task passed.');
+  await page.screenshot({path:path.join(output,'code-result.png'),fullPage:true});fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({passed:true,requests:bodies.length,workspaceVersion:task.options.workspaceVersion,sourcePreserved:true,historyBytesPreserved:true,reopenedReceipt:true,sameChatContinuation:true,checkedHash:job.result.checkedInputs[0].sha256,exitCode:0},null,2));
+  console.log('Code desktop: repository discovery, dirty-work preservation, actual verification, receipt recovery after reopening and a separate same-chat continuation task passed.');
  }catch(error){if(page){await page.screenshot({path:path.join(output,'failure.png')}).catch(()=>{});const state=await page.evaluate(async()=>({state:AgentUi.state.recovery,task:AgentUi.state.watch?await native('agentTaskRead',{taskId:AgentUi.state.watch}):null})).catch(()=>null);fs.writeFileSync(path.join(output,'failure.json'),JSON.stringify({requests:bodies,state},null,2));}throw error;}finally{if(browser)await browser.close();model.closeAllConnections();await new Promise(r=>model.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

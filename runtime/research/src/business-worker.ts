@@ -5,6 +5,7 @@ import { codeProblem, deliveryProblem, type CodeEvidence, type DeliveryEvidence 
 import { progressDecision } from './business/progress.ts';
 import { reviewEvidence } from './business/evidence.ts';
 import { requirementConflict, RequirementValidationError } from './business/requirements.ts';
+import { sessionHistory, SessionHistoryError } from './session-history.ts';
 
 // Pure, local business rules. No model client, network, user plugins, file IO or secrets are loaded here.
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -37,6 +38,10 @@ lines.once('line', async line => {
       case 'delivery_problem': value = deliveryProblem(message.input as DeliveryEvidence); break;
       case 'progress': value = progressDecision(message.input as Parameters<typeof progressDecision>[0]); break;
       case 'review_claims': value = reviewEvidence(message.input as Parameters<typeof reviewEvidence>[0]); break;
+      case 'session_history':
+        try { value = { result: sessionHistory(message.input as Parameters<typeof sessionHistory>[0]) }; }
+        catch (error) { if (!(error instanceof SessionHistoryError)) throw error; value = { error: error.message }; }
+        break;
       default: throw new Error('Unknown business operation');
     }
     response = { version: 1, ok: true, value };

@@ -69,9 +69,10 @@ Claude Cowork 已能读取指定本机文件并生成 Excel、PowerPoint 和文�
    - M3（图像）：迁出 `CreativeEdits.cs` 图像路径
    - M4（视频+字幕+语音）：迁出 `MediaSequence.cs`、`Subtitles.cs`、`Speech.cs`、`VideoFrame.cs`
    - M5（浏览器/电脑操作）：网页请求、重定向检查、字符解码、正文提取和搜索结果整理已迁入 TypeScript。Electron 创建本地验证浏览器的独立内存会话，并负责控件检查和结果回读。旧 WebView2 验证浏览器已移除，任务宿主用通用接口处理审批和记录。视觉帧的缩放与 JPEG 编码由 TypeScript 完成，Electron 研究内核在模型请求中附加当前画面。原生助手负责 PDFium 页面渲染、Windows OCR、BMP 解码和帧缓存加密。
-   - M7（内核收口）：迁出剩余 `Agent*.cs`、`LegacyBridge.cs` 与旧 WebView2 入口；C# 最终仅保留约 1,500 行 Windows 原生薄助手（Office COM、Windows OCR、UIA、AppContainer、旧 DPAPI 解密）
+   - M7（内核收口）：会话分支、摘要边界和历史成果已由 TypeScript 处理。Windows 宿主继续用 DPAPI 读写旧会话格式。后续迁出任务状态、审批编排、`LegacyBridge.cs` 与旧 WebView2 入口，C# 最终保留约 1,500 行 Windows 原生助手（Office COM、Windows OCR、UIA、AppContainer、旧 DPAPI 解密）。
+   - 会话树参考 Pi 的父子条目和摘要保留边界。迁移审批时，参考 OpenCode 按请求 ID 关联会话、工具调用和用户答复，沿用 kok 已有的逐项审批和操作回执。[Pi 会话格式](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/session-format.md) · [OpenCode 审批实现](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/permission.ts)
 3. **统一来源与依赖记录。** 先复用表格绑定中的来源 ID、版本散列和单元格选区，让项目能解释某个数字从哪来。后续按领域加入图片图层、视频片段和字幕时间码，在 M7 形成跨领域依赖图。
-4. **轻量验收门槛**：每里程碑以「确定性单测 + Electron 端到端回归 + 5 题常驻冒烟（[smoke-v017.json](../tests/fixtures/smoke-v017.json)，上限 40 次请求）」验收，失败入待办不阻塞推进；v1.0（M8）前集中跑一次全领域 ~40 题单轮真实评测。
+4. **轻量验收。** 日常开发做相关的类型或语法检查，再跑受影响路径的一条关键回归。里程碑完成时跑 [5 题常驻冒烟](../tests/fixtures/smoke-v017.json)，单轮上限 40 次请求。整包回归集中在发布前，同一 ZIP 按 SHA-256 复用已通过的结果。v1.0（M8）前集中跑一次全领域约 40 题的单轮真实评测。
 
 ## 3. 技术里程碑与初版工期估算
 

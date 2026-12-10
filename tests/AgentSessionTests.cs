@@ -56,6 +56,11 @@ class AgentSessionTests {
   var forkExtra=store.Append(forkId,"message",forkLeaf,new Dictionary<string,object>{{"role","assistant"},{"text","分叉回答"}});store.SetLeaf(forkId,forkExtra.id);
   check(store.Projection(forkId).Count==4&&store.Projection(id).Count==4,"extending a fork does not modify the source branch");
   check(Rejects(()=>store.Fork(id,NewId(),NewId()))&&Rejects(()=>store.Fork(id,"../"+NewId(),NewId()))&&Rejects(()=>store.Fork(id,u2.id,"../"+NewId())),"fork from an unknown entry or with invalid ids fails closed");
+  const long opaqueNumber=9223372036854775805L;
+  var opaque=store.Append(forkId,"fixture_metadata",forkExtra.id,new Dictionary<string,object>{{"opaqueNumber",opaqueNumber}});
+  string opaqueFork=NewId();store.Fork(forkId,opaque.id,opaqueFork);
+  check(Convert.ToInt64(store.Entries(opaqueFork).Single(entry=>entry.type=="fixture_metadata").data["opaqueNumber"])==opaqueNumber,
+      "fork preserves unknown legacy payloads with integers outside the JavaScript safe integer range");
   store.SetLeaf(id,a1.id);string cloneId=NewId();string cloneLeaf=store.Clone(id,cloneId);var cloneProjection=store.Projection(cloneId);var cloneEntries=store.Entries(cloneId);
   check(cloneLeaf!=null&&cloneProjection.Count==2&&cloneProjection[0].content=="问题一"&&cloneProjection[1].content=="回答一"&&store.Leaf(cloneId)==cloneLeaf,"clone copies only the active branch and selects its leaf");
   check(cloneEntries.Count==3&&cloneEntries[0].id!=u1.id&&cloneEntries[1].parentId==cloneEntries[0].id&&cloneEntries[2].type=="leaf","clone remaps ids and parents");
@@ -92,6 +97,16 @@ class AgentSessionTests {
   Directory.CreateDirectory(Path.Combine(root,"agent-sessions"));string fullPath=SessionPath(root,fullId);File.WriteAllText(fullPath,String.Join("\n",fullLines)+"\n",new UTF8Encoding(false));
   check(store.Entries(fullId).Count==AgentSessionStore.MaxEntries,"a session at the entry cap is still readable");
   check(Rejects(()=>store.Append(fullId,"message",parent,new Dictionary<string,object>{{"role","user"},{"text","x"}}))&&File.ReadAllLines(fullPath).Length==AgentSessionStore.MaxEntries+1,"appending past the entry cap fails without truncating the file");
+  string largeId=NewId();string largePath=SessionPath(root,largeId);parent=null;
+  string longMessage=new string('x',AgentSessionStore.MaxMessageText);const int messageCount=180;
+  var largeLines=new List<string>{HeaderLine(largeId,"旧版长会话")};
+  for(int n=0;n<messageCount;n++){string entryId=NewId();largeLines.Add(MessageLine(entryId,parent,longMessage));parent=entryId;}
+  File.WriteAllText(largePath,String.Join("\n",largeLines)+"\n",new UTF8Encoding(false));
+  byte[] largeBytes=File.ReadAllBytes(largePath);
+  var largeProjection=new AgentSessionStore(root).ProjectionMessages(largeId);
+  check(largeBytes.Length<AgentSessionStore.MaxBytes&&largeProjection.Count==messageCount&&largeProjection.Last().id==parent&&
+      largeProjection.All(message=>message.content==longMessage)&&File.ReadAllBytes(largePath).SequenceEqual(largeBytes),
+      "legacy sessions with more than four million characters reopen completely and keep their original sealed bytes");
   string bytesId=NewId();string bytesPath=SessionPath(root,bytesId);File.WriteAllText(bytesPath,HeaderLine(bytesId,"大文件")+"\n"+new string('A',(int)AgentSessionStore.MaxBytes+1024)+"\n");long bytesSize=new FileInfo(bytesPath).Length;
   check(Rejects(()=>store.Append(bytesId,"message",null,new Dictionary<string,object>{{"role","user"},{"text","x"}}))&&new FileInfo(bytesPath).Length==bytesSize,"appending to a session over the 8 MB cap fails and preserves the file");
   check(Rejects(()=>store.Entries(bytesId)),"oversized session files fail closed on read");
