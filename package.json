@@ -56,8 +56,10 @@
   "dependencies": {
     "@ironcalc/wasm": "0.9.1",
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "@mozilla/readability": "0.6.0",
     "decimal.js": "10.6.0",
     "exceljs": "4.4.0",
+    "linkedom": "0.18.15",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "6.4.299",
     "quickjs-emscripten-core": "0.32.0",

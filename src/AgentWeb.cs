@@ -1,26 +1,21 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 
 namespace kok {
-    // Approved network reads. HTML extraction uses SmartReader (Mozilla Readability port) with an
-    // AngleSharp plain-text fallback; private/loopback destinations and oversized bodies are refused.
+    // The host authorizes and downloads web resources. The local executor parses the response bytes.
     internal static class AgentWeb {
         internal const int MaxFetchBytes = 2 * 1024 * 1024;
         internal const int MaxSearchBytes = 1024 * 1024;
-        internal const int MaxExcerpt = 6000;
         internal const int MaxRedirects = 3;
         internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
         internal const string UserAgent = "kok-agent/0.9.1 (+https://github.com/ChenShoukang/kok)";
-        internal static string LastExtractError="";
 
         internal static bool LoopbackAllowed {
             get { return Environment.GetEnvironmentVariable("KOK_TEST_ALLOW_LOOPBACK_WEB") == "1"; }
@@ -60,10 +55,11 @@ namespace kok {
             context.Policy.Ensure(Need.Network | Need.Ai | Need.NormalLibrary, "agent");
             string url = Convert.ToString(call.args["url"]).Trim();
             var page = await DownloadAsync(url, LoopbackAllowed, MaxFetchBytes, token);
-            string title = "", site = "";
-            string text = Extract(page.body, page.charset, page.finalUri.ToString(), out title, out site);
-            if (String.IsNullOrWhiteSpace(text)) throw new InvalidDataException("未能从该网页提取正文；请换一个页面或直接使用摘要。 " + LastExtractError);
-            if (text.Length > MaxExcerpt) text = text.Substring(0, MaxExcerpt) + "\n[Excerpt truncated; ask for another URL if more detail is needed]";
+            var article = await Task.Run(() => LocalExecutors.Run("web.cjs", "网页", "page", new {
+                url = page.finalUri.ToString(), page.charset, page.contentType, body = Convert.ToBase64String(page.body)
+            }, token), token);
+            string title = ModuleContext.Text(article, "title"), site = ModuleContext.Text(article, "site");
+            string text = ModuleContext.Text(article, "text");
             var result = new Dictionary<string,object> {
                 { "text", "Fetched " + page.finalUri + "\nTitle: " + title + "\nSite: " + site + "\n\n" + text },
                 { "url", page.finalUri.ToString() }, { "title", title }, { "site", site },
@@ -80,58 +76,14 @@ namespace kok {
             int limit = call.args.ContainsKey("limit") && call.args["limit"] != null ? Convert.ToInt32(call.args["limit"]) : 5;
             string probe = endpoint.Contains("{query}") ? endpoint.Replace("{query}", Uri.EscapeDataString(query)) : endpoint + (endpoint.Contains("?") ? "&" : "?") + "q=" + Uri.EscapeDataString(query);
             var page = await DownloadAsync(probe, true, MaxSearchBytes, token);
-            var root = Library.Json.DeserializeObject(Encoding.UTF8.GetString(page.body)) as Dictionary<string,object>;
-            var rows = root != null && root.ContainsKey("results") ? root["results"] as object[] : null;
-            if (rows == null) throw new InvalidDataException("搜索服务返回格式无效；需要 SearXNG 兼容的 JSON results。");
-            var lines = new List<string>();
-            foreach (var row in rows.OfType<Dictionary<string,object>>().Take(limit)) {
-                string title = row.ContainsKey("title") ? Convert.ToString(row["title"]) : "";
-                string link = row.ContainsKey("url") ? Convert.ToString(row["url"]) : "";
-                string snippet = row.ContainsKey("content") ? Convert.ToString(row["content"]) : "";
-                if (String.IsNullOrWhiteSpace(link) || !(link.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || link.StartsWith("http://", StringComparison.OrdinalIgnoreCase))) continue;
-                if (snippet.Length > 300) snippet = snippet.Substring(0, 300) + "…";
-                lines.Add((lines.Count + 1) + ". " + title + "\n   " + link + (String.IsNullOrWhiteSpace(snippet) ? "" : "\n   " + snippet));
-            }
-            if (lines.Count == 0) throw new InvalidDataException("搜索没有返回可用结果。");
+            var search = await Task.Run(() => LocalExecutors.Run("web.cjs", "网页", "search", new {
+                limit, body = Convert.ToBase64String(page.body)
+            }, token), token);
             var result = new Dictionary<string,object> {
-                { "text", "Search results for \"" + query + "\" (untrusted snippets; use fetch_url for full text):\n\n" + String.Join("\n\n", lines) },
+                { "text", "Search results for \"" + query + "\" (untrusted snippets; use fetch_url for full text):\n\n" + ModuleContext.Text(search, "text") },
                 { "query", query }, { "fetchedAt", DateTime.UtcNow.ToString("o") }
             };
             return new AgentToolReceipt { result = result };
-        }
-
-        internal static string Extract(byte[] body, string charset, string url, out string title, out string site) {
-            title = ""; site = "";
-            string html;
-            try { html = Decode(body, charset); } catch { html = Encoding.UTF8.GetString(body); }
-            try {
-                var article = new SmartReader.Reader(url, html).GetArticle();
-                if (article != null) {
-                    title = (article.Title ?? "").Trim();
-                    site = (article.SiteName ?? "").Trim();
-                    if (article.IsReadable && !String.IsNullOrWhiteSpace(article.TextContent)) return Normalize(article.TextContent);
-                }
-            } catch (Exception error) { LastExtractError = "smartreader: " + error.GetType().Name + ": " + error.Message; }
-            try {
-                var document = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
-                if (String.IsNullOrWhiteSpace(title) && document.Title != null) title = document.Title.Trim();
-                string text = document.Body != null ? document.Body.TextContent : (document.DocumentElement != null ? document.DocumentElement.TextContent : "");
-                return Normalize(text ?? "");
-            } catch (Exception error) { LastExtractError += " | anglesharp: " + error.GetType().Name + ": " + error.Message; return ""; }
-        }
-
-        static string Normalize(string text) {
-            if (String.IsNullOrEmpty(text)) return "";
-            text = text.Replace("\r\n", "\n").Replace('\r', '\n');
-            text = Regex.Replace(text, "[ \t\f\v]+", " ");
-            text = Regex.Replace(text, "\n{3,}", "\n\n");
-            return text.Trim();
-        }
-
-        static string Decode(byte[] body, string charset) {
-            if (!String.IsNullOrWhiteSpace(charset)) { try { return Encoding.GetEncoding(charset.Trim('"', '\'')).GetString(body); } catch {} }
-            if (body.Length >= 3 && body[0] == 0xEF && body[1] == 0xBB && body[2] == 0xBF) return Encoding.UTF8.GetString(body, 3, body.Length - 3);
-            return Encoding.UTF8.GetString(body);
         }
 
         sealed class DownloadResult { public byte[] body; public string contentType, charset; public Uri finalUri; }

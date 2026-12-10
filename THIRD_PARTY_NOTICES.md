@@ -222,11 +222,7 @@ The recipe editor uses n8n's public node/step configuration concepts as a refere
 
 ## Agent web content extraction
 
-kok bundles these libraries only to read and extract public web pages that the user explicitly approves through `fetch_url` / the configured search endpoint; they perform no background network requests and their output is treated as untrusted evidence.
-
-- **SmartReader 0.11.1** (Apache-2.0) - a port of Mozilla Readability used to isolate the main article content. Source: https://github.com/strumenta/smartreader . License and NOTICE: `docs/licenses/agent/SmartReader-Apache-2.0.txt`, `SmartReader-NOTICE.md`.
-- **AngleSharp 1.5.2** (MIT) - HTML parser used by SmartReader and as a plain-text fallback. Source: https://github.com/AngleSharp/AngleSharp . License: `docs/licenses/agent/AngleSharp-MIT.txt`.
-- **System.Text.Encoding.CodePages 10.0.10** (MIT, .NET Foundation) - legacy encoding support required by the HTML parser. Source: https://github.com/dotnet/runtime . License: `docs/licenses/agent/System.Text.Encoding.CodePages-MIT.txt`.
+The local web executor extracts readable text from approved downloads using **Mozilla Readability 0.6.0** (Apache-2.0) and **LinkeDOM 0.18.15** (ISC). Versions are pinned in [the main lockfile](package-lock.json). The packaged `runtime/research/THIRD_PARTY_NOTICES.txt` includes upstream license and notice texts for the bundled parser and its dependencies. [Mozilla Readability](https://github.com/mozilla/readability) · [LinkeDOM](https://github.com/WebReflection/linkedom)
 
 ## Agent scheduling
 

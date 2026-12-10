@@ -32,6 +32,8 @@ await build({ absWorkingDir: root, entryPoints: ['runtime/executors/image/execut
 const imagePackages = ['sharp', '@img/sharp-win32-x64', '@img/colour', 'detect-libc', 'semver'];
 const video = await build({ absWorkingDir: root, entryPoints: ['runtime/executors/video/executor.ts'], outfile: path.join(destination, 'video.cjs'),
   bundle: true, platform: 'node', format: 'cjs', target: 'node22', minify: true, legalComments: 'eof', external: ['sharp'], metafile: true });
+const web = await build({ absWorkingDir: root, entryPoints: ['runtime/executors/web/executor.ts'], outfile: path.join(destination, 'web.cjs'),
+  bundle: true, platform: 'node', format: 'cjs', target: 'node22', minify: true, legalComments: 'eof', external: ['canvas'], metafile: true });
 for (const name of imagePackages) {
   const source = path.join(root, 'node_modules', name);
   await fs.cp(source, path.join(destination, 'node_modules', name), { recursive: true });
@@ -47,7 +49,7 @@ for (const dir of await fs.readdir(path.join(runtime, 'node_modules'), { withFil
   } else dependencies.push(dir.name);
 }
 const executorPackages = new Set();
-for (const input of [...Object.keys(spreadsheet.metafile.inputs), ...Object.keys(video.metafile.inputs)]) {
+for (const input of [...Object.keys(spreadsheet.metafile.inputs), ...Object.keys(video.metafile.inputs), ...Object.keys(web.metafile.inputs)]) {
   const parts = input.split('/');
   const modules = parts.lastIndexOf('node_modules');
   if (modules < 0) continue;
@@ -73,6 +75,7 @@ await fs.writeFile(path.join(destination, 'manifest.json'), JSON.stringify({
   workerSha256: await sha(path.join(destination, 'worker.mjs')),
   businessCoreVersion: 1, businessWorkerSha256: await sha(path.join(destination, 'business.mjs')),
   videoExecutorSha256: await sha(path.join(destination, 'video.cjs')),
+  webExecutorSha256: await sha(path.join(destination, 'web.cjs')),
   dependencyLockSha256: await sha(path.join(runtime, 'package-lock.json')),
 }, null, 2) + '\n', 'utf8');
 console.log('Research kernel bundled: ' + destination);

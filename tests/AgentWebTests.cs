@@ -44,12 +44,20 @@ static class AgentWebTests {
  public static void Run(string root,Action<bool,string> check){
   Directory.CreateDirectory(root);
   using(var fixture=new Fixture()){
-   var article=new StringBuilder();article.Append("<html><head><title>KOK TEST ARTICLE</title></head><body><nav>NAVIGATION_JUNK</nav><article><h1>KOK TEST ARTICLE</h1>");article.Append("<p>SENTINEL_WEB_CONTENT the article body explains the topic in detail with enough prose for readability extraction.</p>");for(int paragraph=0;paragraph<6;paragraph++)article.Append("<p>Paragraph "+paragraph+" contains supporting evidence, a concrete example and a clear conclusion about the topic under discussion.</p>");article.Append("</article><footer>FOOTER_JUNK</footer></body></html>");
+   var article=new StringBuilder();article.Append("<html><head><title>KOK TEST ARTICLE</title><meta property=\"og:site_name\" content=\"Evidence fixture\"></head><body><nav>NAVIGATION_JUNK</nav><article><h1>KOK TEST ARTICLE</h1>");article.Append("<p>SENTINEL_WEB_CONTENT the article body explains the topic in detail with enough prose for readability extraction.</p>");for(int paragraph=0;paragraph<6;paragraph++)article.Append("<p>Paragraph "+paragraph+" contains supporting evidence, a concrete example and a clear conclusion about the topic under discussion.</p>");article.Append("<p style=\"display:none\">HIDDEN_JUNK</p><script>SCRIPT_JUNK</script></article><footer>FOOTER_JUNK</footer></body></html>");
    fixture.Text("/article","text/html; charset=utf-8",article.ToString());
    fixture.Redirect("/redirect","/article");
+   fixture.Raw("/legacy","text/html",Encoding.GetEncoding(54936).GetBytes(
+    "<html><head><meta charset=\"gb18030\"><title>合成页面</title></head><body><main><p>本周合计 &amp; 说明</p></main></body></html>"));
+   fixture.Text("/fragment","text/html","<nav>NAVIGATION_JUNK</nav><p>First &amp; literal</p><p>Second paragraph</p>");
+   fixture.Text("/plain","text/plain; charset=utf-8","The comparison is <value> > 20.");
+   fixture.Text("/feed","application/atom+xml","<feed><title>Example feed</title><entry><summary>Weekly total 94.</summary></entry></feed>");
+   fixture.Text("/empty","text/html","<html><head><title>Title only</title></head><body><script>SCRIPT_JUNK</script></body></html>");
+   fixture.Text("/limit","text/plain; charset=utf-8",new string('m',AgentWeb.MaxFetchBytes));
    fixture.Text("/binary","image/png","not really an image");
    fixture.Raw("/big","text/html; charset=utf-8",new byte[3*1024*1024]);
-   fixture.Text("/search","application/json","{\"results\":[{\"title\":\"First result\",\"url\":\"https://example.org/a\",\"content\":\"Snippet one\"},{\"title\":\"Second result\",\"url\":\"https://example.org/b\",\"content\":\"Snippet two\"}]}");
+   fixture.Text("/search","application/json","\uFEFF{\"results\":[{\"title\":\"Invalid row\",\"url\":\"missing-host\"},{\"title\":\"First result\",\"url\":\"https://example.org/a\",\"content\":\"Snippet one\"},{\"title\":\"Second result\",\"url\":\"https://example.org/b\",\"content\":\"Snippet two\"}]}");
+   fixture.Text("/invalid-search","application/json","{\"results\":false}");
    string previous=Environment.GetEnvironmentVariable("KOK_TEST_ALLOW_LOOPBACK_WEB");
    Environment.SetEnvironmentVariable("KOK_TEST_ALLOW_LOOPBACK_WEB","1");
    try{
@@ -62,20 +70,55 @@ static class AgentWebTests {
     var state=new AgentTaskState{id=Guid.NewGuid().ToString("N"),options=new AgentTaskOptions{sessionId=Guid.NewGuid().ToString("N"),goal="web fixture",allowed=new List<string>()}};
     var tools=AgentWeb.Tools();
     var fetch=tools.Single(t=>t.Name=="fetch_url");var search=tools.Single(t=>t.Name=="web_search");
+    Func<string,AgentToolReceipt> read=path=>fetch.ExecuteWithContext(context,state,new AgentCall {
+     id=Guid.NewGuid().ToString("N"),tool="fetch_url",args=new Dictionary<string,object>{{"url",fixture.Url(path)}}
+    },CancellationToken.None).GetAwaiter().GetResult();
     check(AgentRules.WriteTools.Contains("fetch_url")&&AgentRules.WriteTools.Contains("web_search")&&!AgentRules.ReadTools.Contains("fetch_url"),"network reads are approval-only tools rather than silently running read tools");
     bool rejectedUrl=false;try{AgentRules.ValidateAction(new AgentAction{tool="fetch_url",args=new Dictionary<string,object>{{"url","file:///C:/secret.txt"}}},id=>true);}catch(FormatException){rejectedUrl=true;}check(rejectedUrl,"fetch_url rejects non-http schemes before a request is proposed");
-    var receipt=fetch.ExecuteWithContext(context,state,new AgentCall{id=Guid.NewGuid().ToString("N"),tool="fetch_url",args=new Dictionary<string,object>{{"url",fixture.Url("/article")}}},CancellationToken.None).GetAwaiter().GetResult();
+    var receipt=read("/article");
     string text=Convert.ToString(receipt.result["text"]);
-    check(text.Contains("SENTINEL_WEB_CONTENT")&&text.Contains("KOK TEST ARTICLE")&&!text.Contains("NAVIGATION_JUNK"),"SmartReader extraction keeps the article body and title while dropping navigation content");
-    var redirected=fetch.ExecuteWithContext(context,state,new AgentCall{id=Guid.NewGuid().ToString("N"),tool="fetch_url",args=new Dictionary<string,object>{{"url",fixture.Url("/redirect")}}},CancellationToken.None).GetAwaiter().GetResult();
+    check(text.Contains("SENTINEL_WEB_CONTENT")&&text.Contains("KOK TEST ARTICLE")&&!text.Contains("_JUNK")&&
+     Convert.ToString(receipt.result["site"])=="Evidence fixture"&&DateTime.TryParse(Convert.ToString(receipt.result["fetchedAt"]),out var fetchedAt)&&
+     Convert.ToInt64(receipt.result["bytes"])==Encoding.UTF8.GetByteCount(article.ToString()),
+     "the local web executor extracts article text and metadata and drops navigation, scripts and hidden text");
+    var redirected=read("/redirect");
     check(Convert.ToString(redirected.result["url"]).EndsWith("/article"),"fetch_url follows validated redirects and reports the final URL");
-    bool oversized=false;try{fetch.ExecuteWithContext(context,state,new AgentCall{id=Guid.NewGuid().ToString("N"),tool="fetch_url",args=new Dictionary<string,object>{{"url",fixture.Url("/big")}}},CancellationToken.None).GetAwaiter().GetResult();}catch(InvalidDataException error){oversized=error.Message.Contains("MB");}check(oversized,"oversized web responses are rejected before entering the model context");
-    bool binaryRejected=false;try{fetch.ExecuteWithContext(context,state,new AgentCall{id=Guid.NewGuid().ToString("N"),tool="fetch_url",args=new Dictionary<string,object>{{"url",fixture.Url("/binary")}}},CancellationToken.None).GetAwaiter().GetResult();}catch(InvalidDataException){binaryRejected=true;}check(binaryRejected,"non-text web responses are rejected");
+    var legacy=read("/legacy");
+    check(Convert.ToString(legacy.result["title"])=="合成页面"&&Convert.ToString(legacy.result["text"]).Contains("本周合计 & 说明"),
+     "the web executor uses a GB18030 HTML declaration and decodes escaped text");
+    string fragment=Convert.ToString(read("/fragment").result["text"]);
+    check(fragment.Contains("First & literal\nSecond paragraph")&&!fragment.Contains("NAVIGATION_JUNK"),
+     "the HTML fallback keeps both paragraphs of a short fragment and drops navigation");
+    check(Convert.ToString(read("/plain").result["text"]).Contains("The comparison is <value> > 20."),
+     "a plain text response keeps literal angle brackets");
+    string feed=Convert.ToString(read("/feed").result["text"]);
+    check(feed.Contains("Weekly total 94.")&&!feed.Contains("<summary>"),
+     "an approved XML feed still returns readable text");
+    bool empty=false;try{read("/empty");}catch(InvalidDataException error){empty=error.Message.Contains("未能从该网页提取正文");}
+    check(empty,"an HTML title and script alone cannot produce a successful article receipt");
+    var maximum=read("/limit");
+    check(Convert.ToInt64(maximum.result["bytes"])==AgentWeb.MaxFetchBytes&&Convert.ToString(maximum.result["text"]).Contains("Excerpt truncated"),
+     "the web executor accepts the complete 2 MiB body and limits the returned excerpt");
+    bool oversized=false;try{read("/big");}catch(InvalidDataException error){oversized=error.Message.Contains("MB");}
+    check(oversized,"oversized web responses are rejected before entering the model context");
+    bool binaryRejected=false;try{read("/binary");}catch(InvalidDataException){binaryRejected=true;}
+    check(binaryRejected,"non-text web responses are rejected");
     ai.SaveConfig(new Dictionary<string,object>{{"endpoint","http://127.0.0.1:1/v1"},{"model","fixture-model"},{"language","简体中文"},{"searchEndpoint",fixture.Url("/search")}});
     check(ai.SearchEndpoint==fixture.Url("/search"),"search endpoint is stored encrypted-config-adjacent and exposed to approved web search");
     var found=search.ExecuteWithContext(context,state,new AgentCall{id=Guid.NewGuid().ToString("N"),tool="web_search",args=new Dictionary<string,object>{{"query","kok test"}}},CancellationToken.None).GetAwaiter().GetResult();
     string results=Convert.ToString(found.result["text"]);
-    check(results.Contains("First result")&&results.Contains("https://example.org/a")&&results.Contains("Second result"),"web_search parses SearXNG-compatible JSON results with titles, URLs and snippets");
+    check(results.Contains("First result")&&results.Contains("https://example.org/a")&&results.Contains("Second result")&&
+     !results.Contains("Invalid row"),"the web executor reads SearXNG JSON with a BOM and skips rows without a usable URL");
+    var limited=search.ExecuteWithContext(context,state,new AgentCall{id=Guid.NewGuid().ToString("N"),tool="web_search",
+     args=new Dictionary<string,object>{{"query","kok test"},{"limit",1}}},CancellationToken.None).GetAwaiter().GetResult();
+    check(Convert.ToString(limited.result["text"]).Contains("First result")&&!Convert.ToString(limited.result["text"]).Contains("Second result"),
+     "the search limit counts accepted results in their original order");
+    ai.SaveConfig(new Dictionary<string,object>{{"endpoint","http://127.0.0.1:1/v1"},{"model","fixture-model"},{"language","简体中文"},{"searchEndpoint",fixture.Url("/invalid-search")}});
+    bool invalidSearch=false;
+    try{search.ExecuteWithContext(context,state,new AgentCall{id=Guid.NewGuid().ToString("N"),tool="web_search",
+     args=new Dictionary<string,object>{{"query","kok test"}}},CancellationToken.None).GetAwaiter().GetResult();}
+    catch(InvalidDataException error){invalidSearch=error.Message.Contains("SearXNG");}
+    check(invalidSearch,"invalid SearXNG response shapes return a readable failure");
    } finally {Environment.SetEnvironmentVariable("KOK_TEST_ALLOW_LOOPBACK_WEB",previous);}
   }
  }

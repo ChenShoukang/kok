@@ -10,6 +10,8 @@
 
 用 `package.ps1` 生成 Windows ZIP 和 SHA-256。`tools/test-package.ps1` 校验并解压 ZIP，从其中的 `kok.exe` 启动 Electron，覆盖首页、模式切换、周报、表格和海报等流程。脚本同时复核随包的 WebView2 原生入口。传入包含 FFmpeg 和 FFprobe 的目录时，可以从同一 ZIP 运行视频工程和字幕交付检查。发布以 [路线图各部分的完成状态](MILESTONES_0.17_TO_1.0.md) 和整包验收为准。
 
+联网工具在隔离测试服务中分别等待搜索和读取的确认，执行后核对重定向的最终网址和正文。原生检查还覆盖 GB18030、短 HTML 片段、纯文本、XML 订阅源和响应长度限制。[桌面回归](../tests/agent-web.cjs) · [原生回归](../tests/AgentWebTests.cs)
+
 安装桌面版 Microsoft Excel 的机子可以追加真实应用验收。运行下列命令后，测试会创建两个隔离工作簿，从项目界面确认选区、生成周报和演示并撤销，测试结束后关闭工作簿。
 
 ```powershell

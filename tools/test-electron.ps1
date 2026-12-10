@@ -39,7 +39,9 @@ foreach ($suite in $Suites) {
     $previousAgentRuntime = $env:KOK_AGENT_RUNTIME
     $previousCdpEndpoint = $env:KOK_TEST_CDP_ENDPOINT
     $previousFixtureRuntime = $env:KOK_TEST_RUNTIME
-    $env:KOK_AGENT_RUNTIME = if ($suite -in @('agent-research', 'agent-foundation', 'agent-coding', 'agent-browser', 'agent-reviews', 'agent-evidence', 'agent-requirements', 'agent-requirement-change', 'spreadsheet', 'spreadsheet-links', 'image-agent', 'video-projects')) { 'research' } else { 'native' }
+    $previousWebFixture = $env:KOK_TEST_ALLOW_LOOPBACK_WEB
+    if ($suite -eq 'agent-web') { $env:KOK_TEST_ALLOW_LOOPBACK_WEB = '1' }
+    $env:KOK_AGENT_RUNTIME = if ($suite -in @('agent-research', 'agent-foundation', 'agent-coding', 'agent-browser', 'agent-web', 'agent-reviews', 'agent-evidence', 'agent-requirements', 'agent-requirement-change', 'spreadsheet', 'spreadsheet-links', 'image-agent', 'video-projects')) { 'research' } else { 'native' }
     $chromiumProfile = Join-Path $profile 'chromium'
     $portFile = Join-Path $chromiumProfile 'DevToolsActivePort'
     $arguments = @('--remote-debugging-port=0', ('--user-data-dir="' + $chromiumProfile + '"'))
@@ -74,6 +76,7 @@ foreach ($suite in $Suites) {
         $env:KOK_AGENT_RUNTIME = $previousAgentRuntime
         $env:KOK_TEST_CDP_ENDPOINT = $previousCdpEndpoint
         $env:KOK_TEST_RUNTIME = $previousFixtureRuntime
+        $env:KOK_TEST_ALLOW_LOOPBACK_WEB = $previousWebFixture
         Remove-Item Env:KOK_TEST_PROFILE -ErrorAction SilentlyContinue
         try {
             $owned = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
