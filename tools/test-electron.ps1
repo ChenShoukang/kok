@@ -1,5 +1,5 @@
 param(
-    [string[]]$Suites = @('ui', 'works-navigation', 'agent-home-layout', 'agent-reviews', 'agent-evidence', 'agent-vision', 'spreadsheet', 'spreadsheet-links', 'image-projects', 'image-agent'),
+    [string[]]$Suites = @('ui', 'works-navigation', 'agent-home-layout', 'agent-reviews', 'agent-evidence', 'agent-vision', 'agent-browser', 'spreadsheet', 'spreadsheet-links', 'image-projects', 'image-agent'),
     [string]$AuditDirectory,
     [string]$MediaToolsDirectory,
     [string]$Executable

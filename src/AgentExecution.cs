@@ -31,7 +31,7 @@ namespace kok {
                 if (root.Length > 1000 || root.Any(Char.IsControl)) throw new InvalidDataException("工作目录路径无效。");
                 if (!Path.IsPathRooted(root) || !Directory.Exists(root)) throw new InvalidDataException("工作目录必须是已存在的绝对路径。");
             }
-            if(enabled!=Enabled(library)||root!=Root(library)||sandbox!=SandboxEnabled(library)){AgentCommandJobs.Stop(library);AgentBrowser.Stop(library);}
+            if(enabled!=Enabled(library)||root!=Root(library)||sandbox!=SandboxEnabled(library)){AgentCommandJobs.Stop(library);ShellAgentTools.Stop(library);}
             library.SaveAgentExecution(enabled, root, sandbox);
         }
 

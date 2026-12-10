@@ -16,7 +16,6 @@ namespace kok {
                 var ids=action.args.ContainsKey("ids")?AgentTaskState.Get<List<string>>(action.args,"ids"):action.args.ContainsKey("id")?new List<string>{Convert.ToString(action.args["id"])}:new List<string>();c.sources=AgentSourceStamps(ids);
                 if(c.tool=="replace_document_text")PrepareAgentDocument(c);
                 if(c.tool=="apply_workspace_patch")AgentWorkspaceTools.Prepare(this,c);
-                if(c.tool=="browser_action")AgentBrowser.Prepare(this,state.id,c);
                 if(c.tool=="web_search")AgentWeb.PrepareSearch(state,c);
                 if(c.tool=="edit_presentation")PrepareAgentPresentation(c);
                 if(SpreadsheetTools.IsWrite(c.tool))PrepareSpreadsheet(c);

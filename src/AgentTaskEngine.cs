@@ -14,6 +14,7 @@ namespace kok {
         // Null keeps the pre-0.12 behavior (probes and legacy engines).
         public Func<AgentTaskState,string> DeliveryCheck;
         readonly AgentJournal journal;readonly Action changed;readonly Action validate;
+        internal Func<AgentTaskState,AgentCall,CancellationToken,Task> PrepareApproval;
         readonly Func<AgentTaskEngine,CancellationToken,Task<AgentModelTurn>> model;
         readonly Func<AgentTaskState,AgentCall,CancellationToken,Task<Dictionary<string,object>>> read;
         readonly Func<AgentTaskState,AgentCall,CancellationToken,Task<AgentToolReceipt>> write;
@@ -94,7 +95,7 @@ namespace kok {
                 if(SpreadsheetTools.IsWrite(call.tool)&&(batch||grant||automatic))throw new AgentFailure("approval","表格修改需要单独确认。");
                 if(call.tool==AgentImageProjectTools.Edit&&(batch||grant||automatic))throw new AgentFailure("approval","海报修改需要单独确认。");
                 if(AgentVideoProjectTools.IsTool(call.tool)&&(batch||grant||automatic))throw new AgentFailure("approval","字幕修改需要单独确认。");
-                if(new[]{"mcp_call","delegate_task","delegate_parallel","run_code","start_command_job","open_browser","browser_action","render_presentation","web_search","fetch_url"}.Contains(call.tool)&&batch)throw new AgentFailure("approval","外部工具需要逐项确认。");
+                if(batch&&(ShellAgentTools.Contains(call.tool)||new[]{"mcp_call","delegate_task","delegate_parallel","run_code","start_command_job","render_presentation","web_search","fetch_url"}.Contains(call.tool)))throw new AgentFailure("approval","外部工具需要逐项确认。");
                 if(grant&&(batch||automatic||!AgentApproval.Eligible(State,call)||automaticAllowed==null||!automaticAllowed()))throw new AgentFailure("approval","此操作不能授予本任务许可。");
                 if(automatic){var permit=AgentApproval.Find(State,call);if(permit==null||!CanAutoApprove(call))return;Emit("approval.used",new{grantId=permit.id,callId=call.id});}
                 if(grant)Emit("approval.granted",new{grant=new AgentApprovalGrant{id=Guid.NewGuid().ToString("N"),tool=call.tool,ids=AgentApproval.Targets(call),steering=State.steerVersion}});
@@ -180,10 +181,16 @@ namespace kok {
                         // parameter validation is recorded as a durable failed call instead of aborting the
                         // whole task. The next model round can reroute or finish partial; unknown exceptions
                         // still propagate so real bugs are never hidden.
-                        try{var proposed=prepare(State,action,turnId,providerId);proposed.requirementRevision=State.RequirementRevision;proposals.Add(proposed);}
+                        try{
+                            var proposed=prepare(State,action,turnId,providerId);
+                            if(proposed.status=="pending"&&PrepareApproval!=null)await PrepareApproval(State,proposed,Cancellation.Token);
+                            proposed.requirementRevision=State.RequirementRevision;proposals.Add(proposed);
+                        }
                         catch(FormatException error){proposals.Add(RejectedProposal(action,turnId,providerId,"validation",error.Message));}
                         catch(AgentFailure failure)when(failure.kind=="policy"||failure.kind=="validation"){proposals.Add(RejectedProposal(action,turnId,providerId,failure.kind,failure.Message));}
                     }
+                    Cancellation.Token.ThrowIfCancellationRequested();validate();
+                    if(steering!=State.steerVersion){InterruptStream("superseded");Emit("request.discarded",new{reason="new user instructions"});continue;}
                     Emit("assistant.reply",new{text=turn.reply.reply,turnId=turnId,done=turn.reply.done,sources=sources,steering=steering});
                     foreach(var call in proposals){
                         Emit("tool.proposed",new{call=call});

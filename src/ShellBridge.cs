@@ -19,6 +19,7 @@ namespace kok {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             try {
+                ShellAgentTools.Configure(Environment.GetEnvironmentVariable("KOK_SHELL_AGENT_TOOLS"));
                 using (var host = new MainWindow(args, bridgeMode: true)) {
                     host.RunBridgeLoop();
                 }
@@ -38,6 +39,7 @@ namespace kok {
         readonly bool bridgeMode;
         readonly object bridgeOutGate = new object();
         TextWriter bridgeOut;
+        ShellAgentTools shellTools;
         bool bridgeStopped;
 
         void BridgeWrite(object value) {
@@ -54,6 +56,7 @@ namespace kok {
 
         internal void RunBridgeLoop() {
             bridgeOut = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+            shellTools = ShellAgentTools.Attach(normalLibrary, command => BridgeWrite(new { eventName = "bridge.agentTool", data = command }));
             var bridgeIn = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
             // Force HWND creation on this STA thread without showing any visible window so BeginInvoke works.
             var handle = this.Handle;
@@ -87,6 +90,7 @@ namespace kok {
             bridgeStopped = true;
             closingPending = true;
             try { CancelAgentRun(); } catch { }
+            ShellAgentTools.Stop(normalLibrary);
             try { folderTimer.Stop(); } catch { }
             try { if (folderCancellation != null) folderCancellation.Cancel(); } catch { }
             try { if (organizationCancellation != null) organizationCancellation.Cancel(); } catch { }
@@ -137,6 +141,10 @@ namespace kok {
                 }
                 if (action == "bridge.resolveMedia") {
                     BridgeWrite(new { requestId = requestId, result = ResolveBridgeMedia(a) });
+                    return;
+                }
+                if (action == "bridge.agentToolReply") {
+                    BridgeWrite(new { requestId = requestId, result = shellTools.Reply(a) });
                     return;
                 }
                 if (action == "bridge.saveSession") {

@@ -7,6 +7,7 @@ const { app, BrowserWindow, dialog, ipcMain, net, protocol, session, utilityProc
 const { BridgeClient } = require('./bridge-client.cjs');
 const { spreadsheetRead } = require('./executors.cjs');
 const { createImageProjects, imageActions } = require('./image-projects.cjs');
+const { createAgentBrowsers, browserToolContract } = require('./agent-browser.cjs');
 
 const argv = process.argv.slice(1);
 const debugMode = argv.includes('--kok-debug');
@@ -75,6 +76,7 @@ function parseRange(rangeHeader, size) {
 let mainWindow = null;
 let bridge = null;
 let imageProjects = null;
+let agentBrowsers = null;
 let researchDaemon = null;
 let researchDaemonPort = 0;
 let researchDaemonToken = '';
@@ -267,6 +269,12 @@ ipcMain.on('kok:postMessage', async (event, payload) => {
     if (!event.sender.isDestroyed()) event.sender.send('kok:message', msg);
   };
   try {
+    const frame = event.senderFrame;
+    if (event.sender !== mainWindow?.webContents || !frame || frame !== event.sender.mainFrame ||
+        new URL(frame.url).origin !== 'https://app.kok.local' || typeof action !== 'string' ||
+        (action.startsWith('bridge.') && action !== 'bridge.ping')) {
+      throw new Error('This action is available from the library window.');
+    }
     if (action === 'setWindowAppearance') {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (win && typeof args.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(args.color)) {
@@ -276,15 +284,11 @@ ipcMain.on('kok:postMessage', async (event, payload) => {
       return;
     }
     if (action === 'spreadsheetRead' || imageActions.has(action)) {
-      const frame = event.senderFrame;
-      if (!frame || frame !== event.sender.mainFrame || new URL(frame.url).origin !== 'https://app.kok.local') {
-        throw new Error('Local processing is available from the library window.');
-      }
       const result = action === 'spreadsheetRead' ? await spreadsheetRead(bridge, spreadsheetEntry, args) : await imageProjects(action, args);
       reply({ requestId, result });
       return;
     }
-    let result = await bridge.call(action, args, requestId);
+    let result = await bridge.call(action, args);
     if (action === 'diagnostics' && result && typeof result === 'object') {
       const win = BrowserWindow.fromWebContents(event.sender);
       result = {
@@ -303,25 +307,36 @@ ipcMain.on('kok:postMessage', async (event, payload) => {
   }
 });
 
+async function runAgentTool(command) {
+  const { ticket, taskId } = command;
+  let reply;
+  try { reply = { result: await agentBrowsers.handle(command) }; }
+  catch (error) { reply = { error: String(error.message || error).slice(0, 300), result: error.result }; }
+  if (ticket) await bridge.call('bridge.agentToolReply', { ticket, taskId, ...reply }).catch(() => {});
+}
+
 app.whenReady().then(async () => {
   fs.mkdirSync(dataDir, { recursive: true });
   try { await startResearchDaemon(); } catch (err) {
     console.warn('[kok-shell] Research utilityProcess unavailable, falling back to per-task worker:', err.message);
   }
-  const extraEnv = researchDaemonPort > 0
-    ? { KOK_RESEARCH_DAEMON_PORT: String(researchDaemonPort), KOK_RESEARCH_DAEMON_TOKEN: researchDaemonToken }
-    : {};
+  const extraEnv = { KOK_SHELL_AGENT_TOOLS: JSON.stringify(browserToolContract) };
+  if (researchDaemonPort > 0) {
+    extraEnv.KOK_RESEARCH_DAEMON_PORT = String(researchDaemonPort);
+    extraEnv.KOK_RESEARCH_DAEMON_TOKEN = researchDaemonToken;
+  }
   bridge = new BridgeClient({
     executable: bridgeExecutable,
     dataDir,
     extraArgs: silentTest ? ['--debug', '--test-silent'] : debugMode ? ['--debug'] : [],
     env: extraEnv
   });
+  agentBrowsers = createAgentBrowsers({ parent: () => mainWindow, silent: silentTest });
   bridge.on('event', msg => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.send('kok:message', msg);
-    }
+    if (msg.eventName === 'bridge.agentTool') { void runAgentTool(msg.data); return; }
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('kok:message', msg);
   });
+  bridge.on('exit', () => agentBrowsers.closeAll());
   await bridge.start();
   imageProjects = createImageProjects(bridge, path.join(distDir, 'runtime', 'research', 'image.cjs'), dataDir, async () => {
     if (silentTest) {
@@ -334,6 +349,7 @@ app.whenReady().then(async () => {
   });
   registerProtocols();
   mainWindow = createWindow();
+  mainWindow.on('closed', () => agentBrowsers.closeAll());
 }).catch(err => {
   console.error('[kok-shell] Fatal startup error:', err);
   app.exit(1);
@@ -343,6 +359,7 @@ app.on('before-quit', async event => {
   if (quitting) return;
   quitting = true;
   event.preventDefault();
+  agentBrowsers?.closeAll();
   try { await bridge?.shutdown(); } catch {}
   try { researchDaemon?.postMessage({ type: 'shutdown' }); } catch {}
   app.exit(0);

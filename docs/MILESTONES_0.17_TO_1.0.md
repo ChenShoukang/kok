@@ -67,7 +67,7 @@
   - [ ] 观察同一批 5 位项目负责人连续两个真实交付周期的使用，记录首期交付、次期自主重开交付及核对改错的人工时间。[试用口径](LONG_TERM_PLAN_0.17_TO_1.0.md#近期执行顺序)
   - [ ] 核对最近项目、数据差异、历史交付和撤销能否被用户自主找到。桌面验收已检查浅色、深色、Electron 125% 缩放和键盘确认。用户能否自行完成该流程将在试用中观察。[设计验收](LONG_TERM_PLAN_0.17_TO_1.0.md#个人-agent-与设计)
 - [ ] **M5 · 按试用需求接入浏览器与电脑操作**
-  - [x] 从本地候选 ZIP 验证现有的隔离本地页面读取、逐项审批和结果确认。[桌面回归](../tests/agent-browser.cjs)
+  - [x] 迁移本地验证浏览器到 Electron，并移除 `AgentBrowser.cs` 和 WebView2 验证浏览器入口。桌面回归核对同源任务间的 Cookie、存储和会话隔离，逐项确认，填写、选择、点击后的实际回读，以及过期控件、跨来源请求和会话关闭。[桌面回归](../tests/agent-browser.cjs)
   - [x] 已配对的扩展可预览并导入当前页面指定的 HTML 表格，在本地生成保留网址和取数时间的 XLSX。隔离 Chromium 验证选表与确认保存，Electron 以网页预算表验证换源、生成 DOCX/PPTX 及整批撤销。[操作说明](help/works/continue-editing.md#从网页取表) · [桌面回归](../tests/spreadsheet-links.cjs)
   - [ ] 在周报试用中验证真实站点的取数，用反复发生的需求决定是否增加按站点授权的自动化步骤
   - [x] Windows UIA 识别桌面版 Excel 的工作簿窗口，选区经预览确认后保存为 XLSX，保留工作表名称和单元格地址。在本机真实 Excel 的两个合成工作簿中验证了窗口隔离、隐藏行拒绝、内容变化后重新确认。选区的未保存金额 94 用于生成 DOCX/PPTX，两份成果可整批撤销，源工作簿的磁盘文件逐字节一致。[操作说明](help/works/continue-editing.md#从-excel-取表) · [测试步骤](TESTING.md#v0170-本地候选)
@@ -75,7 +75,6 @@
   - [x] 将网页字符解码、正文提取和 SearXNG 结果整理迁入 TypeScript。发行包移除 SmartReader、AngleSharp 和旧编码程序集。[桌面回归](../tests/agent-web.cjs) · [原生验收](../tests/AgentWebTests.cs)
   - [x] 网页请求、重定向校验、解压和正文提取在同一 TypeScript 执行器完成。搜索确认卡显示服务来源和关键词，修改服务地址后需新建任务。桌面回归核对逐项确认和最终网页来源，原生回归核对搜索重定向和解压后大小上限。[桌面回归](../tests/agent-web.cjs) · [原生验收](../tests/AgentWebTests.cs)
   - [x] 图片、PDF 页面和视频帧使用同一个 TypeScript JPEG 执行器。Electron Agent 将选定来源的当前画面附到模型请求，标出 PDF 页码或视频时间。桌面回归核对 WebP、PDF 第 2 页、源文件修改后重读和关闭视觉后的本机 OCR，并检查保存的研究检查点。[桌面回归](../tests/agent-vision.cjs) · [原生回归](../tests/AgentVisionTests.cs)
-  - [ ] 迁移旧浏览器会话
 - [ ] **M7 · v0.23 组合与内核收口**
   - [ ] 跨领域依赖追踪（素材变更自动标记引用成品过期并支持一键重做）
   - [x] 保存、查看、编辑及清除个人交付偏好，项目详情标出继承来源。桌面回归核对另一个项目继承该偏好、项目约定覆盖与清除后的状态。[桌面回归](../tests/agent-workflow.cjs)

@@ -4,7 +4,8 @@ const {chromium}=require('./browser.cjs');
 (async()=>{
  const profile=process.env.KOK_TEST_PROFILE;assert(profile);const workspace=path.join(profile,'workspace');fs.mkdirSync(workspace,{recursive:true});
  fs.writeFileSync(path.join(workspace,'fixture.mjs'),"import fs from 'node:fs';setTimeout(()=>{fs.writeFileSync('job-output.txt','foundation-job-ok');console.log('foundation-job-ok');},350);\n");
- const executable=path.join(path.dirname(process.env.KOK_TEST_EXECUTABLE),'runtime','research','node.exe');
+ const electron=Boolean(process.env.KOK_TEST_RUNTIME);
+ const executable=path.join(electron?process.env.KOK_TEST_RUNTIME:path.join(path.dirname(process.env.KOK_TEST_EXECUTABLE),'runtime','research'),'node.exe');
  let browser,page;const bodies=[],errors=[];
  const model=http.createServer((req,res)=>{let raw='';req.on('data',d=>raw+=d);req.on('end',()=>{
   const body=JSON.parse(raw);bodies.push(body);let call=null;
@@ -18,7 +19,10 @@ const {chromium}=require('./browser.cjs');
   browser=await chromium.connectOverCDP('http://127.0.0.1:9225');page=browser.contexts()[0].pages().find(p=>p.url().startsWith('https://app.kok.local')&&!p.url().includes('preview='));page.setDefaultTimeout(25000);page.on('pageerror',e=>errors.push(e.message));
   await page.waitForFunction(()=>!$('#startup'));await page.setViewportSize({width:1440,height:960});
   const info=await page.evaluate(async({endpoint,workspace})=>{await native('saveAiConfig',{endpoint,model:'foundation-fixture',clearKey:true,automatic:false});await native('agentWorkspaceSave',{enabled:true,root:workspace,sandbox:false});await refresh();navigate('agent');await AgentUi.newSession();Object.assign(AgentUi.state,{skill:'',intent:'assist',protocol:'auto',scope:'all',requestLimit:6});AgentUi.render();return native('agentRuntimeInfo');},{endpoint:`http://127.0.0.1:${model.address().port}/v1`,workspace});
-  assert.equal(info.protocolVersion,1);assert.equal(info.runtimeLanguage,'TypeScript');assert(info.runtimeReady);assert.equal(info.capabilities.length,9);assert.equal(info.capabilities.find(c=>c.id==='music').status,'partial');assert.equal(info.capabilities.find(c=>c.id==='computer').status,'partial');
+  assert.equal(info.protocolVersion,1);assert.equal(info.runtimeLanguage,'TypeScript');assert(info.runtimeReady);assert.equal(info.capabilities.length,9);assert.equal(info.capabilities.find(c=>c.id==='music').status,'partial');
+  const computer=info.capabilities.find(c=>c.id==='computer');
+  assert.equal(computer.status,electron?'partial':'disabled');
+  assert.deepEqual([...computer.tools].sort(),electron?['browser_action','open_browser','read_browser']:[]);
   await page.locator('[data-agent-platform]').click();await page.waitForSelector('[data-agent-capabilities]');await page.locator('[data-agent-capabilities]>summary').click();assert.equal(await page.locator('[data-capability=music]').getAttribute('data-state'),'partial');assert(await page.locator('[data-capability=music]').isVisible());await page.evaluate(()=>closeSmall());
   await page.locator('#agent-input').fill('在工作区运行给定脚本作为后台命令，等待实际完成并报告退出码。');await page.locator('.agent-send').click();await page.waitForSelector('[data-agent-run]');
   assert(!fs.existsSync(path.join(workspace,'job-output.txt')),'pending approval has not run the command');

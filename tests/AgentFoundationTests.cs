@@ -20,7 +20,8 @@ static class AgentFoundationTests {
         string before=inputs[0].version;File.WriteAllText(source.path,"最终预算调整为9万元，采用最新版本。",Encoding.UTF8);
         check(AgentContracts.Assets(state,library).Single().version!=before,"foundation: asset projection reflects the actual current file version");
         var caps=AgentContracts.Capabilities(library,AppDomain.CurrentDomain.BaseDirectory);
-        check(caps.Count==9&&caps.Single(c=>c.id=="music").status=="partial"&&caps.Single(c=>c.id=="computer").status=="unconfigured"&&caps.Single(c=>c.id=="coding").status=="unconfigured","foundation: all nine domains are catalogued without pretending missing engines are available");
+        var computer=caps.Single(c=>c.id=="computer");
+        check(caps.Count==9&&caps.Single(c=>c.id=="music").status=="partial"&&computer.status=="disabled"&&computer.tools.Length==0&&caps.Single(c=>c.id=="coding").status=="unconfigured","foundation: the standalone host lists all nine domains and accurately reports Electron-only tools as unavailable");
         var workspace=Path.Combine(root,"workspace");Directory.CreateDirectory(workspace);AgentExecution.Save(library,true,workspace,false);
         var context=new ModuleContext(library,new TranslationService(library.DataDir),new ModulePolicy(library),null,CancellationToken.None,null,new Operations(library,null),null,appDirectory:AppDomain.CurrentDomain.BaseDirectory);
         var jobs=AgentCommandJobs.For(library);string executable=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"kok.Tests.exe");

@@ -85,7 +85,8 @@ namespace kok {
             add("music","音乐与音频","partial","已有播放与音频片段编辑，音乐生成、编曲和分轨引擎尚未接入。",new string[0]);
             add("coding","代码与工作区",execution?"partial":"unconfigured",execution?"支持代码搜索、版本保护补丁、Git 差异及绑定文件版本的实际测试。":"需在能力与权限中配置并启用工作区。",execution?new[]{"workspace_info","search_workspace","read_workspace_file","git_workspace","apply_workspace_patch","list_folder","read_text_file","write_text_file","run_command","start_command_job","read_command_job","wait_command_job","cancel_command_job"}:new string[0]);
             add("spreadsheet","表格与数据",SpreadsheetTools.Available(appDirectory)&&tools.Contains("read_spreadsheet")?"available":"disabled","按单元格范围读取 XLSX/CSV，审批后创建、编辑或重算工作簿。",SpreadsheetTools.Names.Concat(new[]{"calculate"}).ToArray());
-            add("computer","电脑操作",execution?"partial":"unconfigured","支持独立会话中的本地网页观察、输入和点击验证；通用网页与桌面操作待接入。",execution?AgentBrowser.Names:new string[0]);
+            var shellTools=ShellAgentTools.Names();
+            add("computer","电脑操作",shellTools.Length==0?"disabled":execution?"partial":"unconfigured","支持在 Electron 的独立会话中观察、填写和点击本地网页。",execution?shellTools:new string[0]);
             return rows;
         }
     }

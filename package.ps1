@@ -25,7 +25,7 @@ foreach ($file in Get-ChildItem -LiteralPath $electronDist -File) {
     Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $stage $name)
 }
 Copy-Item -LiteralPath (Join-Path $electronDist 'locales') -Destination $stage -Recurse
-foreach ($file in @('main.cjs','preload.cjs','bridge-client.cjs','executors.cjs','image-projects.cjs','package.json')) {
+foreach ($file in @('main.cjs','preload.cjs','bridge-client.cjs','executors.cjs','image-projects.cjs','agent-browser.cjs','package.json')) {
     Copy-Item -LiteralPath (Join-Path $shellDir $file) -Destination $shellApp
 }
 # Keep the C# executable and assemblies together. Stage only runtime inputs from the native build.
