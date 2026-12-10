@@ -5,6 +5,8 @@ import {openSavedImageProject,previewAgentCaption} from './image-projects.mjs';
 import {openSavedVideoProject} from './video-project.mjs';
 import {AgentProjectHome} from './agent-project-home.mjs';
 import {addDeliveryPreferenceSetting} from './project-preferences.mjs';
+import {isWeeklyReportRequest, prepareWeeklyReport, readWeeklyReport, weeklyReportCard} from './agent-weekly-report.mjs';
+import {openAgentReport} from './project-reports.mjs';
 // Migrated intact from agent-ui.js
 'use strict';
 // Interaction patterns: assistant-ui tool groups/sources/reviewable diffs, OpenHands event grouping,
@@ -51,7 +53,7 @@ function agentSourceButtons(ids){return [...new Set(ids||[])].filter(id=>/^[a-f0
 // Fork is a message-level operation: only a real user/assistant transcript row backed by a native
 // 32-hex session entry can branch, and only while the composer is idle. Meta/local rows and the
 // assistant rows the host never stores as entries (interrupted, empty) deliberately have no fork.
-function agentForkable(m){return !agent.job&&agentAvailable()&&!!m&&['user','agent'].includes(m.role)&&!m.meta&&!m.interrupted&&!!String(m.text||'').trim()&&/^[a-f0-9]{32}$/.test(String(m.id||''));}
+function agentForkable(m){return !agent.job&&agentAvailable()&&!!m&&['user','agent'].includes(m.role)&&!m.local&&!m.meta&&!m.interrupted&&!!String(m.text||'').trim()&&/^[a-f0-9]{32}$/.test(String(m.id||''));}
 function agentForkButton(m){return agentForkable(m)?`<button type="button" class="text-button" data-agent-fork="${esc(m.id)}" title="${esc(I18n.text('从此处分叉'))}" aria-label="${esc(I18n.text('从此处分叉'))}">${I18n.text('从此处分叉')}</button>`:'';}
 function agentAnswer(m){
  const actions=m.meta?'':`<div class="agent-answer-actions"><button type="button" class="text-button" data-agent-copy="${m.id}">${I18n.text('复制')}</button>${m.savedId&&byId(m.savedId)?`<button type="button" class="text-button" data-agent-open-item="${m.savedId}">${I18n.text('打开已保存')}</button>`:`<button type="button" class="text-button" data-agent-save-answer="${m.id}" ${agent.job?'disabled':''}>${I18n.text('保存回答')}</button>`}${agentForkButton(m)}</div>`;
@@ -776,7 +778,10 @@ function agentMessage(m){
  if(m.role==='agent')return agentAnswer(m);
  if(m.role==='thinking')return `<div class="agent-msg agent-thinking" role="status"><span class="agent-led"></span><span id="agent-live-reply" data-user-content>${esc(agent.job?.partial||I18n.text('正在思考'))}</span><i></i><i></i><i></i></div>`;
  if(m.role==='error')return `<div class="agent-msg agent-error" role="alert"><span>${esc(m.text)}</span>${m.retryable&&m.taskId&&!agent.job?`<button type="button" class="text-button" data-agent-continue="${esc(m.taskId)}">${I18n.text('继续任务')}</button>`:''}${m.goal&&m.errorKind!=='output_limit'&&!agent.job?`<button type="button" class="text-button" data-agent-edit-request="${m.id}">${I18n.text('修改后重试')}</button>`:''}</div>`;
- if(m.role==='result')return m.kind==='local'?agentLocalCard(m):agentResultCard(m);
+ if(m.role==='result'){
+  if(m.kind==='weekly-report')return weeklyReportCard(m);
+  return m.kind==='local'?agentLocalCard(m):agentResultCard(m);
+ }
  const tool=AGENT_TOOLS[m.tool]||{icon:'info',label:m.tool},read=AGENT_READ.includes(m.tool);
  const controls=m.status==='pending'?`${m.grantEligible?`<label class="agent-grant"><input type="checkbox" data-agent-grant="${m.id}">${I18n.text('本任务内允许同类修改（这些资料，后续最多四次）')}</label>`:''}<div class="agent-card-actions"><button class="button primary" data-agent-run="${m.id}">${svg('check')}${I18n.text('执行')}</button><button class="button secondary" data-agent-skip="${m.id}">${I18n.text('跳过')}</button></div>`
   :m.status==='done'?`<div class="agent-card-actions"><span class="agent-status ok">${svg('check')}${I18n.text('已完成')}</span>${m.result?.id&&byId(m.result.id)?.ownedDocument&&['MD','TXT','DOCX','PPTX'].includes(byId(m.result.id).ext)?`<button type="button" class="text-button" data-pi-artifact="${esc(m.result.id)}">${svg('panel')}${I18n.text('预览')}</button>`:''}${m.undo?`<button class="text-button" data-agent-undo="${m.id}">${svg('undo')}${I18n.text('撤销')}</button>`:''}${m.result?.id&&byId(m.result.id)?`<button class="text-button" data-agent-open-item="${esc(m.result.id)}">${svg('external')}${I18n.text('打开')}</button>`:''}</div>`
@@ -1165,6 +1170,45 @@ async function agentLocalAnswer(goal,local){
  agent.recovery=null;agent.handoff=null;agent.usage=null;agent.draft='';const input=$('#agent-input');if(input)input.value='';
  agentSetPhase('已完成');renderNav();agentPaint();await agentSave();
 }
+async function agentRunWeeklyReport(project,job){
+ const sessionId=agent.sessionId;
+ const active=()=>sessionId===agent.sessionId&&project.id===agent.project?.id&&agentAvailable();
+ const canDeliver=()=>active()&&Kok.enabled('workspace')&&agent.intent==='assist'&&agent.approvalPolicy!=='read_only'&&!agent.allowedTools&&agent.scope!=='collection';
+ let proposal,error;
+ try{proposal=await prepareWeeklyReport(project,job.goal,agent.context);}
+ catch(failure){error=failure;}
+ if(agent.job!==job)return;
+ agent.job=null;
+ if(!active()){
+  if(sessionId===agent.sessionId)agentAppendDraft([job.goal,...(job.pendingInputs||[]).map(item=>item.text)]);
+  agentSetPhase('');renderNav();agentPaint();await agentSave();return;
+ }
+ agent.messages.push({id:uid(),role:'user',text:job.goal,local:true});
+ if(error)agent.messages.push({id:uid(),role:'error',text:I18n.text(error.message),goal:job.goal});
+ if(job.pendingInputs?.length)agentAppendDraft(job.pendingInputs.map(item=>item.text));
+ agent.recovery=null;agent.handoff=null;agent.usage=null;
+ agentSetPhase('');renderNav();agentPaint();await agentSave();
+ if(!proposal||!active()||state.route!=='agent')return;
+ openAgentReport(project,proposal,{
+  beforeApply(){
+   if(!canDeliver()||agent.job)throw Error(I18n.text('当前项目或任务已变化，请重新预览。'));
+  },
+  async onApplied(operationId,plan){
+   const [receipt]=await Promise.allSettled([readWeeklyReport(project.id,operationId),refresh()]);
+   if(!active())return;
+   const period=receipt.status==='fulfilled'?receipt.value:null;
+   const changes=plan.changes.filter(change=>change.changed).slice(0,12).map(change=>({
+    ...change,before:String(change.before??'').slice(0,160),after:String(change.after??'').slice(0,160)
+   }));
+   agent.messages.push({id:uid(),role:'result',kind:'weekly-report',status:period?'completed':'partial',
+    projectId:project.id,operationId,label:plan.label,source:period?.source.name||plan.nextSource.name,
+    files:period?.files||[],changes,error:period?'':I18n.text(receipt.reason?.message||'请打开项目交付记录核对本期文件。')});
+   if(period)agent.history=[...agent.history,{role:'user',content:job.goal},{role:'assistant',
+    content:period.label+' · '+period.source.name+' · '+period.files.map(file=>file.name).join(' / ')}].slice(-40);
+   agentSetPhase(period?'已完成':'');renderNav();agentPaint();await agentSave();
+  }
+ });
+}
 // skillOverride comes only from an explicit `/skill:name` command: it bypasses the local planner and
 // asks the model to load the discovered skill body through the read-only load_skill tool.
 async function runAgent(goal,skillOverride=null){
@@ -1173,9 +1217,11 @@ async function runAgent(goal,skillOverride=null){
  let scope=agentScope();
  // P1: an active creative project supplies the default working set; an explicit selection wins.
  if(agent.project?.id){
+  const sessionId=agent.sessionId;
   agentProjectHydrating=true;
   try{await agentHydrateProject();}catch{}
   finally{agentProjectHydrating=false;}
+  if(sessionId!==agent.sessionId||!agentAvailable())return;
   scope=agentScope();
  }
  if(scope.mode==='selected'&&!scope.ids.length||scope.mode==='collection'&&!scope.collection){toast('请选择有效的 Agent 资料范围。',true);return;}
@@ -1188,6 +1234,11 @@ async function runAgent(goal,skillOverride=null){
  // an explicit native skill (picker or /skill command) always goes to the model, never the local planner.
  const skill=AgentModel.skill(agent.skill,goal,AgentSkills.custom()),preset=!!skill&&AgentModel.presets.includes(skill);
  const nativeSkill=skillOverride||(skill||!agent.skill||agent.skill==='auto'?null:agent.nativeSkills.find(s=>s.name===agent.skill)||null);
+ if(agent.project&&Kok.enabled('workspace')&&agent.intent==='assist'&&agent.approvalPolicy!=='read_only'&&!agent.allowedTools
+    &&agent.scope!=='collection'&&!skillOverride&&!nativeSkill&&!agent.imageProject&&!agent.videoProject&&isWeeklyReportRequest(job.goal)){
+  await agentRunWeeklyReport(agent.project,job);
+  return;
+ }
  // Local deterministic answers never reach the model and never consume the request budget.
  const local=skillOverride||nativeSkill||agent.imageProject||agent.videoProject?null:await agentLocalPlan(goal.trim(),scope);
  if(job.cancelled){if(agent.job===job)agent.job=null;agentSetPhase('任务已停止');agentPaint();renderNav();return;}

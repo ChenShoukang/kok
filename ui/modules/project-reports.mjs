@@ -108,7 +108,7 @@ export async function loadProjectReports(project, detail, reopen, requestedSourc
   }
 }
 
-function localDate() {
+export function reportDate() {
   const now = new Date();
   const twoDigits = number => String(number).padStart(2, '0');
   return `${now.getFullYear()}-${twoDigits(now.getMonth() + 1)}-${twoDigits(now.getDate())}`;
@@ -236,10 +236,10 @@ function rebindRows(source, saved = []) {
   }).join('');
 }
 
-function openPeriodForm(project, sources, reopen, values = {}) {
+function openPeriodForm(project, sources, reopen, values = {}, delivery = {}) {
   showSmall(`<form class="sheet-link-form project-report-form" data-project-report-form aria-labelledby="report-form-title">
     <h2 id="report-form-title">${t('交付下一期', 'Deliver next edition')}</h2><p class="dialog-description" data-user-content>${esc(project.name)}</p>
-    <label>${t('本期名称', 'Edition name')}<input name="label" maxlength="48" required value="${esc(values.label || localDate())}"></label>
+    <label>${t('本期名称', 'Edition name')}<input name="label" maxlength="48" required value="${esc(values.label || reportDate())}"></label>
     <label>${t('当前关联的表格', 'Currently linked spreadsheet')}<select name="sourceId">${sources.map(({ file }) =>
       `<option value="${esc(file.id)}" ${file.id === values.sourceId ? 'selected' : ''}>${esc(sourceName(file))}</option>`).join('')}</select></label>
     <label>${t('本期使用的表格', 'Spreadsheet for this edition')}<select name="nextSourceId" required>${workbookOptions(values.nextSourceId)}</select></label>
@@ -256,7 +256,7 @@ function openPeriodForm(project, sources, reopen, values = {}) {
       <summary>${t('修正本期引用位置', 'Adjust linked ranges for this edition')}</summary>
       <div class="project-report-rebind-list"></div>
     </details>
-    <p class="project-report-error" role="alert"></p>
+    <p class="project-report-error" role="alert">${esc(values.notice || '')}</p>
     <div class="document-form-actions"><button type="button" class="text-button" data-project-open="${esc(project.id)}">${t('返回项目', 'Back to project')}</button>
       <button type="submit" class="button primary">${t('预览差异', 'Preview changes')}</button></div>
   </form>`);
@@ -308,7 +308,7 @@ function openPeriodForm(project, sources, reopen, values = {}) {
     message.textContent = '';
     try {
       const plan = await native('projectSpreadsheetPreview', args);
-      if (form.isConnected) openPeriodReview(project, plan, args, reopen, () => openPeriodForm(project, sources, reopen, args));
+      if (form.isConnected) openPeriodReview(project, plan, args, reopen, () => openPeriodForm(project, sources, reopen, args, delivery), delivery);
     } catch (error) {
       message.textContent = I18n.text(error.message);
     } finally {
@@ -317,7 +317,13 @@ function openPeriodForm(project, sources, reopen, values = {}) {
   };
 }
 
-function openPeriodReview(project, plan, args, reopen, back) {
+export function openAgentReport(project, proposal, delivery) {
+  const choose = () => openPeriodForm(project, proposal.sources, null, proposal.values, delivery);
+  if (proposal.plan) openPeriodReview(project, proposal.plan, proposal.args, null, choose, delivery);
+  else choose();
+}
+
+function openPeriodReview(project, plan, args, reopen, back, delivery = {}) {
   showSmall(`<section class="project-report-review" data-project-report-review aria-labelledby="report-review-title">
     <h2 id="report-review-title">${t('核对本期变更', 'Review changes for this edition')}</h2>
     <p class="dialog-description" data-user-content>${esc(project.name)}</p>
@@ -336,14 +342,28 @@ function openPeriodReview(project, plan, args, reopen, back) {
   previous.onclick = back;
   apply.onclick = async () => {
     previous.disabled = apply.disabled = true;
+    const alert = review.querySelector('[role=alert]');
+    alert.textContent = '';
+    let operation;
     try {
-      await native('projectSpreadsheetDeliver', { ...args, signature: plan.signature });
+      delivery.beforeApply?.();
+      operation = await native('projectSpreadsheetDeliver', { ...args, signature: plan.signature });
+    } catch (error) {
+      previous.disabled = apply.disabled = false;
+      alert.textContent = I18n.text(error.message);
+      return;
+    }
+    try {
+      if (delivery.onApplied) {
+        await delivery.onApplied(operation.operationId, plan);
+        if (review.isConnected) await closeSmall();
+        return;
+      }
       await refresh();
       if (review.isConnected) await reopen(review);
       toast(t('本期文件已加入项目交付记录。', 'Files added to project deliveries.'));
     } catch (error) {
-      previous.disabled = apply.disabled = false;
-      review.querySelector('[role=alert]').textContent = I18n.text(error.message);
+      alert.textContent = I18n.text(error.message);
     }
   };
 }

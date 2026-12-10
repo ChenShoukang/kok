@@ -2920,6 +2920,8 @@
     "还没有成果": "No artifacts yet",
     "项目名称不能为空。": "Enter a project name.",
     "找不到创作项目。": "Creative project not found.",
+    "当前项目或任务已变化，请重新预览。": "The active project or task changed. Review a fresh preview.",
+    "请打开项目交付记录核对本期文件。": "Open the project’s delivery history to verify its files.",
     "创作项目不存在。": "The creative project does not exist.",
     "创作项目需要在智能模式下继续。": "Creative projects continue in Smart mode.",
     "资料已移除": "The file was removed",

@@ -62,6 +62,7 @@
   - [x] 用本周表格更新 DOCX 与 PPTX，保留 Word 中手改的结论和 PowerPoint 中手改的演讲备注。2026-12-06 使用两份由本机 Office 实际保存的文件验收，金额由 30 更新到 55，旧文件逐字节一致。再次启动后能打开两期四份文件并整批撤销。[桌面回归](../tests/spreadsheet-links.cjs) · [操作说明](help/works/continue-editing.md#用新表格交付下一期)
   - [x] 准备双周表格样例、会议纪要和五人观察表。[试用记录模板](LONG_TERM_PLAN_0.17_TO_1.0.md#两期试用记录)
   - [x] Agent 空白任务页显示最近项目、当前来源和交付记录。已有明确关联时直接进入换表。桌面回归核对生成第二期及撤销后的首页状态。[Agent 首页](AGENT_HOME_UI.md)
+  - [x] 已联动的周报项目支持从 Agent 一句话续做。kok 识别本期表格、预览 Word 与 PPT 差异，并在一次确认后交付两份文件。同一项目连续验收 30 → 55 → 82，保留手写结论和演讲备注，旧文件逐字节一致。[操作说明](help/works/continue-editing.md#用新表格交付下一期) · [双期桌面验收](../tests/agent-weekly-report.cjs)
   - [x] 导入已有 DOCX/PPTX，通过文本标记绑定单元格并保存联动副本。工作表或范围迁移后可修复引用并预览。PowerPoint 将中文表名拆成多段文字时也可取值。2026-12-09 用本机 Office 实际保存的合成模板完成 30 → 73、原稿逐字节一致与批量撤销，并用 Word 和 PowerPoint 打开新版核对取值。[操作说明](help/works/continue-editing.md#沿用已有-word-或-powerpoint)
   - [ ] 用真实用户的 Office 和 WPS 文件扩大模板兼容性覆盖，完善已有图表的指定位置绑定。[模板验收](LONG_TERM_PLAN_0.17_TO_1.0.md#近期执行顺序)
   - [ ] 观察同一批 5 位项目负责人连续两个真实交付周期的使用，记录首期交付、次期自主重开交付及核对改错的人工时间。[试用口径](LONG_TERM_PLAN_0.17_TO_1.0.md#近期执行顺序)
