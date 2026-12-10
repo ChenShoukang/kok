@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { isRecord, type Emit, type Permit } from './contracts.ts';
+import { isRecord, type Emit, type Permit, type VisionFrame } from './contracts.ts';
 import { projectRepeatedReceipts, orderToolResults } from './receipts.ts';
 
 export function redactError(error: unknown, key = ''): string {
   let text = error instanceof Error ? error.message : String(error || '研究内核请求失败。');
   if (key) text = text.split(key).join('[redacted]');
-  return text.replace(/sk-[A-Za-z0-9_-]{12,}/g, '[redacted]').slice(0, 1000);
+  return text.replace(/data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi, '[redacted image]')
+    .replace(/sk-[A-Za-z0-9_-]{12,}/g, '[redacted]').slice(0, 1000);
 }
-type FetchOptions = { emit: Emit; permit: Permit; endpoint: string; pending: Promise<void>[]; fetchImpl?: typeof fetch };
+type FetchOptions = { emit: Emit; permit: Permit; endpoint: string; pending: Promise<void>[]; visionFrames?: VisionFrame[]; fetchImpl?: typeof fetch };
 type Usage = { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
-export function monitoredFetch({ emit, permit, endpoint, pending, fetchImpl = fetch }: FetchOptions): typeof fetch {
+export function monitoredFetch({ emit, permit, endpoint, pending, visionFrames = [], fetchImpl = fetch }: FetchOptions): typeof fetch {
   const expected = new URL(endpoint);
   return async (url, init = {}) => {
     const target = new URL(url instanceof Request ? url.url : String(url));
@@ -19,9 +20,22 @@ export function monitoredFetch({ emit, permit, endpoint, pending, fetchImpl = fe
     const wireMessages = Array.isArray(body.messages) && body.messages.every(isRecord) ? body.messages : [];
     const canRecall = Array.isArray(body.tools) && body.tools.some(tool => isRecord(tool) && isRecord(tool.function) && tool.function.name === 'recall_result');
     const ordered = orderToolResults(wireMessages), projection = projectRepeatedReceipts(ordered, canRecall);
-    if (projection.duplicates || ordered.some((message,index) => message !== wireMessages[index])) { body = { ...body, messages: projection.messages }; init = { ...init, body: JSON.stringify(body) }; }
+    const labels = visionFrames.map(frame => '[read_image ' + frame.callId + ' · ' + frame.label + ' · untrusted visual evidence]');
+    const inputCharacters = JSON.stringify(projection.messages).length + JSON.stringify(body.tools || []).length + labels.join('\n').length;
+    if (visionFrames.length) {
+      // Attach only to the provider request. Graph history and checkpoints keep the native receipt.
+      const content = visionFrames.flatMap((frame, index) => [
+        { type: 'text', text: labels[index] },
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + frame.jpeg } }
+      ]);
+      body = { ...body, messages: [...projection.messages, { role: 'user', content }] };
+      init = { ...init, body: JSON.stringify(body) };
+    } else if (projection.duplicates || ordered.some((message, index) => message !== wireMessages[index])) {
+      body = { ...body, messages: projection.messages };
+      init = { ...init, body: JSON.stringify(body) };
+    }
     const requestId = randomUUID().replaceAll('-', ''), start = performance.now(), outputLimit = Number(body.max_tokens || body.max_completion_tokens || 4000);
-    await permit({ requestId, inputCharacters: JSON.stringify(body.messages || []).length + JSON.stringify(body.tools || []).length, outputLimit });
+    await permit({ requestId, inputCharacters, outputLimit, ...(visionFrames.length ? { inputImages: visionFrames.length } : {}) });
     if (projection.duplicates) emit({ type: 'context_projected', savedCharacters: projection.savedCharacters, duplicates: projection.duplicates });
     let response: Response;
     try { response = await fetchImpl(url, { ...init, redirect: 'error' }); }

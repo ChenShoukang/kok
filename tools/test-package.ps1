@@ -1,7 +1,7 @@
 ﻿param(
     [string]$Archive,
     [string[]]$Suites=@('ui','features','agent','agent-interactions','agent-reliable','agent-runtime','agent-kernel','mcp','agent-platform','agent-quality','library-services','flat-design','interface-usage','interface-audit','creative-artifacts','creative-e2e','agent-output-recovery','presentation-design','presentation-editing','works-navigation','agent-home-layout','agent-workflow','pi-agent-ui','agent-document-edit','agent-presentations','presentation-save'),
-    [string[]]$ElectronSuites=@('ui','app-modes','works-navigation','agent-home-layout','agent-reviews','agent-evidence','agent-web','spreadsheet','spreadsheet-links','image-projects','image-agent'),
+    [string[]]$ElectronSuites=@('ui','app-modes','works-navigation','agent-home-layout','agent-reviews','agent-evidence','agent-web','agent-vision','spreadsheet','spreadsheet-links','image-projects','image-agent'),
     [string]$MediaToolsDirectory
 )
 $ErrorActionPreference='Stop'

@@ -2,7 +2,7 @@ import net from 'node:net';
 import { timingSafeEqual } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { ResearchKernel, redactError } from './kernel.ts';
-import { StepSchema, isRecord, type Event, type ModelRequest } from './contracts.ts';
+import { MAX_STEP_LINE, StepSchema, isRecord, type Event, type ModelRequest } from './contracts.ts';
 
 const expectedToken = process.env.KOK_RESEARCH_DAEMON_TOKEN || '';
 if (expectedToken.length < 16) {
@@ -46,7 +46,7 @@ const server = net.createServer(socket => {
   lines.on('line', async line => {
     let value: unknown;
     try {
-      if (line.length > 2_000_000) throw new Error();
+      if (line.length > MAX_STEP_LINE) throw new Error();
       value = JSON.parse(line.replace(/^\uFEFF/, ''));
       if (!isRecord(value)) throw new Error();
     } catch {

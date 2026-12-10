@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1;
+const maxVisionFrames = 2;
+const maxVisionBase64 = 4 * Math.ceil(1200 * 1024 / 3);
+// The worker receives bounded visual evidence alongside the existing text and checkpoint payload.
+export const MAX_STEP_LINE = 2_000_000 + maxVisionFrames * (maxVisionBase64 + 1024);
 const text = z.string();
 export const AssetSchema = z.object({
   id: text.min(1), role: z.enum(['source', 'artifact']), kind: text, format: text,
@@ -27,6 +31,9 @@ export const SnapshotSchema = z.object({ version: z.union([z.literal(1), z.liter
 export type Snapshot = z.infer<typeof SnapshotSchema>;
 export const NativeToolSchema = z.object({ type: z.literal('function'), function: z.object({ name: text.min(1), description: text, parameters: z.record(text, z.unknown()) }) });
 export type NativeTool = z.infer<typeof NativeToolSchema>;
+const VisionFrameSchema = z.object({ callId: text.regex(/^[a-f0-9]{32}$/), label: text.max(320),
+  jpeg: text.min(4).max(maxVisionBase64).regex(/^[A-Za-z0-9+/]+={0,2}$/) });
+export type VisionFrame = z.infer<typeof VisionFrameSchema>;
 export const StepSchema = z.object({
   type: z.literal('step').optional(), protocolVersion: z.literal(PROTOCOL_VERSION).optional(),
   taskId: text.min(1).max(128), endpoint: text.optional(), apiKey: text.optional(), model: text.optional(),
@@ -34,13 +41,13 @@ export const StepSchema = z.object({
   systemPrompt: text, tools: z.array(NativeToolSchema).max(256),
   resumeTools: z.array(NativeToolSchema).max(256).optional(),
   messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: text })),
-  resume: z.record(text, z.unknown()).optional(), snapshot: SnapshotSchema.nullish(),
+  resume: z.record(text, z.unknown()).optional(), snapshot: SnapshotSchema.nullish(), visionFrames: z.array(VisionFrameSchema).max(maxVisionFrames).optional(),
   taskSpec: TaskSpecSchema.optional(), assets: z.array(AssetSchema).optional(), capabilities: z.array(CapabilitySchema).optional(),
 });
 export type StepInput = z.infer<typeof StepSchema>;
 export type Event = { type: string; [key: string]: unknown };
 export type Emit = (event: Event) => void;
-export type ModelRequest = { requestId: string; inputCharacters: number; outputLimit: number };
+export type ModelRequest = { requestId: string; inputCharacters: number; outputLimit: number; inputImages?: number };
 export type Permit = (request: ModelRequest) => Promise<void>;
 export type NativeInterrupt = { interruptId: string; name: string; args: Record<string, unknown> };
 export type StepResult = { kind: 'tools' | 'final'; calls: NativeInterrupt[]; text: string; snapshot: Snapshot; protocolVersion: number };

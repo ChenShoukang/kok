@@ -2238,6 +2238,8 @@
     "全部跳过": "Skip all",
     "Agent 用量设置无效。": "Invalid Agent usage settings.",
     "已达到本次请求上限。": "Request limit reached.",
+    "视觉输入已在 AI 设置中关闭，请继续任务以更新可用资料。": "Visual input is disabled in AI settings. Resume the task to refresh the available sources.",
+    "视觉资料已有变化，请重新读取后继续。": "The visual source changed. Read it again to continue.",
     "本次费用额度不足以开始下一轮，已停止请求。": "The remaining cost allowance cannot cover the next round. Requests stopped.",
     "请填写输入与输出单价后启用费用上限。": "Enter input and output prices before enabling a cost limit.",
     "Agent 会话无效。": "Invalid Agent session.",

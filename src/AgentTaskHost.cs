@@ -47,7 +47,7 @@ namespace kok {
                 return new Dictionary<string,object>{{"text","[UNTRUSTED STORED RESULT "+refId+" status="+original.status+" offset="+offset+" total="+text.Length+"]\n"+(offset>=text.Length?"":text.Substring(offset,Math.Min(limit,text.Length-offset)))},{"references",original.result.ContainsKey("references")?original.result["references"]:new object[0]}};
             }
             context.Policy.Ensure(spec.Requires.Value,spec.Module);
-            return await normalLibrary.ReadAgentTool(task,call,token);
+            return await normalLibrary.ReadAgentTool(task,call,token,translations?.VisionEnabled==true);
         }
         // P1 creative projects: host-generated stable guidance prefix (<=4000 chars), built once at start.
         string BuildProjectBrief(SpaceRecord project,int materialCount,bool truncated){
@@ -177,7 +177,7 @@ return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??
             async(s,c,token)=>{
                 ValidateTask(s);if(!ToolAllowed(s,AgentRules.Tools.First(x=>x.Name==c.tool)))throw new AgentFailure("policy","此工具未获得当前任务授权。");if(AgentAdvancedTools.Names.Contains(c.tool))return await PlatformRead(s,c,token);var readSpec=AgentRules.Tools.First(tool=>tool.Name==c.tool);context.Policy.Ensure(readSpec.Requires.Value,readSpec.Module);if(c.tool=="load_skill")return LoadSkill(c);if(c.tool=="list_mcp_tools")return Mcp.Catalog(ModuleContext.Text(c.args,"serverId"),ModuleContext.Text(c.args,"tool"));var previous=s.calls.LastOrDefault(x=>x.id!=c.id&&x.status=="done"&&x.tool==c.tool&&Library.Json.Serialize(x.args)==Library.Json.Serialize(c.args)&&Library.Json.Serialize(x.sources)==Library.Json.Serialize(normalLibrary.AgentSourceStamps(x.sources.Keys)));
                 if(!c.hostGenerated&&previous!=null&&previous.result!=null&&c.tool=="read_items")return new Dictionary<string,object>{{"resultRef",previous.resultEventId}};
-                var sourceEngine=taskEngine;lock(childrenGate){if(s.id!=taskEngine.State.id)sourceEngine=children[s.id];}sourceEngine.Emit("tool.sources",new{callId=c.id,sources=normalLibrary.AgentSourceStamps(c.sources.Keys)});return await normalLibrary.ReadAgentTool(s,c,token);
+                var sourceEngine=taskEngine;lock(childrenGate){if(s.id!=taskEngine.State.id)sourceEngine=children[s.id];}sourceEngine.Emit("tool.sources",new{callId=c.id,sources=normalLibrary.AgentSourceStamps(c.sources.Keys)});return await normalLibrary.ReadAgentTool(s,c,token,translations?.VisionEnabled==true);
             },
             async(s,c,token)=>{ValidateTask(s);if(!ToolAllowed(s,AgentRules.Tools.First(x=>x.Name==c.tool)))throw new AgentFailure("policy","此工具未获得当前任务授权。");if(c.tool=="propose_task_spec"){context.Policy.Ensure(Need.NormalLibrary,"agent");return new AgentToolReceipt{result=engine.ConfirmTaskSpec(c)};}if(AgentAdvancedTools.Names.Contains(c.tool))return await PlatformWrite(s,c,token);using(context.BeginWrite()){if(c.tool=="open_item"){token.ThrowIfCancellationRequested();await context.OpenItem(new Dictionary<string,object>{{"id",Convert.ToString(c.args["id"])},{"play",false}});return new AgentToolReceipt{result=new Dictionary<string,object>{{"text","Opened by approved user action"}}};}
                 var tool=AgentRules.Tools.First(t=>t.Name==c.tool);context.Policy.Ensure(tool.Requires.Value,tool.Module);if(c.tool=="mcp_call")return await Mcp.Call(c,token);if(tool.ExecuteWithContext!=null){var result=await tool.ExecuteWithContext(context,s,c,token);Notify("libraryChanged",null);return result;}

@@ -39,8 +39,9 @@ test('compressed checkpoint restores a pending native tool after worker restart 
   assert.equal(result.kind, 'final'); assert.match(received, /唯一的真实写入回执/);
 });
 
-test('source/model key text is redacted from reported SDK errors', () => {
+test('model keys and echoed visual input are redacted from reported SDK errors', () => {
   assert.equal(redactError(new Error('bad sk-fixture-key-12345')), 'bad [redacted]');
+  assert.equal(redactError(new Error('invalid "data:image/jpeg;base64,/9j/AA=="')), 'invalid "[redacted image]"');
 });
 
 test('the local SDK estimate handles long CJK spans and keeps a boundary emoji intact', async () => {

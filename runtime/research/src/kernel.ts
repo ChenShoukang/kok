@@ -81,7 +81,9 @@ export class ResearchKernel {
     if (!this.modelFactory && (!input.endpoint || !input.model)) throw new Error('研究内核模型配置无效。');
     const model = this.modelFactory ? this.modelFactory(input) : new ContextAwareChatOpenAI({
       apiKey: input.apiKey || 'kok-local', model: input.model, maxTokens: input.outputLimit || 6000, maxRetries: 0, streaming: true, streamUsage: true, timeout: 180_000,
-      configuration: { baseURL: input.endpoint, fetch: monitoredFetch({ emit: this.emit, permit: this.permit, endpoint: input.endpoint!, pending }) },
+      configuration: { baseURL: input.endpoint, fetch: monitoredFetch({
+        emit: this.emit, permit: this.permit, endpoint: input.endpoint!, pending, visionFrames: input.visionFrames
+      }) },
     }, { maxInputTokens: input.contextTokens || 64000, maxOutputTokens: input.outputLimit || 6000 });
     const selected = selectNativeTools(input.tools);
     const retired = selectNativeTools(input.resumeTools || []).filter(spec => !selected.some(current => current.function.name === spec.function.name));

@@ -5,6 +5,7 @@ import { parentPort } from 'node:worker_threads';
 import { createInterface } from 'node:readline';
 import sharp from 'sharp';
 import { imageFormats, normalizeRecipe, range, record, sourceLimit, type ImageRecipe, type ImageOutput } from './recipe.ts';
+import { prepareVisionFrame } from './vision.ts';
 
 const maxInputBytes = 32 * 1024 * 1024;
 const inputOptions = { limitInputPixels: 24_000_000, failOn: 'error' } as const;
@@ -121,6 +122,7 @@ const previewData = (bytes: Buffer) => 'data:image/jpeg;base64,' + bytes.toStrin
 export async function execute(request: unknown) {
   try {
     const action = record(request);
+    if (action.operation === 'vision_jpeg') return { ok: true, value: await prepareVisionFrame(action) };
     const recipe = normalizeRecipe(action.recipe);
     if (action.operation === 'caption_edit') return { ok: true, value: await captionEdit(recipe, action.output, action.changes) };
     const inputs = sources(action.sources);
@@ -176,6 +178,7 @@ if (!parentPort && require.main === module) {
     lines.close();
     void (async () => {
       try {
+        if (line.length > 12 * 1024 * 1024) throw new Error('图片请求超出上限。');
         const request = record(JSON.parse(line.trimStart()));
         const result = await execute({ ...record(request.input), operation: request.operation });
         process.stdout.write(JSON.stringify(result) + '\n');

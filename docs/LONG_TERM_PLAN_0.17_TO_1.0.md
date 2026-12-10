@@ -68,7 +68,7 @@ Claude Cowork 已能读取指定本机文件并生成 Excel、PowerPoint 和文�
    - M2（表格）：迁出 `AgentCalculator.cs` 与部分文档/PPT 导出拼装
    - M3（图像）：迁出 `CreativeEdits.cs` 图像路径
    - M4（视频+字幕+语音）：迁出 `MediaSequence.cs`、`Subtitles.cs`、`Speech.cs`、`VideoFrame.cs`
-   - M5（浏览器/电脑操作）：网页正文、字符解码和搜索结果整理已迁入 TypeScript。后续迁移旧浏览器会话、网页请求适配和视觉处理，每条路径都用现有授权与来源回归核对。
+   - M5（浏览器/电脑操作）：网页正文、字符解码、搜索结果整理及视觉帧的缩放和 JPEG 编码已迁入 TypeScript。Electron 研究内核在模型请求中附加当前视觉帧。原生助手负责 PDFium 页面渲染、Windows OCR、BMP 解码和帧缓存加密。后续迁移旧浏览器会话与网页请求适配，继续核对原有授权与来源。
    - M7（内核收口）：迁出剩余 `Agent*.cs`、`LegacyBridge.cs` 与旧 WebView2 入口；C# 最终仅保留约 1,500 行 Windows 原生薄助手（Office COM、Windows OCR、UIA、AppContainer、旧 DPAPI 解密）
 3. **统一来源与依赖记录。** 先复用表格绑定中的来源 ID、版本散列和单元格选区，让项目能解释某个数字从哪来。后续按领域加入图片图层、视频片段和字幕时间码，在 M7 形成跨领域依赖图。
 4. **轻量验收门槛**：每里程碑以「确定性单测 + Electron 端到端回归 + 5 题常驻冒烟（[smoke-v017.json](../tests/fixtures/smoke-v017.json)，上限 40 次请求）」验收，失败入待办不阻塞推进；v1.0（M8）前集中跑一次全领域 ~40 题单轮真实评测。

@@ -83,6 +83,13 @@ namespace kok {
             input["systemPrompt"]=ResearchInstructions(task)+"\n[Availability of requested capabilities; do not claim unavailable execution]\n"+Library.Json.Serialize(capabilities.Where(c=>spec.capabilities.Contains(c.id)).ToArray());
             int remaining=task.options.requestLimit-task.requests;
             if(remaining>0&&remaining<=2)input["systemPrompt"]+="\n[Remaining model requests, including this one: "+remaining+"] Prioritize the user's outstanding deliverables and checks. Use current native receipts. If the requested work is already saved and checked, give the final answer now. State any unfinished work accurately.";
+            bool visionEnabled=task.options.vision&&translations.VisionEnabled;
+            var visualReads=visionEnabled?AgentVision.RecentImageCalls(task):new HashSet<string>();
+            var frames=visualReads.Count==0?new List<AgentVision.Attachment>():
+                await Task.Run(()=>AgentVision.Attachments(normalLibrary,task.calls.Where(call=>visualReads.Contains(call.id)),token),token);
+            if(visionEnabled)input["systemPrompt"]+="\nUse the supplied current visual frames for visual claims. Reread a source when an earlier read_image receipt has no matching current frame.";
+            else if(task.options.vision)input["systemPrompt"]+="\nVisual input is currently disabled. Earlier visual read receipts only reference the sources and do not establish what appears in them.";
+            if(frames.Count>0)input["visionFrames"]=frames;
             input["tools"]=TaskTools(task).Where(t=>(!AgentCognition.IsControl(t.Name)||AgentRequirementUpdates.IsTool(t.Name))&&t.Name!="delegate_task"&&t.Name!="delegate_parallel").Select(t=>t.Schema()).ToArray();
             if(checkpoint!=null)input["resumeTools"]=(AgentTaskState.Get<List<AgentResearchCall>>(checkpoint,"calls")??new List<AgentResearchCall>()).Select(c=>AgentRules.Tools.FirstOrDefault(t=>t.Name==c.name)).Where(t=>t!=null&&(!AgentCognition.IsControl(t.Name)||AgentRequirementUpdates.IsTool(t.Name))).Select(t=>t.Schema()).ToArray();
             var messages=new List<object>();var resume=new Dictionary<string,object>();
@@ -113,12 +120,20 @@ namespace kok {
                 lock(budgetGate){
                     ValidateTask(task);token.ThrowIfCancellationRequested();var root=BudgetOwner(engine);
                     if(task.requests>=task.options.requestLimit||root.State.requests>=root.State.options.requestLimit)throw new AgentFailure("budget","已达到本次请求上限。");
+                    if(frames.Count>0&&!translations.VisionEnabled)
+                        throw new AgentFailure("permission","视觉输入已在 AI 设置中关闭，请继续任务以更新可用资料。",true);
+                    if(frames.Any(frame=>!task.InScope(frame.sourceId)||!AgentVision.AttachmentCurrent(normalLibrary,frame)))
+                        throw new AgentFailure("source_changed","视觉资料已有变化，请重新读取后继续。",true);
                     string id=AgentTaskState.Get<string>(started,"requestId");
-                    int bound=Math.Max(1,AgentTaskState.Get<int>(started,"inputCharacters")*2),output=AgentTaskState.Get<int>(started,"outputLimit");
+                    int estimate=Math.Max(1,AgentTaskState.Get<int>(started,"inputCharacters")*2),output=AgentTaskState.Get<int>(started,"outputLimit");
+                    // Reserve image input separately from text. Usage from the provider replaces this estimate when available.
+                    string model=ModuleContext.Text(input,"model");
+                    int imageEstimate=AgentTaskState.Get<int>(started,"inputImages")*(model.StartsWith("gpt-4o-mini",StringComparison.OrdinalIgnoreCase)?37000:4096);
+                    int bound=estimate+imageEstimate;
                     double reserve=(bound*task.options.inputRate+output*task.options.outputRate)/1000000d;
                     if(root.State.options.costLimit>0&&root.State.cost+reserve>root.State.options.costLimit)throw new AgentFailure("budget","本次费用额度不足以开始下一轮。");
                     LiveEvaluationBudget.Spend();estimates[id]=Tuple.Create(bound,output,reserve);
-                    RequestEvent(engine,"request.started",new{requestId=id,attempt=1,inputEstimate=bound,inputBound=bound,estimateMethod="deepagents-json-characters-upper-bound-v1",outputLimit=output,reserve,protocol="deepagents",purpose="model"});engine.BeginStream(id,"tools");
+                    RequestEvent(engine,"request.started",new{requestId=id,attempt=1,inputEstimate=bound,inputBound=bound,estimateMethod=imageEstimate>0?"deepagents-text-plus-vision-estimate-v1":"deepagents-json-characters-upper-bound-v1",outputLimit=output,reserve,protocol="deepagents",purpose="model"});engine.BeginStream(id,"tools");
                 }
             },message=>{
                 string type=AgentTaskState.Get<string>(message,"type");
