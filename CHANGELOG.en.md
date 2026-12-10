@@ -5,6 +5,7 @@
 - The Windows ZIP launches the Electron desktop app. Projects and library data stay on this computer.
 - Resume recent projects from Agent Home. Weekly reports support spreadsheet links, change review, new editions, prior files and batch undo.
 - Reuse an existing Word or PowerPoint file through cell markers, and adjust worksheet names and ranges before creating an edition.
+- Preview and save a web table or a desktop Excel selection as the source for the next report edition.
 - Image projects support batch work and targeted revisions to poster variants. Video projects support caption translation, segment rendering, SRT export and MP4 with burned-in captions.
 - [Installation and release scope](docs/RELEASE_NOTES.md)
 

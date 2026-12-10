@@ -10,6 +10,13 @@
 
 用 `package.ps1` 生成 Windows ZIP 和 SHA-256。`tools/test-package.ps1` 校验并解压 ZIP，从其中的 `kok.exe` 启动 Electron，覆盖首页、模式切换、周报、表格和海报等流程。脚本同时复核随包的 WebView2 原生入口。传入包含 FFmpeg 和 FFprobe 的目录时，可以从同一 ZIP 运行视频工程和字幕交付检查。发布以 [路线图各部分的完成状态](MILESTONES_0.17_TO_1.0.md) 和整包验收为准。
 
+安装桌面版 Microsoft Excel 的机子可以追加真实应用验收。运行下列命令后，测试会创建两个隔离工作簿，从项目界面确认选区、生成周报和演示并撤销，测试结束后关闭工作簿。
+
+```powershell
+$env:KOK_TEST_REAL_EXCEL = '1'
+& ./tools/test-package.ps1 -Suites @('library-services') -ElectronSuites @('spreadsheet-links')
+```
+
 ## v0.6.2 发布前检查
 
 2026-10-27：127 项原生检查；Graphite、动画、知识图谱、文档与原生拖动六组隔离静音桌面检查；PowerShell 5 兼容、npm 已知漏洞为零、源码 / 历史 / 包隐私检查。使用原创模拟文件，不读取真实 AI 配置；云端构建不能替代不同 Windows 10 / 11 硬件验证。

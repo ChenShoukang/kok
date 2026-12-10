@@ -515,9 +515,19 @@ body[data-theme=dark] .preview-answer>i{background:#655b77}
 .project-report-source-row summary{cursor:pointer}
 .project-report-source-row ul{padding-inline-start:20px}
 .project-report-source-row li span:last-child{display:block}
-.project-web-source{display:flex;flex-basis:100%;flex-wrap:wrap;gap:2px 8px;margin:4px 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
-.project-web-intake>summary{cursor:pointer;color:var(--muted)}
-.project-web-intake>p{margin:6px 0 0}
+.project-workbook-origin{display:flex;flex-basis:100%;flex-wrap:wrap;gap:2px 8px;margin:4px 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+:is(.project-web-intake,.project-excel-intake)>summary{cursor:pointer;color:var(--muted)}
+:is(.project-web-intake,.project-excel-intake)>p{margin:6px 0 0}
+.project-excel-controls:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.project-excel-preview:not([hidden]){display:grid;gap:8px;margin-top:8px}
+.project-excel-preview>p,.project-excel-intake>[role=status]{margin:0;overflow-wrap:anywhere}
+.project-excel-intake>[role=status]:empty{display:none}
+.project-excel-grid{max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:var(--r-sm)}
+.project-excel-grid table{width:max-content;min-width:100%;border-collapse:collapse;font-size:12px}
+.project-excel-grid :is(th,td){min-width:7ch;max-width:24ch;padding:4px 8px;border:1px solid var(--line);text-align:left;overflow-wrap:anywhere;white-space:pre-wrap;font-variant-numeric:tabular-nums}
+.project-excel-grid :is(thead td,th[scope=row]){min-width:2ch}
+.project-excel-grid th{color:var(--muted);font-weight:600}
+.project-excel-preview>button{justify-self:start}
 [data-project-capture-origin]:empty,[data-project-capture-status]:empty{display:none}
 [data-project-capture-status]{margin:0;color:var(--muted);font-size:12px}
 .project-report-buttons{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px 8px}

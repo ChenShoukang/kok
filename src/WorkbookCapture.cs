@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 
 namespace kok {
@@ -11,7 +12,7 @@ namespace kok {
                 throw new InvalidDataException("A web table capture requires one HTTP or HTTPS page.");
             }
 
-            // Query strings and fragments are unnecessary for locating the source page.
+            // Keep the page address stable when session parameters or fragments change.
             string url = uri.GetLeftPart(UriPartial.Path);
             var rows = request.table;
             int width = rows.Length == 0 ? 0 : rows[0]?.Length ?? 0;
@@ -40,26 +41,41 @@ namespace kok {
             };
         }
 
-        static bool IsCurrentWebCapture(Entry item, string fingerprint) {
+        static bool IsCurrentWorkbookCapture(Entry item, CaptureOrigin requested) {
             var origin = item.sourceInfo;
-            if (origin?.kind != "table" || origin.fingerprint != fingerprint || String.IsNullOrEmpty(origin.contentHash)) return false;
+            if (origin?.kind != requested.kind || origin.fingerprint != requested.fingerprint || String.IsNullOrEmpty(origin.contentHash)) return false;
             try { return DocumentHash(item.path) == origin.contentHash; }
             catch (IOException) { return false; }
             catch (UnauthorizedAccessException) { return false; }
         }
 
-        Entry SaveWebTable(PreparedCapture ready, string title) {
-            CheckDocumentDirectory();
-            string stage = Path.Combine(DocumentDirectory, ".kok-capture-" + Guid.NewGuid().ToString("N") + ".xlsx");
-            try {
-                File.WriteAllBytes(stage, ready.workbook);
-                var origin = new CaptureOrigin { url = ready.request.url, captured = DateTime.UtcNow.ToString("o"),
-                    kind = "table", fingerprint = ready.fingerprint, contentHash = BytesHash(ready.workbook) };
-                return InsertAgentFile(stage, title, "xlsx", Guid.NewGuid().ToString("N"), "capture", "workspace", "document", true,
-                    collection: "Inbox", origin: origin);
-            } finally {
-                if (File.Exists(stage)) File.Delete(stage);
+        Entry SaveCapturedWorkbook(byte[] workbook, string title, CaptureOrigin origin) {
+            EnsureNormalContent();
+            lock (gate) {
+                var existing = Db.items.FirstOrDefault(item => IsCurrentWorkbookCapture(item, origin));
+                if (existing != null) return existing;
+                CheckDocumentDirectory();
+                string stage = Path.Combine(DocumentDirectory, ".kok-capture-" + Guid.NewGuid().ToString("N") + ".xlsx");
+                try {
+                    File.WriteAllBytes(stage, workbook);
+                    origin.captured = DateTime.UtcNow.ToString("o");
+                    origin.contentHash = BytesHash(workbook);
+                    return InsertAgentFile(stage, title, "xlsx", Guid.NewGuid().ToString("N"), "capture", "workspace", "document", true,
+                        collection: "Inbox", origin: origin);
+                } finally {
+                    if (File.Exists(stage)) File.Delete(stage);
+                }
             }
+        }
+
+        internal Entry SaveExcelSelection(ExcelDesktop.Selection source, CancellationToken token) {
+            var result = SpreadsheetTools.Run("captureExcelSelection", new {
+                rows = source.cells, selection = new { source.sheet, source.row, source.column }
+            }, token);
+            token.ThrowIfCancellationRequested();
+            return SaveCapturedWorkbook(Convert.FromBase64String(ModuleContext.Text(result, "base64")),
+                CaptureTitle(Path.GetFileNameWithoutExtension(source.workbook) + " · " + source.sheet + " · " + source.range),
+                new CaptureOrigin { kind = "excel", fingerprint = source.signature, workbook = source.workbook, sheet = source.sheet, range = source.range });
         }
     }
 }

@@ -1,4 +1,5 @@
 import { renderSheetChanges } from './spreadsheet-links.mjs';
+import { bindExcelIntake, excelIntakePanel } from './excel-desktop.mjs';
 
 const t = (zh, en) => I18n.language === 'en' ? en : zh;
 const missingSource = () => t('来源表格已移除', 'Source spreadsheet was removed');
@@ -6,14 +7,16 @@ const sourceName = file => file.name || missingSource();
 
 export const isReportWorkbook = item => item?.ext === 'XLSX' || item?.ext === 'CSV';
 const isWebWorkbook = item => item?.sourceInfo?.kind === 'table';
+const isExcelSnapshot = item => item?.sourceInfo?.kind === 'excel';
 
-function webWorkbookOrigin(id) {
+function workbookOrigin(id) {
   const item = byId(id);
-  if (!isWebWorkbook(item)) return '';
-  const { url, captured } = item.sourceInfo;
+  const excel = isExcelSnapshot(item);
+  if (!excel && !isWebWorkbook(item)) return '';
+  const { url, captured, workbook, sheet, range } = item.sourceInfo;
   const date = new Date(captured);
-  return `<small class="project-web-source"><span>${t('网页取表', 'Web capture')}</span>
-    <span data-user-content>${esc(url)}</span>
+  return `<small class="project-workbook-origin"><span>${excel ? t('Excel 选区', 'Excel selection') : t('网页取表', 'Web capture')}</span>
+    <span data-user-content>${esc(excel ? workbook + ' · ' + sheet + '!' + range : url)}</span>
     ${Number.isNaN(date.getTime()) ? '' : `<time datetime="${esc(captured)}" data-user-content>${esc(date.toLocaleString())}</time>`}</small>`;
 }
 
@@ -44,7 +47,7 @@ function sourceRows(sources) {
     const name = file.available
       ? `<button type="button" class="text-button project-delivery-open" data-project-item="${esc(file.id)}" data-user-content>${esc(file.name)}</button>`
       : `<span data-user-content>${esc(sourceName(file))}</span>`;
-    return `<div class="project-report-source-row">${name}${webWorkbookOrigin(file.id)}
+    return `<div class="project-report-source-row">${name}${workbookOrigin(file.id)}
       <details><summary>${t('查看引用位置', 'View linked ranges')}</summary>
         <ul>${bindings.map(row => `<li data-user-content><span>${esc(row.name)} · ${esc(row.ext)}</span>
           <span>${esc(row.sheet + '!' + row.range)}</span></li>`).join('')}</ul>
@@ -79,7 +82,7 @@ export async function loadProjectReports(project, detail, reopen, requestedSourc
     history.innerHTML = report.periods.map((period, index) => `<section class="project-report-period" data-project-period="${esc(period.operationId)}">
       <div class="project-section-heading"><h4 data-user-content>${esc(period.label)}</h4>
         ${index === 0 ? `<button type="button" class="text-button" data-project-report-undo="${esc(period.operationId)}">${t('撤销本期', 'Undo edition')}</button>` : ''}</div>
-      <p class="dialog-description" data-user-content>${esc(sourceName(period.source))}</p>${webWorkbookOrigin(period.source.id)}
+      <p class="dialog-description" data-user-content>${esc(sourceName(period.source))}</p>${workbookOrigin(period.source.id)}
       ${deliveredRows(period.files)}<p class="project-report-error" role="alert"></p></section>`).join('');
     if (report.originals.length) history.insertAdjacentHTML('beforeend', `<section class="project-report-period">
       <h4>${t('更新前的成果', 'Original deliverables')}</h4>${deliveredRows(report.originals)}</section>`);
@@ -115,7 +118,8 @@ function workbookOptions(selected) {
   const books = state.items.filter(isReportWorkbook);
   books.sort((a, b) => String(b.added || '').localeCompare(String(a.added || '')));
   return `<option value="">${t('选择本期表格', 'Select the current spreadsheet')}</option>` + books.map(item =>
-    `<option value="${esc(item.id)}" ${item.id === selected ? 'selected' : ''}>${esc(item.name)} · ${isWebWorkbook(item) ? t('网页表格', 'Web table') : esc(item.ext)}</option>`).join('');
+    `<option value="${esc(item.id)}" ${item.id === selected ? 'selected' : ''}>${esc(item.name)} · ${isWebWorkbook(item) ?
+      t('网页表格', 'Web table') : isExcelSnapshot(item) ? t('Excel 选区', 'Excel selection') : esc(item.ext)}</option>`).join('');
 }
 
 Kok.on('libraryRefreshed', () => {
@@ -239,13 +243,14 @@ function openPeriodForm(project, sources, reopen, values = {}) {
     <label>${t('当前关联的表格', 'Currently linked spreadsheet')}<select name="sourceId">${sources.map(({ file }) =>
       `<option value="${esc(file.id)}" ${file.id === values.sourceId ? 'selected' : ''}>${esc(sourceName(file))}</option>`).join('')}</select></label>
     <label>${t('本期使用的表格', 'Spreadsheet for this edition')}<select name="nextSourceId" required>${workbookOptions(values.nextSourceId)}</select></label>
-    <div data-project-capture-origin>${webWorkbookOrigin(values.nextSourceId)}</div>
+    <div data-project-capture-origin>${workbookOrigin(values.nextSourceId)}</div>
     <button type="button" class="text-button project-report-import" data-project-report-import>${t('导入表格…', 'Import spreadsheet…')}</button>
     <details class="project-web-intake">
       <summary>${t('从网页取表', 'Import from a web page')}</summary>
       <p class="dialog-description">${t('在当前网页打开已配对的 kok 扩展。选择并确认「导入网页表格」后，可在上方选用保存的 Excel 文件。工作表名为 Sheet1。',
         'Open the paired kok extension on a page. Preview and save a web table, then select the Excel file above. Its worksheet is named Sheet1.')}</p>
     </details>
+    ${excelIntakePanel()}
     <p data-project-capture-status role="status"></p>
     <details data-project-report-rebind ${values.rebind?.length ? 'open' : ''}>
       <summary>${t('修正本期引用位置', 'Adjust linked ranges for this edition')}</summary>
@@ -264,9 +269,16 @@ function openPeriodForm(project, sources, reopen, values = {}) {
   form.elements.sourceId.onchange = () => updateLocations();
   updateLocations(values.rebind);
   const nextSource = form.elements.nextSourceId;
-  const showOrigin = () => { form.querySelector('[data-project-capture-origin]').innerHTML = webWorkbookOrigin(nextSource.value); };
+  const showOrigin = () => { form.querySelector('[data-project-capture-origin]').innerHTML = workbookOrigin(nextSource.value); };
   nextSource.onchange = showOrigin;
   nextSource.focus();
+  bindExcelIntake(form, async item => {
+    await refresh();
+    if (!form.isConnected || !form.closest('dialog')?.open) return;
+    nextSource.innerHTML = workbookOptions(item.id);
+    showOrigin();
+    nextSource.focus();
+  });
   importer.onclick = async () => {
     const before = new Set(state.items.map(item => item.id));
     importer.disabled = preview.disabled = true;
@@ -311,7 +323,7 @@ function openPeriodReview(project, plan, args, reopen, back) {
     <p class="dialog-description" data-user-content>${esc(project.name)}</p>
     <dl class="project-report-context"><dt>${t('本期名称', 'Edition name')}</dt><dd data-user-content>${esc(plan.label)}</dd>
       <dt>${t('当前来源', 'Previous source')}</dt><dd data-user-content>${esc(sourceName(plan.source))}</dd>
-      <dt>${t('本期来源', 'Source for this edition')}</dt><dd><span data-user-content>${esc(sourceName(plan.nextSource))}</span>${webWorkbookOrigin(plan.nextSource.id)}</dd></dl>
+      <dt>${t('本期来源', 'Source for this edition')}</dt><dd><span data-user-content>${esc(sourceName(plan.nextSource))}</span>${workbookOrigin(plan.nextSource.id)}</dd></dl>
     <div class="sheet-link-results" tabindex="0" role="region" aria-label="${t('前后差异', 'Before and after')}">${renderSheetChanges(plan.changes)}</div>
     <p class="project-report-error" role="alert"></p>
     <div class="document-form-actions"><button type="button" class="text-button" data-project-report-back>${t('返回选表', 'Back to selection')}</button>

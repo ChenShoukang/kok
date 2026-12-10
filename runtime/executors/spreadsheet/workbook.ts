@@ -231,21 +231,58 @@ function capturedCell(text: string, header: boolean): string | number | null {
   return Number.isFinite(value) ? value : text;
 }
 
-export async function capturedWorkbook(input: unknown) {
+const excelErrors = ['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A'] as const;
+
+function desktopCell(input: unknown): Cell['value'] {
+  if (input === null || typeof input === 'string' || typeof input === 'boolean' ||
+      typeof input === 'number' && Number.isFinite(input)) return input;
+  if (input && typeof input === 'object') {
+    if ('date' in input && typeof input.date === 'string') {
+      const date = new Date(input.date);
+      if (Number.isFinite(date.getTime())) return date;
+    }
+    if ('error' in input && typeof input.error === 'string') {
+      const error = excelErrors.find(value => value === input.error);
+      return error ? { error } : input.error;
+    }
+  }
+  throw new Error('The Excel selection contains an unsupported cell value.');
+}
+
+export async function capturedWorkbook(input: unknown, selection?: { sheet: string; row: number; column: number }) {
   if (!Array.isArray(input) || input.length < 1 || input.length > 500) throw new Error('Choose a table with 1–500 rows.');
   const width: number = Array.isArray(input[0]) ? input[0].length : 0;
   if (!width || width > 64) throw new Error('Choose a table with 1–64 columns.');
+  const firstRow = position(selection?.row, maxRows);
+  const firstColumn = position(selection?.column, maxColumns);
+  if (firstRow + input.length - 1 > maxRows || firstColumn + width - 1 > maxColumns)
+    throw new Error('The Excel selection exceeds the XLSX grid.');
+  if (selection && (typeof selection.sheet !== 'string' || selection.sheet.length < 1 || selection.sheet.length > 31))
+    throw new Error('The Excel selection is missing a worksheet name.');
   const workbook = new ExcelWorkbook();
-  const sheet = workbook.addWorksheet('Sheet1');
+  const sheet = workbook.addWorksheet(selection?.sheet ?? 'Sheet1');
   let count = 0;
   for (const [index, row] of input.entries()) {
     if (!Array.isArray(row) || row.length !== width) throw new Error('The table rows must have the same width.');
-    sheet.addRow(row.map((cell: unknown) => {
-      if (typeof cell !== 'string' || cell.length > 2000) throw new Error('A table cell exceeds the text limit.');
-      count += cell.length;
+    const values = row.map((cell: unknown) => {
+      const length = typeof cell === 'string' ? cell.length : 0;
+      if (length > 2000) throw new Error('A table cell exceeds the text limit.');
+      count += length;
       if (count > 180000) throw new Error('The table exceeds the text limit.');
+      if (selection) return desktopCell(cell);
+      if (typeof cell !== 'string') throw new Error('A web table cell must contain text.');
       return capturedCell(cell, index === 0);
-    }));
+    });
+    if (!selection) {
+      sheet.addRow(values);
+      continue;
+    }
+    for (const [offset, value] of values.entries()) {
+      if (value === null) continue;
+      const cell = sheet.getCell(firstRow + index, firstColumn + offset);
+      cell.value = value;
+      if (value instanceof Date) cell.numFmt = 'yyyy-mm-dd hh:mm:ss';
+    }
   }
   const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
   if (buffer.length > 1024 * 1024) throw new Error('The captured spreadsheet exceeds 1 MiB.');

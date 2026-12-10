@@ -70,7 +70,8 @@
   - [x] 从本地候选 ZIP 验证现有的隔离本地页面读取、逐项审批和结果确认。[桌面回归](../tests/agent-browser.cjs)
   - [x] 已配对的扩展可预览并导入当前页面指定的 HTML 表格，在本地生成保留网址和取数时间的 XLSX。隔离 Chromium 验证选表与确认保存，Electron 以网页预算表验证换源、生成 DOCX/PPTX 及整批撤销。[操作说明](help/works/continue-editing.md#从网页取表) · [桌面回归](../tests/spreadsheet-links.cjs)
   - [ ] 在周报试用中验证真实站点的取数，用反复发生的需求决定是否增加按站点授权的自动化步骤
-  - [ ] 出现反复依赖具体本机软件的导出步骤时，用 Windows UIA 配合截图定位并验证文件实际交付
+  - [x] Windows UIA 识别桌面版 Excel 的工作簿窗口，选区经预览确认后保存为 XLSX，保留工作表名称和单元格地址。在本机真实 Excel 的两个合成工作簿中验证了窗口隔离、隐藏行拒绝、内容变化后重新确认。选区的未保存金额 94 用于生成 DOCX/PPTX，两份成果可整批撤销，源工作簿的磁盘文件逐字节一致。[操作说明](help/works/continue-editing.md#从-excel-取表) · [测试步骤](TESTING.md#v0170-本地候选)
+  - [ ] 在真实周报试用中观察桌面取表需求和当前 Excel 入口的使用情况
   - [ ] 迁移 `AgentBrowser`、`AgentWeb`、`AgentVision`
 - [ ] **M7 · v0.23 组合与内核收口**
   - [ ] 跨领域依赖追踪（素材变更自动标记引用成品过期并支持一键重做）

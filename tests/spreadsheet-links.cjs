@@ -615,6 +615,10 @@ async function main() {
     await verifyProjectEditions(page, cdp, folder, { projectId, sourceId, notesId, updated, doc, deck, pie });
     await verifyExistingTemplates(page, cdp, folder, sourceId);
     await verifyWebTableEdition(page, { projectId, sourceId });
+    if (process.env.KOK_TEST_REAL_EXCEL === '1') {
+      const { verifyExcelDesktopEdition } = require('./excel-desktop-fixture.cjs');
+      await verifyExcelDesktopEdition(page, folder, { projectId, sourceId });
+    }
     assert.deepEqual(errors, []);
     assert.deepEqual(fixtureErrors, []);
     console.log('Linked spreadsheet Electron suite passed: native charts, spreadsheet refresh, project editions, preserved Office edits and batch undo.');

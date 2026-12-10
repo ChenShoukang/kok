@@ -43,7 +43,7 @@ namespace kok {
                         return new { operationId = operation.id };
                     }
                 }, CapabilitySchema.Obj(fields, required.Concat(new[] { "signature" }).ToArray()))
-            }.Concat(ProjectSpreadsheetTemplateActions.Actions()).ToArray();
+            }.Concat(ProjectSpreadsheetTemplateActions.Actions()).Concat(ExcelDesktopActions.Actions()).ToArray();
         }
     }
 

@@ -16,6 +16,7 @@ type Input = Parameters<typeof readWorkbook>[1] & {
   strictAnchors?: boolean;
   chart?: ChartData;
   rows?: unknown;
+  selection?: { sheet: string; row: number; column: number };
 };
 
 async function execute(message: { operation: string; input: Input }) {
@@ -30,6 +31,8 @@ async function execute(message: { operation: string; input: Input }) {
       value = { base64: await nativeChart(input.chart) };
     } else if (operation === 'captureTable') {
       value = { base64: await capturedWorkbook(input.rows) };
+    } else if (operation === 'captureExcelSelection' && input.selection) {
+      value = { base64: await capturedWorkbook(input.rows, input.selection) };
     } else if (operation === 'read' && input.file) {
       value = await readWorkbook(input.file, input);
     } else if (operation === 'create' || operation === 'edit' || operation === 'recalculate') {

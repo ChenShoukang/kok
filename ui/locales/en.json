@@ -1,5 +1,13 @@
 {
   "messages": {
+    "找不到可读的 Excel 工作簿窗口。请在 Excel 打开工作簿并退出编辑或弹窗状态。": "Open a workbook in Excel and exit cell editing or close any dialog, then try again.",
+    "请在 Excel 选择一块连续的数据区域。": "Select one contiguous range in Excel.",
+    "请选择不超过 500 行、64 列的 Excel 区域。": "Select up to 500 rows and 64 columns in Excel.",
+    "所选区域包含隐藏行列。请取消隐藏或选择另一块区域。": "The selection includes hidden rows or columns. Unhide them or select a different range.",
+    "所选区域含无法读取的数据类型。": "The selection contains an unsupported cell value.",
+    "所选区域超出文字长度上限。": "The selection exceeds the text limit.",
+    "所选区域没有可保存的值。": "The selection has no values to save.",
+    "Excel 选区已有变化，请重新预览后确认。": "The Excel selection changed. Preview it again before saving.",
     "局部改稿": "Revise",
     "改此页": "Revise slide",
     "引用选中段落改稿": "Revise selection",

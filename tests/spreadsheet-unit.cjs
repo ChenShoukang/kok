@@ -19,6 +19,26 @@ async function workspace() {
   return fs.mkdtemp(path.join(output, 'spreadsheet-unit-'));
 }
 
+test('Excel captures retain the worksheet, absolute addresses and calculated cell types', async () => {
+  const input = { selection: { sheet: 'Budget', row: 3, column: 2 },
+    rows: [[91, '0012', '=2+2', { date: '2026-12-10T00:00:00.000Z' }, { error: '#DIV/0!' }], [null, true, null, null, null]] };
+  const result = await run('captureExcelSelection', input);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(Buffer.from(result.base64, 'base64'));
+  const sheet = workbook.getWorksheet('Budget');
+  assert.equal(sheet.getCell('A1').value, null);
+  assert.equal(sheet.getCell('B3').value, 91);
+  assert.equal(sheet.getCell('C3').value, '0012');
+  assert.equal(sheet.getCell('D3').value, '=2+2');
+  assert.equal(sheet.getCell('E3').value.toISOString(), '2026-12-10T00:00:00.000Z');
+  assert.deepEqual(sheet.getCell('F3').value, { error: '#DIV/0!' });
+  assert.equal(sheet.getCell('C4').value, true);
+  const outside = await execute({ operation: 'captureExcelSelection', input: { ...input,
+    selection: { ...input.selection, column: 16384 } } });
+  assert.equal(outside.ok, false);
+  assert.match(outside.error, /XLSX grid/);
+});
+
 test('chart selections produce native OOXML and an editable embedded workbook', async () => {
   const dir = await workspace();
   const file = path.join(dir, '图表.csv');
