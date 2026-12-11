@@ -232,7 +232,7 @@ async function agentProjectRecord(id){
  return record||null;
 }
 function agentProjectFromRecord(record){
- return {id:record.id,name:String(record.name||'').slice(0,100),goal:String(record.goal||'').slice(0,1000),requirements:String(record.requirements||'').slice(0,4000),status:['draft','active','done'].includes(record.status)?record.status:'active',members:(Array.isArray(record.members)?record.members:[]).filter(agentProjectHex).slice(0,500),artifacts:(Array.isArray(record.artifacts)?record.artifacts:[]).filter(agentProjectHex),sessions:(Array.isArray(record.sessions)?record.sessions:[]).filter(agentProjectHex)};
+ return {id:record.id,name:String(record.name||'').slice(0,100),goal:String(record.goal||'').slice(0,1000),requirements:String(record.requirements||'').slice(0,4000),status:['draft','active','done'].includes(record.status)?record.status:'active',members:(Array.isArray(record.members)?record.members:[]).filter(agentProjectHex).slice(0,500),artifacts:(Array.isArray(record.artifacts)?record.artifacts:[]).filter(agentProjectHex),sessions:(Array.isArray(record.sessions)?record.sessions:[]).filter(agentProjectHex),weeklyReportSkill:record.weeklyReportSkill||null};
 }
 async function agentHydrateProject(projectId=agent.project?.id){
  const session=agent.sessionId,epoch=agentArtifactEpoch,request=++agentProjectRequest;
@@ -1083,8 +1083,7 @@ function agentRestoreUnconsumed(snap){
  for(const row of rows)agentRestoredSeen.add(String(row.id));
  if(agentAppendDraft(rows.map(row=>row.text)))toast(I18n.text('因停止未执行：'+rows.length+' 条输入已放回输入框'));
 }
-// M1-1: `/skill:name rest` is an explicit native-skill command. It is resolved before the normal
-// draft/steer paths, so the raw slash text is never sent as a message; validation uses agentSkillRead.
+// Resolve skill commands before the draft/steer paths so raw slash text never becomes a message.
 function agentSkillCommand(text){
  const match=/^\/skill:([a-z0-9-]{1,64})(?:\s+([\s\S]*))?$/.exec(String(text||'').trim());
  return match?{name:match[1],rest:(match[2]||'').trim()}:null;
@@ -1093,6 +1092,11 @@ async function agentRunSkillCommand(name,rest){
  if(agent.job||agent.inputFlight){toast(I18n.text('请先停止当前任务。'),true);return;}
  agent.inputFlight=true;agentSyncInput();
  try{
+  if(name==='weekly-report'&&agent.project?.weeklyReportSkill){
+   if(rest){toast(I18n.text('请单独输入 /skill:weekly-report，或用一句话说明本期要求。'),true);return;}
+   await runAgent(I18n.text('续做本期周报'),null,true);
+   return;
+  }
   let skill;
   try{skill=await native('agentSkillRead',{name});}
   catch(error){fail(error);return;}
@@ -1170,10 +1174,13 @@ async function agentLocalAnswer(goal,local){
  agent.recovery=null;agent.handoff=null;agent.usage=null;agent.draft='';const input=$('#agent-input');if(input)input.value='';
  agentSetPhase('已完成');renderNav();agentPaint();await agentSave();
 }
+function agentCanUseWeeklyReport(){
+ return !!agent.project&&Kok.enabled('workspace')&&agent.intent==='assist'&&agent.approvalPolicy!=='read_only'
+  &&!agent.allowedTools&&agent.scope!=='collection'&&!agent.imageProject&&!agent.videoProject;
+}
 async function agentRunWeeklyReport(project,job){
  const sessionId=agent.sessionId;
  const active=()=>sessionId===agent.sessionId&&project.id===agent.project?.id&&agentAvailable();
- const canDeliver=()=>active()&&Kok.enabled('workspace')&&agent.intent==='assist'&&agent.approvalPolicy!=='read_only'&&!agent.allowedTools&&agent.scope!=='collection';
  let proposal,error;
  try{proposal=await prepareWeeklyReport(project,job.goal,agent.context);}
  catch(failure){error=failure;}
@@ -1190,8 +1197,9 @@ async function agentRunWeeklyReport(project,job){
  agentSetPhase('');renderNav();agentPaint();await agentSave();
  if(!proposal||!active()||state.route!=='agent')return;
  openAgentReport(project,proposal,{
+  skill:proposal.skill,
   beforeApply(){
-   if(!canDeliver()||agent.job)throw Error(I18n.text('当前项目或任务已变化，请重新预览。'));
+   if(!active()||!agentCanUseWeeklyReport()||agent.job)throw Error(I18n.text('当前项目或任务已变化，请重新预览。'));
   },
   async onApplied(operationId,plan){
    const [receipt]=await Promise.allSettled([readWeeklyReport(project.id,operationId),refresh()]);
@@ -1201,7 +1209,7 @@ async function agentRunWeeklyReport(project,job){
     ...change,before:String(change.before??'').slice(0,160),after:String(change.after??'').slice(0,160)
    }));
    agent.messages.push({id:uid(),role:'result',kind:'weekly-report',status:period?'completed':'partial',
-    projectId:project.id,operationId,label:plan.label,source:period?.source.name||plan.nextSource.name,
+    projectId:project.id,operationId,label:plan.label,skillName:proposal.skill?.name,source:period?.source.name||plan.nextSource.name,
     files:period?.files||[],changes,error:period?'':I18n.text(receipt.reason?.message||'请打开项目交付记录核对本期文件。')});
    if(period)agent.history=[...agent.history,{role:'user',content:job.goal},{role:'assistant',
     content:period.label+' · '+period.source.name+' · '+period.files.map(file=>file.name).join(' / ')}].slice(-40);
@@ -1211,7 +1219,7 @@ async function agentRunWeeklyReport(project,job){
 }
 // skillOverride comes only from an explicit `/skill:name` command: it bypasses the local planner and
 // asks the model to load the discovered skill body through the read-only load_skill tool.
-async function runAgent(goal,skillOverride=null){
+async function runAgent(goal,skillOverride=null,weeklySkillCommand=false){
  if(agent.job||agentLocalFlight||agentProjectHydrating||!agentAvailable()||!goal.trim())return;
  if(agent.storageBlocked)throw Error(I18n.text('Agent 会话无法读取，原记录已保留。'));
  let scope=agentScope();
@@ -1225,6 +1233,9 @@ async function runAgent(goal,skillOverride=null){
   scope=agentScope();
  }
  if(scope.mode==='selected'&&!scope.ids.length||scope.mode==='collection'&&!scope.collection){toast('请选择有效的 Agent 资料范围。',true);return;}
+ if(weeklySkillCommand&&(!agentCanUseWeeklyReport()||!agent.project.weeklyReportSkill)){
+  toast(I18n.text('请在已保存周报技能的项目中使用协作模式。'),true);return;
+ }
  // Claim the task synchronously: the local planner answers asynchronously, and the composer must not lose the goal or accept a duplicate send in that window.
  const job={id:'',goal:goal.trim(),raw:'',partial:'',request:0,cancelled:false};
  agent.job=job;agent.draft='';const sent=$('#agent-input');if(sent)sent.value='';
@@ -1234,8 +1245,7 @@ async function runAgent(goal,skillOverride=null){
  // an explicit native skill (picker or /skill command) always goes to the model, never the local planner.
  const skill=AgentModel.skill(agent.skill,goal,AgentSkills.custom()),preset=!!skill&&AgentModel.presets.includes(skill);
  const nativeSkill=skillOverride||(skill||!agent.skill||agent.skill==='auto'?null:agent.nativeSkills.find(s=>s.name===agent.skill)||null);
- if(agent.project&&Kok.enabled('workspace')&&agent.intent==='assist'&&agent.approvalPolicy!=='read_only'&&!agent.allowedTools
-    &&agent.scope!=='collection'&&!skillOverride&&!nativeSkill&&!agent.imageProject&&!agent.videoProject&&isWeeklyReportRequest(job.goal)){
+ if(weeklySkillCommand||agentCanUseWeeklyReport()&&!nativeSkill&&isWeeklyReportRequest(job.goal)){
   await agentRunWeeklyReport(agent.project,job);
   return;
  }
@@ -1331,7 +1341,12 @@ function agentBuildSuggest(input){
   const q=slash[1].toLowerCase();
   const rows=[];
   rows.push({kind:'tree',badge:'/tree',name:'/tree',desc:I18n.text('打开会话分支树')});
-  for(const s of agent.nativeSkills)rows.push({kind:'native-skill',badge:'/skill',name:'/skill:'+s.name,value:'/skill:'+s.name+' ',desc:s.description||s.name});
+  const weeklyReportSkill=agent.project?.weeklyReportSkill;
+  if(weeklyReportSkill)rows.push({kind:'native-skill',badge:'/skill',name:'/skill:weekly-report',value:'/skill:weekly-report ',desc:weeklyReportSkill.name});
+  for(const s of agent.nativeSkills){
+   if(weeklyReportSkill&&s.name==='weekly-report')continue;
+   rows.push({kind:'native-skill',badge:'/skill',name:'/skill:'+s.name,value:'/skill:'+s.name+' ',desc:s.description||s.name});
+  }
   for(const p of agent.prompts)rows.push({kind:'prompt',badge:'/prompt',name:'/prompt:'+p.name,value:'/prompt:'+p.name+' ',desc:p.description||p.plugin||p.name});
   for(const s of [...AgentModel.presets,...AgentSkills.custom()])rows.push({kind:'local-skill',badge:'skill',name:I18n.text(s.title||s.name),skillId:s.name,desc:I18n.text(s.description||'')});
   const matched=rows.filter(r=>!q||r.name.toLowerCase().includes(q)||String(r.desc||'').toLowerCase().includes(q)).slice(0,8);

@@ -8,7 +8,7 @@ namespace kok {
  public class ReviewActivity {public string id,name,kind,opened;public double progress;}
  public class SourceAnchor {public string itemId,text="";public int chapter,page,start,end;public double time,endTime,x,y,width,height;}
  public class ClipRecord {public string id,title,text,created;public SourceAnchor source;public List<string> tags=new List<string>();}
- public class SpaceRecord {public string id,name,created,view="grid";public string kind="space",goal="",requirements="",status="active",updated="";public List<string> members=new List<string>();public List<string> artifacts=new List<string>();public List<string> sessions=new List<string>();public List<ProjectReportPeriod> reportPeriods=new List<ProjectReportPeriod>();public Dictionary<string,CanvasPoint> positions=new Dictionary<string,CanvasPoint>();}
+ public class SpaceRecord {public string id,name,created,view="grid";public string kind="space",goal="",requirements="",status="active",updated="";public List<string> members=new List<string>();public List<string> artifacts=new List<string>();public List<string> sessions=new List<string>();public List<ProjectReportPeriod> reportPeriods=new List<ProjectReportPeriod>();public ProjectReportSkill weeklyReportSkill;public Dictionary<string,CanvasPoint> positions=new Dictionary<string,CanvasPoint>();}
  public class CanvasPoint {public double x,y;}
  public class CollectionQuery {public string id,name,query="",kind="",tag="",ext="";public bool unread;public int days;}
  public class RecipeStep {public string capability;public Dictionary<string,object> args=new Dictionary<string,object>();}
@@ -30,7 +30,12 @@ namespace kok {
     ValidateResource(patch.kind, patch.id, undo ? patch.before : patch.after);
     string current = ResourceValue(patch.kind, patch.id);
     string expected = undo ? patch.after : patch.before;
-    if (patch.kind == "space") expected = CanonicalResource(patch.kind, expected);
+    if (patch.kind == "space" && expected != null) {
+     var snapshot = Json.Deserialize<SpaceRecord>(expected);
+     // Updates and their undo preserve the independently saved report skill.
+     if (patch.before != null && patch.after != null) snapshot.weeklyReportSkill = FindSpaceRecord(patch.id)?.weeklyReportSkill;
+     expected = Json.Serialize(snapshot);
+    }
     bool matches = undo && patch.kind == "item" && patch.createdStamp != null
      ? MatchesCreatedResource(patch) : SameResourceSnapshot(current, expected);
     if (!matches)
@@ -80,7 +85,17 @@ namespace kok {
    public object WorkspaceSnapshot(){lock(gate)return Json.Deserialize<WorkspaceState>(Json.Serialize(Db.workspace));}
   static string CanonicalResource(string kind,string json){if(json==null)return null;if(kind=="item")return Json.Serialize(Json.Deserialize<Entry>(json));if(kind=="space")return Json.Serialize(Json.Deserialize<SpaceRecord>(json));if(kind=="clip")return Json.Serialize(Json.Deserialize<ClipRecord>(json));if(kind=="query")return Json.Serialize(Json.Deserialize<CollectionQuery>(json));return Json.Serialize(Json.Deserialize<RecipeRecord>(json));}
   internal string ResourceValue(string kind,string id){object value=kind=="item"?(object)Find(id):kind=="space"?(object)Db.workspace.spaces.FirstOrDefault(s=>s.id==id):kind=="clip"?Db.workspace.clips.FirstOrDefault(s=>s.id==id):kind=="query"?Db.workspace.queries.FirstOrDefault(s=>s.id==id):kind=="recipe"?Db.workspace.recipes.FirstOrDefault(s=>s.id==id):null;return value==null?null:Json.Serialize(value);}
-  internal void ResourceAssign(ResourcePatch p,bool after){string json=after?p.after:p.before;if(p.kind=="item"){Db.items.RemoveAll(e=>e.id==p.id);if(json!=null){var item=Json.Deserialize<Entry>(json);Db.items.Add(item);Db.ignoredAutoPaths.RemoveAll(path=>String.Equals(path,item.path,StringComparison.OrdinalIgnoreCase));}}else if(p.kind=="space"){Db.workspace.spaces.RemoveAll(s=>s.id==p.id);if(json!=null)Db.workspace.spaces.Add(Json.Deserialize<SpaceRecord>(json));}else if(p.kind=="clip"){Db.workspace.clips.RemoveAll(s=>s.id==p.id);if(json!=null)Db.workspace.clips.Add(Json.Deserialize<ClipRecord>(json));}else if(p.kind=="query"){Db.workspace.queries.RemoveAll(s=>s.id==p.id);if(json!=null)Db.workspace.queries.Add(Json.Deserialize<CollectionQuery>(json));}else if(p.kind=="recipe"){Db.workspace.recipes.RemoveAll(s=>s.id==p.id);if(json!=null)Db.workspace.recipes.Add(Json.Deserialize<RecipeRecord>(json));}else throw new InvalidDataException("工作区对象类型无效。");}
+  internal void ResourceAssign(ResourcePatch p,bool after){string json=after?p.after:p.before;if(p.kind=="item"){Db.items.RemoveAll(e=>e.id==p.id);if(json!=null){var item=Json.Deserialize<Entry>(json);Db.items.Add(item);Db.ignoredAutoPaths.RemoveAll(path=>String.Equals(path,item.path,StringComparison.OrdinalIgnoreCase));}}
+   else if(p.kind=="space") {
+    var current = FindSpaceRecord(p.id);
+    Db.workspace.spaces.RemoveAll(s=>s.id==p.id);
+    if (json != null) {
+     var space = Json.Deserialize<SpaceRecord>(json);
+     if (current != null) space.weeklyReportSkill = current.weeklyReportSkill;
+     Db.workspace.spaces.Add(space);
+    }
+   }
+   else if(p.kind=="clip"){Db.workspace.clips.RemoveAll(s=>s.id==p.id);if(json!=null)Db.workspace.clips.Add(Json.Deserialize<ClipRecord>(json));}else if(p.kind=="query"){Db.workspace.queries.RemoveAll(s=>s.id==p.id);if(json!=null)Db.workspace.queries.Add(Json.Deserialize<CollectionQuery>(json));}else if(p.kind=="recipe"){Db.workspace.recipes.RemoveAll(s=>s.id==p.id);if(json!=null)Db.workspace.recipes.Add(Json.Deserialize<RecipeRecord>(json));}else throw new InvalidDataException("工作区对象类型无效。");}
   internal void ValidateResource(string kind,string id,string json){if(!AgentJournal.ValidId(id)||!new[]{"space","clip","query","recipe","item"}.Contains(kind)||json!=null&&json.Length>8*1024*1024)throw new InvalidDataException("工作区对象无效。");if(json==null)return;if(kind=="item"){var item=Json.Deserialize<Entry>(json);if(item==null||item.id!=id||String.IsNullOrEmpty(item.path))throw new InvalidDataException("工作区对象无效。");return;}
    if(kind=="space"){var s=Json.Deserialize<SpaceRecord>(json);var projectKind=s.kind??"space";if(!new[]{"space","project"}.Contains(projectKind)||!new[]{"draft","active","done"}.Contains(s.status??"active")||(s.goal??"").Length>1000||(s.requirements??"").Length>4000||(s.updated??"").Length>40||s.artifacts!=null&&(s.artifacts.Count>200||s.artifacts.Distinct(StringComparer.Ordinal).Count()!=s.artifacts.Count||s.artifacts.Any(art=>!AgentJournal.ValidId(art)))||s.sessions!=null&&(s.sessions.Count>50||s.sessions.Distinct(StringComparer.Ordinal).Count()!=s.sessions.Count||s.sessions.Any(session=>!AgentJournal.ValidId(session))))throw new InvalidDataException("空间内容无效。");if(projectKind=="space"&&(!String.IsNullOrEmpty(s.goal)||!String.IsNullOrEmpty(s.requirements)||s.artifacts!=null&&s.artifacts.Count>0||s.sessions!=null&&s.sessions.Count>0))throw new InvalidDataException("空间内容无效。");if(s.id!=id||String.IsNullOrWhiteSpace(s.name)||s.name.Length>100||!new[]{"grid","canvas","timeline","graph"}.Contains(s.view)||s.members==null||s.members.Count>5000||s.members.Distinct().Count()!=s.members.Count||s.members.Any(k=>String.IsNullOrWhiteSpace(k)||k.Length>100||k.Any(ch=>!Char.IsLetterOrDigit(ch)&&ch!='_'&&ch!='-'))||s.positions==null||s.positions.Values.Any(p=>p==null||Double.IsNaN(p.x)||Double.IsInfinity(p.x)||Double.IsNaN(p.y)||Double.IsInfinity(p.y)||Math.Abs(p.x)>100000||Math.Abs(p.y)>100000))throw new InvalidDataException("空间内容无效。");}
    if(kind=="clip"){var c=Json.Deserialize<ClipRecord>(json);if(c.id!=id||c.source==null||String.IsNullOrWhiteSpace(c.source.itemId)||c.source.itemId.Length>100||c.source.itemId.Any(ch=>!Char.IsLetterOrDigit(ch)&&ch!='_'&&ch!='-')||(c.text??"").Length>200000||(c.title??"").Length>200||c.source.start<0||c.source.end<c.source.start||c.source.time<0||c.source.endTime<c.source.time||new[]{c.source.time,c.source.endTime,c.source.x,c.source.y,c.source.width,c.source.height}.Any(v=>Double.IsNaN(v)||Double.IsInfinity(v))||c.source.chapter<0||c.source.page<0||c.source.x<0||c.source.y<0||c.source.width<0||c.source.height<0||c.source.x+c.source.width>1.001||c.source.y+c.source.height>1.001)throw new InvalidDataException("摘录来源或范围无效。");}
@@ -89,9 +104,11 @@ namespace kok {
   }
   public Operation ProposeResource(string kind,string id,string json,string source="user",string operationId=null){lock(gate){operationId=operationId??OperationOrigin.Id;source=OperationOrigin.Source??source;if(operationId!=null){var previous=FindOperation(operationId);if(previous!=null)return previous;}ValidateResource(kind,id,json);json=CanonicalResource(kind,json);var p=new ResourcePatch{kind=kind,id=id,before=ResourceValue(kind,id),after=json};
    if (kind == "space" && json != null) {
-    var proposed = ReportPeriods(Json.Deserialize<SpaceRecord>(json));
-    var current = ReportPeriods(FindSpaceRecord(id));
-    if (!SameResourceSnapshot(Json.Serialize(proposed), Json.Serialize(current))) throw SpreadsheetArtifactXml.Changed();
+    var proposed = Json.Deserialize<SpaceRecord>(json);
+    var current = FindSpaceRecord(id);
+    if (!SameResourceSnapshot(Json.Serialize(ReportPeriods(proposed)), Json.Serialize(ReportPeriods(current)))) throw SpreadsheetArtifactXml.Changed();
+    proposed.weeklyReportSkill = current?.weeklyReportSkill;
+    p.after = Json.Serialize(proposed);
    }
    if(p.before==null&&p.after==null)throw new InvalidDataException("对象已移除。");var op=new Operation{id=operationId??Guid.NewGuid().ToString("N"),module="workspace",source=source,title=kind=="clip"?"编辑摘录":kind=="space"?"编辑空间":kind=="query"?"编辑智能集合":"编辑配方",created=DateTime.UtcNow.ToString("o"),resources=new List<ResourcePatch>{p}};CheckOpCapacity(op);OperationRows.Add(op);try{Save(false,new string[0],new[]{op.id});}catch{OperationRows.Remove(op);throw;}return op;}}
   public List<string> QueryCollection(CollectionQuery q){lock(gate){ValidateResource("query",q.id,Json.Serialize(q));HashSet<string> search=String.IsNullOrWhiteSpace(q.query)?null:new HashSet<string>(FullTextSearch(q.query));return Db.items.Where(i=>(q.kind==""||i.kind==q.kind)&&(q.ext==""||String.Equals(i.ext,q.ext,StringComparison.OrdinalIgnoreCase))&&(q.tag==""||i.tags.Contains(q.tag))&&(!q.unread||i.progress<=0)&& (q.days==0||String.CompareOrdinal(i.added,DateTime.UtcNow.AddDays(-q.days).ToString("o"))>=0)&&(search==null||search.Contains(i.id))).Select(i=>i.id).ToList();}}

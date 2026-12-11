@@ -1,4 +1,5 @@
-import {currentReportSource, isReportWorkbook, reportDate} from './project-reports.mjs';
+import {currentReportSource, isReportWorkbook, pairedReportSources, reportDate} from './project-reports.mjs';
+import {reportSkillLabel, workbookEdition} from './project-report-skill.mjs';
 import {renderSheetChanges} from './spreadsheet-links.mjs';
 
 const t = (zh, en) => I18n.language === 'en' ? en : zh;
@@ -11,14 +12,6 @@ export function isWeeklyReportRequest(goal) {
     && !/首期|如何|怎么|能否|是否|不要|暂不|先别|不用|只(?:看|预览)|仅(?:查看|预览)|(?:只|仅|不)(?:更新|改|生成)\s*(?:Word|PPT|演示)|重写|重做|覆盖|删除|发送|发给|邮件|发布|\b(?:how|don.t|do not|preview only|delete|overwrite|send|publish|rewrite)\b/i.test(request);
 }
 
-function editionName(item) {
-  const match = /^(.*?)[\s·_.-]*(第\s*\d{1,5}\s*[期周]|(?:week|edition)\s+\d{1,5}|20\d{2}[-_.年]\d{1,2}[-_.月]\d{1,2}日?)$/i.exec(item?.name?.trim() || '');
-  if (!match || !match[1]) return null;
-  const parts = match[2].match(/\d+/g).map(Number);
-  return { family: match[1].trim().toLowerCase(), dated: parts.length === 3,
-    order: parts.reduce((value, part) => value * 100 + part, 0), label: match[2].trim() };
-}
-
 function directoryOf(file) {
   const path = (file?.path || '').replaceAll('\\', '/');
   return path.slice(0, path.lastIndexOf('/') + 1).toLowerCase();
@@ -27,13 +20,14 @@ function directoryOf(file) {
 function selectWorkbook(project, report, source, goal, attachments) {
   const workbooks = state.items.filter(isReportWorkbook);
   const current = byId(source.id);
-  const used = new Set([...report.sources.map(row => row.file.id), ...report.periods.map(period => period.source.id)]);
-  const prior = editionName(current);
+  const previousSources = report.usedSourceIds || report.periods.map(period => period.source.id);
+  const used = new Set([...report.sources.map(row => row.file.id), ...previousSources]);
+  const prior = workbookEdition(current);
   const related = item => {
-    const edition = editionName(item);
-    return prior && edition?.family === prior.family && edition.dated === prior.dated;
+    const edition = workbookEdition(item);
+    return prior && edition?.family.toLowerCase() === prior.family.toLowerCase() && edition.dated === prior.dated;
   };
-  const newer = item => related(item) && editionName(item).order > prior.order;
+  const newer = item => related(item) && workbookEdition(item).order > prior.order;
   const eligible = workbooks.filter(item => !used.has(item.id) && (!related(item) || newer(item)));
   const request = goal.toLowerCase();
   if (/\.(?:xlsx|csv)\b/i.test(request)) {
@@ -48,6 +42,24 @@ function selectWorkbook(project, report, source, goal, attachments) {
   }
   const members = eligible.filter(item => project.members.includes(item.id));
   const folder = directoryOf(current);
+  const skill = report.skill;
+  if (skill?.sourceRule === 'current') return source.available && current ? [current] : [];
+  if (skill?.sourceRule === 'project') return members;
+  if (skill?.sourceRule === 'series') {
+    if (!folder) return [];
+    const family = skill.series.toLowerCase();
+    const latest = new Map();
+    for (const item of [current, ...previousSources.map(byId)]) {
+      const edition = workbookEdition(item);
+      if (edition?.family.toLowerCase() === family)
+        latest.set(edition.dated, Math.max(edition.order, latest.get(edition.dated) ?? -1));
+    }
+    return eligible.filter(item => {
+      const edition = workbookEdition(item);
+      return directoryOf(item) === folder && edition?.family.toLowerCase() === family
+        && edition.order > (latest.get(edition.dated) ?? -1);
+    });
+  }
   const siblings = folder ? eligible.filter(item => newer(item) && directoryOf(item) === folder) : [];
   const linkedSeries = members.filter(newer);
   if (linkedSeries.length) return linkedSeries;
@@ -58,28 +70,31 @@ function selectWorkbook(project, report, source, goal, attachments) {
 
 export async function prepareWeeklyReport(project, goal, attachments) {
   const report = await native('projectSpreadsheetState', { projectId: project.id });
-  const paired = report.sources.filter(({ bindings }) =>
-    ['DOCX', 'PPTX'].every(format => bindings.some(binding => binding.ext === format)));
+  const paired = pairedReportSources(report);
   const source = currentReportSource({ ...report, sources: paired });
   if (!source) throw Error(t('请先让这个项目的 Word 和 PPT 共用一个关联表格。', 'Link the project’s Word and PowerPoint files to the same spreadsheet first.'));
 
   const matches = selectWorkbook(project, report, source, goal, attachments);
-  const selection = { sources: [paired.find(row => row.file.id === source.id)], values: { sourceId: source.id } };
+  const selection = { skill: report.skill, sources: [paired.find(row => row.file.id === source.id)],
+    values: { sourceId: source.id, skillRevision: report.skillRevision } };
   if (matches.length !== 1) {
     selection.values.notice = matches.length
       ? t('找到多份可能的本期表格，请选定本期来源。', 'More than one spreadsheet could be current. Choose the source for this edition.')
-      : t('还没找到本期表格，请选择或导入一份。', 'Choose or import this edition’s spreadsheet.');
+      : report.skill
+        ? t('按周报技能的规则未找到本期表格，可以在这里选择或导入。', 'No workbook matches the weekly report skill. Choose or import one here.')
+        : t('还没找到本期表格，请选择或导入一份。', 'Choose or import this edition’s spreadsheet.');
     return selection;
   }
 
   const next = matches[0];
-  const args = { projectId: project.id, sourceId: source.id, nextSourceId: next.id,
-    label: next.id === source.id ? reportDate() : editionName(next)?.label || reportDate() };
+  const args = { projectId: project.id, ...selection.values, nextSourceId: next.id,
+    label: reportSkillLabel(report.skill, next, reportDate(), next.id === source.id) };
   Object.assign(selection.values, args);
   try {
     const plan = await native('projectSpreadsheetPreview', args);
     if (next.id !== source.id || plan.changes.some(change => change.changed)) return { ...selection, plan, args };
     selection.values.nextSourceId = '';
+    delete selection.values.label;
     selection.values.notice = t('关联数据还没有变化，请选择或导入本期表格。', 'The linked values haven’t changed. Choose or import this edition’s spreadsheet.');
   } catch (error) {
     selection.values.notice = I18n.text(error.message);
@@ -102,7 +117,7 @@ export function weeklyReportCard(message) {
     <header class="agent-result-head"><span class="agent-result-status" data-state="${message.status === 'completed' ? 'done' : 'partial'}">
       <span>${message.status === 'completed' ? t('已交付', 'Delivered') : t('已保存，待核对', 'Saved, pending verification')}</span></span>
       <h3 data-user-content>${esc(message.label)}</h3></header>
-    <p class="agent-result-summary">${t('本期来源', 'Spreadsheet for this edition')} · <span data-user-content>${esc(message.source || '')}</span>${message.error ? ` · ${esc(message.error)}` : ''}</p>
+    <p class="agent-result-summary">${message.skillName ? `<span data-user-content>${esc(message.skillName)}</span> · ` : ''}${t('本期来源', 'Spreadsheet for this edition')} · <span data-user-content>${esc(message.source || '')}</span>${message.error ? ` · ${esc(message.error)}` : ''}</p>
     <div class="agent-result-actions">${files.map(file => `<button type="button" class="button secondary" data-agent-open-item="${esc(file.id)}" title="${esc(file.name)}">
       ${file.format === 'DOCX' ? t('打开 Word', 'Open Word') : t('打开 PPT', 'Open PowerPoint')}</button>`).join('')}
       <button type="button" class="text-button" data-agent-open-project="${esc(message.projectId)}">${t('项目交付记录', 'Project delivery history')}</button></div>

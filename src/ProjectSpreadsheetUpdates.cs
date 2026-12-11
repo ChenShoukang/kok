@@ -19,11 +19,16 @@ namespace kok {
         public string id, sheet, range;
     }
 
+    public sealed class ProjectReportSkill {
+        public string name, sourceRule, series, labelStyle, prefix;
+    }
+
     internal static class ProjectReportActions {
         internal static ActionSpec[] Actions() {
             var fields = CapabilitySchema.Fields("projectId", AgentRules.Id, "sourceId", AgentRules.Id,
                 "nextSourceId", AgentRules.Id, "label", CapabilitySchema.Str(48));
             var required = fields.Keys.ToArray();
+            fields.Add("skillRevision", CapabilitySchema.Str(64));
             fields.Add("rebind", AgentRules.Arr("Replacement anchors for this edition", 100, CapabilitySchema.Obj(
                 CapabilitySchema.Fields("id", AgentRules.Id, "sheet", CapabilitySchema.Str(31), "range", CapabilitySchema.Str(32)),
                 new[] { "id", "sheet", "range" })));
@@ -33,6 +38,17 @@ namespace kok {
                 ModuleDefinitions.Action("projectSpreadsheetState", Need.NormalLibrary, false, async (context, args) =>
                     await Task.Run(() => context.Library.ReadProjectSpreadsheetState(ModuleContext.Text(args, "projectId")), context.Token),
                     CapabilitySchema.Obj(CapabilitySchema.Fields("projectId", AgentRules.Id), new[] { "projectId" })),
+                ModuleDefinitions.Action("projectReportSkillSave", Need.NormalLibrary, true, async (context, args) => {
+                    using (context.BeginWrite()) {
+                        await Task.Run(() => context.Library.SaveProjectReportSkill(ModuleContext.Text(args, "projectId"),
+                            ModuleContext.Text(args, "revision"), AgentTaskState.Get<ProjectReportSkill>(args, "skill")), context.Token);
+                        context.Notify("libraryChanged", null);
+                        return true;
+                    }
+                }, CapabilitySchema.Obj(CapabilitySchema.Fields("projectId", AgentRules.Id, "revision", CapabilitySchema.Str(64), "skill",
+                    CapabilitySchema.Obj(CapabilitySchema.Fields("name", CapabilitySchema.Str(48), "sourceRule", CapabilitySchema.Str(12),
+                        "series", CapabilitySchema.Str(100), "labelStyle", CapabilitySchema.Str(12), "prefix", CapabilitySchema.Str(24)),
+                        new[] { "name", "sourceRule", "series", "labelStyle", "prefix" })), new[] { "projectId", "revision", "skill" })),
                 ModuleDefinitions.Action("projectSpreadsheetPreview", Need.NormalLibrary, false, async (context, args) =>
                     await Task.Run(() => context.Library.PreviewProjectSpreadsheet(args, context.Token), context.Token), preview),
                 ModuleDefinitions.Action("projectSpreadsheetDeliver", Need.NormalLibrary, true, async (context, args) => {
@@ -81,6 +97,8 @@ namespace kok {
                 var periods = ReportPeriods(project).ToArray();
                 var delivered = new HashSet<string>(periods.SelectMany(period => period.files).Select(file => file.id));
                 return new {
+                    skill = project.weeklyReportSkill, skillRevision = StudyHash(project.weeklyReportSkill),
+                    usedSourceIds = periods.Select(period => period.sourceId).Distinct().ToArray(),
                     sources = links.GroupBy(link => link.sourceItemId).Select(group => new {
                         file = ReportReference(group.Key),
                         bindings = group.Select(row => new { row.id, name = row.item.name, row.item.ext, row.sheet, row.range, row.chart }).ToArray()
@@ -94,6 +112,23 @@ namespace kok {
             }
         }
 
+        internal void SaveProjectReportSkill(string id, string revision, ProjectReportSkill skill) {
+            if (skill == null || String.IsNullOrWhiteSpace(skill.name) ||
+                !new[] { "series", "project", "current" }.Contains(skill.sourceRule) ||
+                !new[] { "period", "date", "workbook" }.Contains(skill.labelStyle) ||
+                new[] { skill.name, skill.series, skill.prefix }.Any(text => text == null || text.Any(Char.IsControl)) ||
+                skill.sourceRule == "series" && String.IsNullOrWhiteSpace(skill.series))
+                throw new InvalidDataException("周报技能设置无效。");
+            lock (gate) {
+                var project = ReportProject(id);
+                var previous = project.weeklyReportSkill;
+                if (revision != StudyHash(previous)) throw SpreadsheetArtifactXml.Changed();
+                project.weeklyReportSkill = skill;
+                try { Save(false, Array.Empty<string>(), Array.Empty<string>(), workspaceChanges: true); }
+                catch { project.weeklyReportSkill = previous; throw; }
+            }
+        }
+
         sealed class ProjectReportPlan {
             public SpaceRecord project;
             public Entry source;
@@ -103,6 +138,8 @@ namespace kok {
 
         ProjectReportPlan PlanProjectSpreadsheet(Dictionary<string, object> args, CancellationToken token) {
             var project = ReportProject(ModuleContext.Text(args, "projectId"));
+            if (args.ContainsKey("skillRevision") && ModuleContext.Text(args, "skillRevision") != StudyHash(project.weeklyReportSkill))
+                throw SpreadsheetArtifactXml.Changed();
             string sourceId = ModuleContext.Text(args, "sourceId");
             string label = ModuleContext.Text(args, "label").Trim();
             if (label.Length == 0 || label.Any(Char.IsControl)) throw new InvalidDataException("请填写本期名称。");

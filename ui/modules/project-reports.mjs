@@ -1,5 +1,6 @@
 import { renderSheetChanges } from './spreadsheet-links.mjs';
 import { bindExcelIntake, excelIntakePanel } from './excel-desktop.mjs';
+import { openProjectReportSkill, reportSkillLabel } from './project-report-skill.mjs';
 
 const t = (zh, en) => I18n.language === 'en' ? en : zh;
 const missingSource = () => t('来源表格已移除', 'Source spreadsheet was removed');
@@ -25,6 +26,10 @@ export function currentReportSource(report) {
   const lastSourceId = report.periods[0]?.source.id;
   return report.sources.find(({ file }) => file.id === lastSourceId)?.file
     || (report.sources.length === 1 ? report.sources[0].file : null);
+}
+
+export function pairedReportSources(report) {
+  return report.sources.filter(({ bindings }) => ['DOCX', 'PPTX'].every(format => bindings.some(binding => binding.ext === format)));
 }
 
 export function firstReportProject() {
@@ -71,14 +76,19 @@ export async function loadProjectReports(project, detail, reopen, requestedSourc
     const dialog = detail.closest('dialog');
     if (!detail.isConnected || !dialog?.open || dialog.inert || state.isPrivate) return;
     const current = currentReportSource(report);
+    const skillSource = currentReportSource({ ...report, sources: pairedReportSources(report) });
+    const skillButton = skillSource || report.skill
+      ? `<button type="button" class="text-button" data-project-report-skill>${t('周报技能', 'Weekly report skill')}</button>` : '';
     const next = report.sources.length ? `<button type="button" class="button primary" data-project-report-new>${t('交付下一期', 'Deliver next edition')}</button>` : '';
     sources.innerHTML = `<section class="project-report-panel" aria-labelledby="project-report-title">
       <div class="project-section-heading"><h3 id="project-report-title">${t('表格联动', 'Linked spreadsheets')}</h3>
-        <div class="project-report-buttons"><button type="button" class="text-button" data-project-template>${t('沿用 Word / PPT', 'Reuse Word / PPT')}</button>${next}</div></div>
+        <div class="project-report-buttons"><button type="button" class="text-button" data-project-template>${t('沿用 Word / PPT', 'Reuse Word / PPT')}</button>${skillButton}${next}</div></div>
       ${sourceRows(report.sources)}</section>`;
     sources.querySelector('[data-project-template]').onclick = () => openTemplateForm(project, reopen, { sourceId: current?.available ? current.id : '' });
     const deliver = sources.querySelector('[data-project-report-new]');
     if (deliver) deliver.onclick = () => openPeriodForm(project, report.sources, reopen, { sourceId: current?.id });
+    const editSkill = sources.querySelector('[data-project-report-skill]');
+    if (editSkill) editSkill.onclick = () => openProjectReportSkill(project, report, skillSource, reopen);
     history.innerHTML = report.periods.map((period, index) => `<section class="project-report-period" data-project-period="${esc(period.operationId)}">
       <div class="project-section-heading"><h4 data-user-content>${esc(period.label)}</h4>
         ${index === 0 ? `<button type="button" class="text-button" data-project-report-undo="${esc(period.operationId)}">${t('撤销本期', 'Undo edition')}</button>` : ''}</div>
@@ -237,9 +247,12 @@ function rebindRows(source, saved = []) {
 }
 
 function openPeriodForm(project, sources, reopen, values = {}, delivery = {}) {
+  const suggestedLabel = (id, sourceId) => delivery.skill
+    ? reportSkillLabel(delivery.skill, byId(id), reportDate(), id === sourceId) : reportDate();
+  let automaticLabel = suggestedLabel(values.nextSourceId, values.sourceId);
   showSmall(`<form class="sheet-link-form project-report-form" data-project-report-form aria-labelledby="report-form-title">
     <h2 id="report-form-title">${t('交付下一期', 'Deliver next edition')}</h2><p class="dialog-description" data-user-content>${esc(project.name)}</p>
-    <label>${t('本期名称', 'Edition name')}<input name="label" maxlength="48" required value="${esc(values.label || reportDate())}"></label>
+    <label>${t('本期名称', 'Edition name')}<input name="label" maxlength="48" required value="${esc(values.label || automaticLabel)}"></label>
     <label>${t('当前关联的表格', 'Currently linked spreadsheet')}<select name="sourceId">${sources.map(({ file }) =>
       `<option value="${esc(file.id)}" ${file.id === values.sourceId ? 'selected' : ''}>${esc(sourceName(file))}</option>`).join('')}</select></label>
     <label>${t('本期使用的表格', 'Spreadsheet for this edition')}<select name="nextSourceId" required>${workbookOptions(values.nextSourceId)}</select></label>
@@ -269,7 +282,14 @@ function openPeriodForm(project, sources, reopen, values = {}, delivery = {}) {
   form.elements.sourceId.onchange = () => updateLocations();
   updateLocations(values.rebind);
   const nextSource = form.elements.nextSourceId;
-  const showOrigin = () => { form.querySelector('[data-project-capture-origin]').innerHTML = workbookOrigin(nextSource.value); };
+  const showOrigin = () => {
+    if (delivery.skill) {
+      const label = suggestedLabel(nextSource.value, form.elements.sourceId.value);
+      if (form.elements.label.value === automaticLabel) form.elements.label.value = label;
+      automaticLabel = label;
+    }
+    form.querySelector('[data-project-capture-origin]').innerHTML = workbookOrigin(nextSource.value);
+  };
   nextSource.onchange = showOrigin;
   nextSource.focus();
   bindExcelIntake(form, async item => {
@@ -299,6 +319,7 @@ function openPeriodForm(project, sources, reopen, values = {}, delivery = {}) {
     event.preventDefault();
     if (preview.disabled) return;
     const args = { projectId: project.id, ...Object.fromEntries(new FormData(form)) };
+    if (values.skillRevision) args.skillRevision = values.skillRevision;
     args.rebind = [...repair.querySelectorAll('[data-report-binding]')].flatMap(row => {
       const sheet = row.querySelector('[data-rebind-sheet]').value;
       const range = row.querySelector('[data-rebind-range]').value.trim().toUpperCase();
@@ -327,7 +348,8 @@ function openPeriodReview(project, plan, args, reopen, back, delivery = {}) {
   showSmall(`<section class="project-report-review" data-project-report-review aria-labelledby="report-review-title">
     <h2 id="report-review-title">${t('核对本期变更', 'Review changes for this edition')}</h2>
     <p class="dialog-description" data-user-content>${esc(project.name)}</p>
-    <dl class="project-report-context"><dt>${t('本期名称', 'Edition name')}</dt><dd data-user-content>${esc(plan.label)}</dd>
+    <dl class="project-report-context">${delivery.skill ? `<dt>${t('周报技能', 'Weekly report skill')}</dt><dd data-user-content>${esc(delivery.skill.name)}</dd>` : ''}
+      <dt>${t('本期名称', 'Edition name')}</dt><dd data-user-content>${esc(plan.label)}</dd>
       <dt>${t('当前来源', 'Previous source')}</dt><dd data-user-content>${esc(sourceName(plan.source))}</dd>
       <dt>${t('本期来源', 'Source for this edition')}</dt><dd><span data-user-content>${esc(sourceName(plan.nextSource))}</span>${workbookOrigin(plan.nextSource.id)}</dd></dl>
     <div class="sheet-link-results" tabindex="0" role="region" aria-label="${t('前后差异', 'Before and after')}">${renderSheetChanges(plan.changes)}</div>

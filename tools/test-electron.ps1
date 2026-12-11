@@ -25,6 +25,10 @@ foreach ($suite in $Suites) {
     if ($suite -eq 'agent-home-layout' -or $suite -eq 'works-navigation') { $preferences.Remove('startPage') }
     $database = @{ version = 1; items = @(); settings = $preferences; collections = @(); fonts = @(); watchFolders = @(); ignoredAutoPaths = @() }
     [IO.File]::WriteAllText((Join-Path $profile 'library.json'), ($database | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+    if ($suite -eq 'agent-weekly-report-skill') {
+        & node (Join-Path $projectRoot 'tests\agent-weekly-report-skill.cjs') --prepare $profile
+        if ($LASTEXITCODE -ne 0) { throw 'Weekly report skill fixture preparation failed.' }
+    }
     if ($suite -eq 'video-projects') {
         $mediaFolder = if ($MediaToolsDirectory) { [IO.Path]::GetFullPath($MediaToolsDirectory) } else {
             $encoder = Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
