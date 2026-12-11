@@ -11,24 +11,28 @@ const { chromium } = require('./browser.cjs');
   assert(profile, 'Run tools/test-electron.ps1 -Suites agent-project-sources.');
   const projectId = randomUUID().replaceAll('-', '');
   const name = '活动准备说明';
-  const text = '# 活动准备说明\n\n场地周六开放，请提前准备签到表。';
+  const beforeLine = '场地周六开放，请提前准备签到表。';
+  const afterLine = '场地改为周日开放，请改用电子签到。';
+  const text = '# 活动准备说明\n\n' + beforeLine;
   const sourceName = '活动执行手册';
   const unrelated = '活动后的回访安排';
-  let sourceId, laterId, browser, page, requests = 0;
+  const otherName = '活动回访问卷';
+  let sourceId, laterId, artifactId, browser, page, requests = 0, phase = 'prepare', step = 0;
+  const read = id => ({ name: 'read_document', args: { id, max_chars: 2000 } });
   const server = http.createServer((request, response) => {
     request.resume();
     request.on('end', () => {
-      const step = requests++;
-      const actions = [
-        { name: 'read_document', args: { id: sourceId, max_chars: 2000 } },
-        { name: 'create_document', args: { name, format: 'md', text } },
-        { name: 'read_document', args: { id: laterId, max_chars: 2000 } }
-      ];
-      const call = actions[step];
+      requests++;
+      const actions = {
+        prepare: [read(sourceId), { name: 'create_document', args: { name, format: 'md', text } }, read(laterId)],
+        followup: [read(laterId), { name: 'create_document', args: { name: otherName, format: 'md', text: '# 活动回访问卷\n\n一周内收集回访意见。' } }],
+        revise: [read(sourceId), read(artifactId), { name: 'replace_document_text', args: { id: artifactId, old_text: beforeLine, new_text: afterLine } }]
+      };
+      const call = actions[phase][step++];
       const delta = call
         ? { role: 'assistant', tool_calls: [{ index: 0, id: randomUUID(), type: 'function',
           function: { name: call.name, arguments: JSON.stringify(call.args) } }] }
-        : { role: 'assistant', content: '活动准备说明已保存。' };
+        : { role: 'assistant', content: '这次修改已完成。' };
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       response.end('data: ' + JSON.stringify({ id: randomUUID(), object: 'chat.completion.chunk', model: 'project-sources-fixture',
         choices: [{ index: 0, delta, finish_reason: call ? 'tool_calls' : 'stop' }],
@@ -55,23 +59,45 @@ const { chromium } = require('./browser.cjs');
     }, { endpoint: 'http://127.0.0.1:' + server.address().port + '/v1', sourceName, unrelated, projectId });
     await page.locator('#operation-apply').click();
     await page.evaluate(() => window.sourceProjectSave);
-    assert(await page.evaluate(id => AgentUi.openProject(id), projectId));
-    await page.locator('#agent-input').fill('参考项目现有资料，写一份独立的活动准备说明并保存为 Markdown。');
-    await page.locator('.agent-send').click();
-    const pending = await page.waitForFunction(() => AgentUi.state.messages.find(message => message.tool === 'create_document' && message.status === 'pending'));
-    const callId = (await pending.jsonValue()).id;
-    await page.locator('button[data-agent-run="' + callId + '"]').click();
-    await page.waitForFunction(() => !AgentUi.state.job);
-    const task = await page.evaluate(() => native('agentTaskRead', { taskId: AgentUi.state.watch }));
-    assert.equal(task.status, 'completed', task.error);
-    const write = task.messages.find(message => message.id === callId);
-    const artifactId = write.result.id;
+    const send = page.locator('.agent-send');
+    const input = page.locator('#agent-input');
+    const readTask = () => page.evaluate(() => native('agentTaskRead', { taskId: AgentUi.state.watch }));
+    const idle = () => page.waitForFunction(() => !AgentUi.state.job);
+    const pendingCall = async tool => {
+      const handle = await page.waitForFunction(tool => AgentUi.state.messages.find(message => message.tool === tool && message.status === 'pending'), tool);
+      return handle.jsonValue();
+    };
+    const approve = id => page.locator('button[data-agent-run="' + id + '"]').click();
+    const createArtifact = async prompt => {
+      assert(await page.evaluate(id => AgentUi.openProject(id), projectId));
+      await input.fill(prompt);
+      await send.click();
+      const call = await pendingCall('create_document');
+      await approve(call.id);
+      await idle();
+      const task = await readTask();
+      assert.equal(task.status, 'completed', task.error);
+      return { task, write: task.messages.find(message => message.id === call.id) };
+    };
+    const { task, write } = await createArtifact('参考项目现有资料，写一份独立的活动准备说明并保存为 Markdown。');
+    artifactId = write.result.id;
     assert(task.messages.slice(task.messages.indexOf(write) + 1).some(message =>
       message.tool === 'read_document' && message.status === 'done' && message.args.id === laterId));
-    const artifactPath = await page.evaluate(id => byId(id).path, artifactId);
-    const before = await fs.readFile(artifactPath);
+    phase = 'followup';
+    step = 0;
+    const { write: otherWrite } = await createArtifact('按照回访安排，写一份活动回访问卷并保存为 Markdown。');
+    const otherId = otherWrite.result.id;
+    const [artifactPath, otherPath] = await page.evaluate(ids => ids.map(id => byId(id).path), [artifactId, otherId]);
+    const [before, otherBefore] = await Promise.all([fs.readFile(artifactPath), fs.readFile(otherPath)]);
 
-    await page.locator('[data-agent-open-project]').first().click();
+    const openProject = () => page.locator('[data-agent-open-project]').first().click();
+    await openProject();
+    const impacts = page.locator('[data-project-artifact-impacts]');
+    const affected = impacts.locator('[data-project-affected-artifact]');
+    const allChecked = impacts.getByText('已核对的成果资料版本一致。', { exact: true });
+    await allChecked.waitFor();
+    await page.locator('[data-project-artifact-sources="' + otherId + '"]').waitFor();
+    assert.equal(await affected.count(), 0);
     const inspect = page.locator('[data-project-artifact-sources="' + artifactId + '"]');
     await inspect.click();
     const panel = page.locator('[data-project-artifact-source-list]');
@@ -83,33 +109,68 @@ const { chromium } = require('./browser.cjs');
     await page.locator('[data-artifact-sources-back]').click();
     await inspect.waitFor();
 
-    await page.evaluate(async id => {
+    await page.evaluate(async ({ id, text }) => {
       const source = await native('documentSource', { id });
-      const text = '场地改为周日开放，请改用电子签到。';
       await native('saveDocument', { id, text, signature: source.signature,
         recipe: { kind: 'text', format: 'md', text, columns: 1, fontSize: 17 } });
-    }, sourceId);
-    await inspect.click();
+    }, { id: sourceId, text: afterLine });
+    const impacted = affected.locator('[data-project-impact-revise="' + artifactId + '"]');
+    await impacted.waitFor();
+    assert.deepEqual(await affected.evaluateAll(rows => rows.map(row => row.dataset.projectAffectedArtifact)), [artifactId]);
+    assert.equal(await affected.getByText(name, { exact: true }).count(), 1);
+    assert.equal(await affected.getByText(sourceName, { exact: true }).count(), 1);
+    assert.equal(await affected.getByText('读取后有变更', { exact: true }).count(), 1);
+    await impacts.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(profile, 'project-artifact-impacts.png'), animations: 'disabled' });
+
+    await affected.locator('[data-project-impact-sources="' + artifactId + '"]').click();
     await panel.getByText('读取后有变更', { exact: true }).waitFor();
     assert.equal(await row.count(), 1);
     assert.equal(await row.getAttribute('data-artifact-source-status'), 'changed');
-    await page.screenshot({ path: path.join(profile, 'project-artifact-sources.png'), animations: 'disabled' });
+    await page.locator('[data-artifact-sources-back]').click();
+    await impacted.waitFor();
 
     const beforeDraft = requests;
-    await page.locator('[data-artifact-sources-revise]').click();
-    const draft = page.locator('#agent-input');
+    await page.evaluate(() => { AgentUi.state.approvalPolicy = 'read_only'; });
+    await impacted.click();
     await page.waitForFunction(() => AgentUi.state.scope === 'selected' && AgentUi.state.context.length === 2);
-    assert((await draft.inputValue()).includes(name));
-    assert(await page.locator('.agent-send').isEnabled());
+    assert((await input.inputValue()).includes(name));
+    assert(await send.isEnabled());
+    assert.equal(await page.evaluate(() => AgentUi.state.approvalPolicy), 'each');
     assert.deepEqual(await page.evaluate(() => [AgentUi.state.project.id, ...AgentUi.state.context]), [projectId, artifactId, sourceId]);
     assert.equal(requests, beforeDraft);
     assert.deepEqual(await fs.readFile(artifactPath), before);
+
+    phase = 'revise';
+    step = 0;
+    await send.click();
+    const edit = await pendingCall('replace_document_text');
+    const diff = page.locator('[data-agent-card="' + edit.id + '"] .agent-diff');
+    await diff.locator('summary').click();
+    const preview = await diff.innerText();
+    assert(preview.includes(beforeLine));
+    assert(preview.includes(afterLine));
+    assert.deepEqual(await fs.readFile(artifactPath), before, 'Pending revision must preserve the original bytes.');
+    await page.screenshot({ path: path.join(profile, 'project-artifact-revision-review.png'), animations: 'disabled' });
+    await approve(edit.id);
+    await idle();
+    const revision = await readTask();
+    assert.equal(revision.status, 'completed', revision.error);
+    assert.equal(revision.messages.find(message => message.id === edit.id).status, 'done');
+    assert.equal(await fs.readFile(artifactPath, 'utf8'), text.replace(beforeLine, afterLine));
+    assert.deepEqual(await fs.readFile(otherPath), otherBefore);
+    await openProject();
+    await allChecked.waitFor();
+    assert.equal(await affected.count(), 0);
+
     assert.deepEqual(errors, []);
     await fs.writeFile(path.join(profile, 'project-artifact-sources-validation.json'), JSON.stringify({
-      passed: true, projectId, artifactId, sourceId, statusBefore: 'current', statusAfter: 'changed', postCreationReadExcluded: true,
-      draftIncludesArtifactAndSource: true, submittedRequestsFromDraft: 0, taskId: task.id
+      passed: true, projectId, artifactId, sourceId, unaffectedArtifactId: otherId, taskId: task.id, revisionTaskId: revision.id,
+      postCreationReadExcluded: true, liveChangeDetected: true, affectedArtifactIds: [artifactId], draftIncludesArtifactAndSource: true,
+      submittedRequestsFromDraft: 0, unchangedBeforeApproval: true, revisedAfterApproval: true, unaffectedArtifactUnchanged: true,
+      affectedListClearedAfterRevision: true
     }, null, 2));
-    console.log('PASS: traced a project artifact to its pre-creation read, identified the changed source, and prepared an unsubmitted revision draft.');
+    console.log('PASS: one changed source surfaced only its dependent artifact and the revision wrote only after approval.');
   } catch (error) {
     if (page) await page.screenshot({ path: path.join(profile, 'project-artifact-sources-failure.png') }).catch(() => {});
     throw error;

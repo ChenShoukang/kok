@@ -82,6 +82,7 @@
   - [x] 将旧会话的分支恢复、摘要、分叉和历史成果整理迁入 TypeScript，继续沿用加密会话格式。按 `src/` 下 `.cs` 文件的物理行数计算，生产 C# 由 18,573 行降至 18,465 行，净减 108 行。[会话回归](../tests/AgentSessionTests.cs) · [桌面重开与续接](../tests/agent-coding.cjs)
   - [ ] 跨领域依赖追踪（素材变更自动标记引用成品过期并支持一键重做）
     - [x] 项目可以核对 Agent 生成或修改成果前已读取的本地资料和当前版本，并从成果带入相关资料继续修改。[操作说明](help/works/continue-editing.md#项目搜索与交付记录) · [桌面回归](../tests/agent-project-sources.cjs)
+    - [x] 项目详情汇总资料变更影响到的已追溯成果，可从列表带资料准备修订并逐项确认写入。[桌面回归](../tests/agent-project-sources.cjs)
   - [x] 保存、查看、编辑及清除个人交付偏好，项目详情标出继承来源。桌面回归核对另一个项目继承该偏好、项目约定覆盖与清除后的状态。[桌面回归](../tests/agent-workflow.cjs)
   - [ ] 统一已验证领域的项目、变更预览与成果入口
   - [ ] 迁完剩余 `Agent*.cs`，删除 `AgentLegacyRuntime`、`LegacyBridge` 与旧 WebView2 入口

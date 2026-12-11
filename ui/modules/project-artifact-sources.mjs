@@ -2,36 +2,43 @@ const t = (zh, en) => I18n.language === 'en' ? en : zh;
 const writes = new Set(['create_document', 'replace_document_text', 'create_presentation', 'copy_presentation', 'edit_presentation', 'create_spreadsheet']);
 const reads = new Set(['read_items', 'read_document', 'read_presentation', 'read_spreadsheet', 'read_image']);
 
-async function findArtifactTask(project, itemId, active) {
-  const sessions = new Set(project.sessions);
+async function artifactWrites(project, itemIds, active) {
+  const sessions = new Set(project.sessions || []);
+  const remaining = new Set(itemIds);
+  const found = new Map();
+  if (!remaining.size || !sessions.size || !active()) return found;
   const history = (await native('agentTaskList')).filter(task => sessions.has(task.sessionId));
-  if (!history.length || !active()) return null;
+  if (!history.length || !active()) return found;
   const taskIds = new Set(history.map(task => task.id));
   const trees = await Promise.allSettled([...new Set(history.map(task => task.sessionId))]
     .map(sessionId => native('agentSessionTree', { sessionId })));
   const records = trees.flatMap(tree => tree.status === 'fulfilled' ? tree.value.entries : [])
-    .filter(entry => entry.type === 'artifact' && entry.itemId === itemId && taskIds.has(entry.taskId))
+    .filter(entry => entry.type === 'artifact' && remaining.has(entry.itemId) && taskIds.has(entry.taskId))
     .sort((a, b) => b.created.localeCompare(a.created));
-  for (const taskId of new Set(records.map(entry => entry.taskId))) {
-    if (!active()) return null;
-    const task = await native('agentTaskRead', { taskId });
+  const tasks = new Map();
+  for (const { taskId, itemId } of records) {
+    if (!remaining.size || !active()) break;
+    if (!remaining.has(itemId)) continue;
+    if (!tasks.has(taskId)) tasks.set(taskId, await native('agentTaskRead', { taskId }));
+    const task = tasks.get(taskId);
     if (task.projectId !== project.id) continue;
     const write = task.messages.findLast(message => writes.has(message.tool) && message.status === 'done' && message.result?.id === itemId);
-    if (write) return { task, write };
+    if (write) { found.set(itemId, { task, write }); remaining.delete(itemId); }
   }
-  return null;
+  return found;
 }
 
-async function sourcesBeforeWrite(task, write, itemId, active) {
-  const trace = await native('agentTaskTrace', { taskId: task.id });
+async function sourcesBeforeWrite(task, write, itemId, trace, sourceEvents, active) {
   const proposal = trace.events.find(event => event.kind === 'tool.proposed' && event.callId === write.id);
   if (!proposal || !active()) return [];
   const earlier = trace.events.filter(event => event.sequence < proposal.sequence);
   const completed = new Set(earlier.filter(({ kind }) => kind === 'tool.completed' || kind === 'tool.reused').map(event => event.callId));
   const inputs = new Map(task.messages.filter(message => reads.has(message.tool) && message.status === 'done' && completed.has(message.id))
     .map(message => [message.id, new Set(message.sourceIds?.length ? message.sourceIds : [message.args?.id])]));
-  const observed = await Promise.all(earlier.filter(event => event.kind === 'tool.sources' && inputs.has(event.callId))
-    .map(event => native('agentTaskEvents', { taskId: task.id, eventId: event.id })));
+  const observed = await Promise.all(earlier.filter(event => event.kind === 'tool.sources' && inputs.has(event.callId)).map(event => {
+    if (!sourceEvents.has(event.id)) sourceEvents.set(event.id, native('agentTaskEvents', { taskId: task.id, eventId: event.id }));
+    return sourceEvents.get(event.id);
+  }));
   const versions = new Map();
   for (const event of observed) {
     for (const [id, version] of Object.entries(event?.data?.sources || {})) {
@@ -48,12 +55,121 @@ async function sourcesBeforeWrite(task, write, itemId, active) {
   });
 }
 
+async function projectArtifactSources(project, itemIds, active) {
+  const records = await artifactWrites(project, itemIds, active);
+  const traces = new Map(), sourceEvents = new Map(), sources = new Map();
+  for (const [id, { task, write }] of records) {
+    if (!active()) break;
+    if (!traces.has(task.id)) traces.set(task.id, await native('agentTaskTrace', { taskId: task.id }));
+    sources.set(id, await sourcesBeforeWrite(task, write, id, traces.get(task.id), sourceEvents, active));
+  }
+  return sources;
+}
+
 const statusText = status => ({
   current: t('版本一致', 'Same version'),
   changed: t('读取后有变更', 'Changed since read'),
   missing: t('资料不可用', 'Source unavailable'),
   unknown: t('版本待核对', 'Version unverified')
 })[status];
+
+function availableSources(rows) {
+  return rows.filter(row => row.available && byId(row.id))
+    .sort((a, b) => Number(b.status === 'changed') - Number(a.status === 'changed'));
+}
+
+async function reviseWithSources(project, artifact, rows, button) {
+  if (button.disabled || !AgentUi.available()) return;
+  if (AgentUi.state.job) { toast(I18n.text('请先停止当前任务。'), true); return; }
+  const sources = availableSources(rows);
+  if (!byId(artifact.id) || !sources.length) return;
+  button.disabled = true;
+  const prompt = I18n.language === 'en'
+    ? `Compare “${artifact.name}” with the current source files. Show the affected parts and prepare targeted changes for review.`
+    : `请对照现有资料检查「${artifact.name}」，指出受影响的位置，并准备局部修改供我确认。`;
+  try {
+    await closeSmall();
+    if (await AgentUi.openProject(project.id, { prompt, reviewWrites: true })) AgentUi.attachItems([artifact.id, ...sources.map(row => row.id)]);
+  } catch (error) { fail(error); }
+  finally { if (button.isConnected) button.disabled = false; }
+}
+
+function panelIsOpen(panel) {
+  const dialog = panel.closest('dialog');
+  return panel.isConnected && dialog?.open && !dialog.inert && !state.isPrivate;
+}
+
+const impactRefreshers = new WeakMap();
+function refreshProjectImpacts() {
+  const panel = $('[data-project-artifact-impacts]');
+  if (panel) impactRefreshers.get(panel)?.();
+}
+Kok.on('libraryRefreshed', refreshProjectImpacts, { module: 'workspace', normalOnly: true });
+window.addEventListener('focus', refreshProjectImpacts);
+
+export function showProjectArtifactImpacts(project, panel, back) {
+  const active = () => panelIsOpen(panel) && AgentUi.available();
+  const heading = `<h3>${t('受影响的成果', 'Affected artifacts')}</h3>`;
+  const status = label => heading + `<p class="dialog-description">${label}</p>`;
+  let scanning = false, queued = false, current = project, affected = new Map();
+  panel.onclick = event => {
+    const button = event.target.closest('[data-project-impact-revise],[data-project-impact-sources]');
+    if (!button || !active() || !current) return;
+    const id = button.dataset.projectImpactRevise || button.dataset.projectImpactSources;
+    const item = byId(id), rows = affected.get(id);
+    if (!item || !rows) return;
+    if (button.hasAttribute('data-project-impact-revise')) reviseWithSources(current, item, rows, button);
+    else openProjectArtifactSources(current, item, back).catch(fail);
+  };
+  async function update(initial) {
+    if (!active()) return;
+    if (scanning) { queued = true; return; }
+    scanning = true;
+    panel.setAttribute('aria-busy', 'true');
+    try {
+      if (!initial) {
+        const snapshot = await native('workspaceState');
+        current = snapshot.spaces.find(record => record.kind === 'project' && record.id === project.id);
+      }
+      if (!active()) return;
+      if (!current) { affected.clear(); panel.hidden = true; return; }
+      const sources = await projectArtifactSources(current, (current.artifacts || []).filter(byId), active);
+      if (!active() || queued) return;
+      affected = new Map([...sources].filter(([, rows]) => rows.some(row => row.status === 'changed' || row.status === 'missing')));
+      if (!affected.size) {
+        panel.innerHTML = status([...sources.values()].some(rows => rows.some(row => row.status === 'current'))
+          ? t('已核对的成果资料版本一致。', 'Checked sources match their recorded versions.')
+          : t('暂无可核对的成果来源记录。', 'No artifact source records are available to check.'));
+        return;
+      }
+      panel.innerHTML = heading + `<ul class="project-impact-list">${[...affected].map(([id, rows]) => {
+        const item = byId(id);
+        if (!item) return '';
+        const changed = rows.filter(row => row.status === 'changed' || row.status === 'missing');
+        return `<li data-project-affected-artifact="${esc(id)}">
+          <strong data-user-content>${esc(item.name)}</strong>
+          <ul class="project-impact-sources">${changed.map(row => `<li><span data-user-content>${esc(row.name)}</span><small>${statusText(row.status)}</small></li>`).join('')}</ul>
+          <div class="project-impact-actions">
+            <button type="button" class="text-button" data-project-impact-sources="${esc(id)}">${t('查看来源', 'View sources')}</button>
+            ${availableSources(rows).length ? `<button type="button" class="button secondary" data-project-impact-revise="${esc(id)}">${t('带资料继续修改', 'Revise with these sources')}</button>` : ''}
+          </div>
+        </li>`;
+      }).join('')}</ul>`;
+    } catch {
+      if (active() && !queued) {
+        affected = new Map();
+        panel.innerHTML = status(t('暂时无法核对成果来源。', 'Could not check the artifact sources.'));
+      }
+    } finally {
+      scanning = false;
+      if (panel.isConnected) panel.setAttribute('aria-busy', 'false');
+      if (queued) { queued = false; void update(); }
+    }
+  }
+  panel.innerHTML = status(t('正在核对资料版本…', 'Checking source versions…'));
+  impactRefreshers.set(panel, update);
+  void update(true);
+}
 
 export async function openProjectArtifactSources(project, artifact, back) {
   showSmall(`<h2>${t('成果来源', 'Artifact sources')}</h2>
@@ -62,19 +178,17 @@ export async function openProjectArtifactSources(project, artifact, back) {
     <div class="document-form-actions"><button type="button" class="text-button" data-artifact-sources-back>${t('返回项目', 'Back to project')}</button>
       <button type="button" class="button primary" data-artifact-sources-revise hidden>${t('带资料继续修改', 'Revise with these sources')}</button></div>`);
   const panel = $('[data-project-artifact-source-list]');
-  const dialog = panel.closest('dialog');
-  const active = () => panel.isConnected && dialog?.open && !dialog.inert && !state.isPrivate;
+  const active = () => panelIsOpen(panel);
   $('[data-artifact-sources-back]').onclick = () => active() && back(panel).catch(fail);
   const revise = $('[data-artifact-sources-revise]');
   try {
-    const result = await findArtifactTask(project, artifact.id, active);
+    const sources = await projectArtifactSources(project, [artifact.id], active);
     if (!active()) return;
-    if (!result) {
+    const rows = sources.get(artifact.id);
+    if (!rows) {
       panel.textContent = t('没有找到这份成果的 Agent 创作记录。', 'No Agent creation record was found for this artifact.');
       return;
     }
-    const rows = await sourcesBeforeWrite(result.task, result.write, artifact.id, active);
-    if (!active()) return;
     if (!rows.length) {
       panel.textContent = t('这次创作没有可核对的本地资料读取记录。', 'This creation has no recorded local source reads to check.');
       return;
@@ -85,22 +199,9 @@ export async function openProjectArtifactSources(project, artifact, back) {
           : `<span data-user-content>${esc(row.name)}</span>`}
         <small>${statusText(row.status)}</small>
       </li>`).join('')}</ul>`;
-    const available = rows.filter(row => row.available).sort((a, b) => Number(b.status === 'changed') - Number(a.status === 'changed'));
-    if (!available.length || !byId(artifact.id)) return;
+    if (!availableSources(rows).length || !byId(artifact.id)) return;
     revise.hidden = false;
-    revise.onclick = async () => {
-      if (!active() || revise.disabled || !AgentUi.available()) return;
-      if (AgentUi.state.job) { toast(I18n.text('请先停止当前任务。'), true); return; }
-      revise.disabled = true;
-      const prompt = I18n.language === 'en'
-        ? `Compare “${artifact.name}” with the current source files. Show the affected parts and prepare targeted changes for review.`
-        : `请对照现有资料检查「${artifact.name}」，指出受影响的位置，并准备局部修改供我确认。`;
-      try {
-        await closeSmall();
-        if (await AgentUi.openProject(project.id, { prompt })) AgentUi.attachItems([artifact.id, ...available.map(row => row.id)]);
-      } catch (error) { fail(error); }
-      finally { if (revise.isConnected) revise.disabled = false; }
-    };
+    revise.onclick = () => active() && reviseWithSources(project, artifact, rows, revise);
   } catch (error) {
     if (active()) panel.textContent = t('暂时无法核对成果来源。', 'Could not check the artifact sources.');
   }

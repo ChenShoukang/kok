@@ -1,7 +1,7 @@
 import {AgentUi} from './agent-runtime.mjs';
 import {firstReportProject,isReportWorkbook,loadProjectReports} from './project-reports.mjs';
 import {personalDeliveryPreference} from './project-preferences.mjs';
-import {openProjectArtifactSources} from './project-artifact-sources.mjs';
+import {openProjectArtifactSources,showProjectArtifactImpacts} from './project-artifact-sources.mjs';
 'use strict';
 // 我的作品 is the creation and continuation area. It composes existing editors, routes and
 // warehouse data; creative projects are ordinary workspace records (kind="project") so the
@@ -137,6 +137,7 @@ function projectDetailView(project){
  ${projectTextSection('目标',projectGoalText(project),'未填写目标')}
  ${projectPreferenceSection(project)}
  ${projectSectionBlock('资料',counts.materials,materials,item=>projectMaterialRow(item,'data-project-item'),'还没有资料')}
+ ${AgentUi.available()&&artifacts.length&&sessions.length?'<section class="works-project-detail-section" data-project-artifact-impacts aria-live="polite"></section>':''}
  ${projectSectionBlock('成果',counts.artifacts,artifacts,artifactRow,'还没有成果',addArtifact)}
  <section class="works-project-detail-section"><h3>${t('交付记录')}</h3><div data-project-report-history></div><div id="project-delivery-list" aria-live="polite"></div></section>
  <section class="works-project-detail-section"><h3>${t('会话')} · ${counts.sessions}</h3>
@@ -161,6 +162,8 @@ async function openProjectDetail(id,project=projectById(id),requestedSourceId){
   const item=byId(button.dataset.projectArtifactSources);
   if(item)openProjectArtifactSources(project,item,reopen).catch(fail);
  });
+ const impacts=detail.querySelector('[data-project-artifact-impacts]');
+ if(impacts)showProjectArtifactImpacts(project,impacts,reopen);
  if(Kok.enabled('documents'))void loadProjectReports(project,detail,reopen,requestedSourceId);
  const panel=$('#project-delivery-list');
  if(!panel)return;
