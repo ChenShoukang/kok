@@ -90,7 +90,7 @@ async function search(input: Record<string, unknown>) {
   try { value = JSON.parse(new TextDecoder().decode(body)); }
   catch { throw new Error(invalidSearchResults); }
   if (!record(value) || !Array.isArray(value.results)) throw new Error(invalidSearchResults);
-  const lines: string[] = [];
+  const results: { url: string; title: string; snippet: string }[] = [];
   for (const row of value.results) {
     if (!record(row) || typeof row.url !== 'string' || row.url.length > 2000) continue;
     const url = row.url.trim();
@@ -101,12 +101,13 @@ async function search(input: Record<string, unknown>) {
     const title = typeof row.title === 'string' ? normalize(row.title).slice(0, 300) : '';
     const snippet = typeof row.content === 'string' ? normalize(row.content) : '';
     const excerpt = snippet.length > 300 ? snippet.slice(0, 300) + '…' : snippet;
-    lines.push(`${lines.length + 1}. ${title}\n   ${url}${excerpt ? '\n   ' + excerpt : ''}`);
-    if (lines.length === limit) break;
+    results.push({ url, title, snippet: excerpt });
+    if (results.length === limit) break;
   }
-  if (!lines.length) throw new Error('搜索没有返回可用结果。');
+  if (!results.length) throw new Error('搜索没有返回可用结果。');
+  const lines = results.map(({ url, title, snippet }, index) => `${index + 1}. ${title}\n   ${url}${snippet ? '\n   ' + snippet : ''}`);
   return { text: `Search results for "${query}" (untrusted snippets; use fetch_url for full text):\n\n${lines.join('\n\n')}`,
-    query, origin: target.origin, fetchedAt: new Date().toISOString() };
+    query, origin: target.origin, fetchedAt: new Date().toISOString(), results };
 }
 
 async function execute(message: unknown) {

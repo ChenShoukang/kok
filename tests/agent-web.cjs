@@ -8,7 +8,8 @@ const { chromium } = require('./browser.cjs');
 
 (async () => {
   const hits = { search: 0, redirect: 0, article: 0 };
-  let requests = 0, searchParams;
+  let requests = 0, searchParams, selectedReadGoal;
+  let unselectedReads = 0;
   const title = 'Device setup guide';
   const site = 'Kok local evidence';
   const quote = 'The supported sampling interval is ten seconds.';
@@ -25,7 +26,13 @@ const { chromium } = require('./browser.cjs');
       hits.search++;
       searchParams = Object.fromEntries(target.searchParams);
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ results: [{ title, url: origin + '/read', content: 'Fixture evidence' }] }));
+      response.end(JSON.stringify({ results: [
+        { title: 'Archived settings overview', url: origin + '/old', content: 'Earlier device settings.' },
+        { title, url: origin + '/read', content: 'Sampling and inventory instructions' }
+      ] }));
+    } else if (route === '/old') {
+      unselectedReads++;
+      response.end('Archived instructions');
     } else if (route === '/read') {
       hits.redirect++;
       response.writeHead(302, { location: '/article' });
@@ -35,17 +42,21 @@ const { chromium } = require('./browser.cjs');
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       response.end(html);
     } else if (route === '/v1/chat/completions') {
-      request.resume();
+      request.setEncoding('utf8');
+      let body = '';
+      request.on('data', chunk => { body += chunk; });
       request.on('end', () => {
-        const calls = [
-          { name: 'web_search', args: { query: 'device setup', limit: 1 } },
-          { name: 'fetch_url', args: { url: origin + '/read' } }
-        ];
-        const call = calls[requests++];
+        const step = requests++;
+        let call;
+        if (step === 0) call = { name: 'web_search', args: { query: 'device setup', limit: 2 } };
+        if (step === 2) {
+          selectedReadGoal = JSON.parse(body).messages.findLast(row => row.role === 'user')?.content;
+          call = { name: 'fetch_url', args: { url: origin + (String(selectedReadGoal).includes(origin + '/read') ? '/read' : '/old') } };
+        }
         const delta = call
           ? { role: 'assistant', tool_calls: [{ index: 0, id: randomUUID(), type: 'function',
             function: { name: call.name, arguments: JSON.stringify(call.args) } }] }
-          : { role: 'assistant', content: quote + ' ' + origin + '/article' };
+          : { role: 'assistant', content: step === 1 ? '找到了两条设备设置资料。' : quote + ' ' + origin + '/article' };
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         response.end('data: ' + JSON.stringify({ id: randomUUID(), object: 'chat.completion.chunk', model: 'web-fixture',
           choices: [{ index: 0, delta, finish_reason: call ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 30 } }) + '\n\ndata: [DONE]\n\n');
@@ -70,7 +81,9 @@ const { chromium } = require('./browser.cjs');
       Object.assign(AgentUi.state, { skill: '', intent: 'assist', protocol: 'auto', scope: 'all', requestLimit: 8 });
       AgentUi.render();
     }, origin);
-    await page.locator('#agent-input').fill('先联网搜索设备设置资料，确认后读取网页，再引用最终来源网址回答。');
+    const profile = process.env.KOK_TEST_PROFILE;
+    const input = page.locator('#agent-input');
+    await input.fill('请联网搜索设备设置资料，给我两个网页选项。');
     await page.locator('.agent-send').press('Enter');
 
     async function approval(tool) {
@@ -87,7 +100,28 @@ const { chromium } = require('./browser.cjs');
     }), searchId), /逐项确认/);
     assert.equal(hits.search, 0);
     await search.press('Enter');
+    await page.waitForFunction(() => !AgentUi.state.job);
+    const requestsBeforeSelection = requests;
+    const nextNote = '请记下采样间隔。';
+    await input.fill(nextNote);
+    await page.locator('[data-agent-search-results]').click();
+    const options = page.locator('[data-web-search-results]');
+    await options.getByText('Archived settings overview').waitFor();
+    assert.equal(await options.locator('[data-web-select-result]').count(), 2);
+    assert(await options.getByText('Sampling and inventory instructions', { exact: true }).isVisible());
+    const chosen = options.locator('li').filter({ hasText: title });
+    assert(await chosen.getByText(origin + '/read', { exact: true }).isVisible());
+    if (profile) await page.screenshot({ path: path.join(profile, 'agent-web-search-results.png'), animations: 'disabled' });
+    await chosen.locator('[data-web-select-result]').click();
+    await options.waitFor({ state: 'hidden' });
+    const draft = await input.inputValue();
+    assert(draft.startsWith(nextNote) && draft.endsWith(origin + '/read'));
+    assert.equal(requests, requestsBeforeSelection);
+    assert.deepEqual(hits, { search: 1, redirect: 0, article: 0 });
+    await page.locator('.agent-send').press('Enter');
     const read = await approval('fetch_url');
+    assert(String(selectedReadGoal).includes(nextNote) && String(selectedReadGoal).includes(origin + '/read'));
+    assert(!String(selectedReadGoal).includes('Sampling and inventory instructions'));
     assert.deepEqual(hits, { search: 1, redirect: 0, article: 0 });
     assert.deepEqual(searchParams, { q: 'device setup', format: 'json' });
     assert((await page.locator('[data-agent-web-preview]').allTextContents()).includes(origin + '/read'));
@@ -118,7 +152,6 @@ const { chromium } = require('./browser.cjs');
     assert.deepEqual([item.name, item.ext, item.collection, item.sourceInfo?.url], [title, 'MD', 'Inbox', origin + '/article']);
     assert(text.includes(quote) && text.includes(finalParagraph));
     assert.doesNotMatch(text, /Fetched |NAVIGATION_ONLY|HIDDEN_ONLY/);
-    const profile = process.env.KOK_TEST_PROFILE;
     if (profile) {
       await card.locator('summary').click();
       await card.locator('pre').waitFor();
@@ -130,11 +163,13 @@ const { chromium } = require('./browser.cjs');
     await page.locator('#agent-command-menu').getByText(title, { exact: true }).click();
     assert(await page.evaluate(id => AgentUi.state.context.includes(id), savedId));
     assert.deepEqual(hits, { search: 1, redirect: 1, article: 1 });
+    assert.equal(unselectedReads, 0);
     if (profile) await fs.writeFile(path.join(profile, 'agent-web-source-validation.json'), JSON.stringify({
       passed: true, finalUrl: item.sourceInfo.url, title: item.name, collection: item.collection, savedId,
+      candidates: 2, chosenUrl: origin + '/read', draftPreserved: true, unselectedReads,
       savedTextBeyondPreview: true, reusedInNewSession: true, articleRequests: hits.article
     }, null, 2));
-    console.log('PASS: approved web search and redirected page read, saved the extracted text to Inbox, and reused it in a new session.');
+    console.log('PASS: selected a search result, kept the draft, approved one redirected page read, and reused the saved source.');
   } finally {
     if (browser) await browser.close();
     server.closeAllConnections();

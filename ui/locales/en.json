@@ -2804,6 +2804,7 @@
     "网页重定向缺少目标地址。": "The redirect had no destination URL.",
     "网页使用了不支持的内容编码。": "The page used an unsupported content encoding.",
     "网页读取记录已失效，请重新读取。": "This web read is unavailable. Read the page again.",
+    "草稿没有足够空间容纳这个网址。": "Shorten the draft to make room for this URL.",
     "已保存到收件箱。": "Saved to Inbox.",
     "MCP 认证方式无效。": "The MCP authentication method is invalid.",
     "OAuth 只适用于远程 HTTP MCP 服务。": "OAuth is only available for remote HTTP MCP servers.",
