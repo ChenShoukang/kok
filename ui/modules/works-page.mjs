@@ -1,6 +1,7 @@
 import {AgentUi} from './agent-runtime.mjs';
 import {firstReportProject,isReportWorkbook,loadProjectReports} from './project-reports.mjs';
 import {personalDeliveryPreference} from './project-preferences.mjs';
+import {openProjectArtifactSources} from './project-artifact-sources.mjs';
 'use strict';
 // 我的作品 is the creation and continuation area. It composes existing editors, routes and
 // warehouse data; creative projects are ordinary workspace records (kind="project") so the
@@ -102,8 +103,8 @@ function openProjectDirectory(){
 function projectMaterialRow(item,attribute){
  return `<button type="button" class="works-source" ${attribute}="${esc(item.id)}">${kindIcon(item.kind)}<span data-user-content>${esc(item.name)}</span><small>${esc(item.ext)}</small></button>`;
 }
-function projectSectionBlock(title,count,rows,attribute,empty,action=''){
- return `<section class="works-project-detail-section"><div class="project-section-heading"><h3>${t(title)} · ${count}</h3>${action}</div>${rows.length?`<div class="works-source-list">${rows.map(row=>projectMaterialRow(row,attribute)).join('')}</div>`:`<p class="dialog-description">${t(empty)}</p>`}</section>`;
+function projectSectionBlock(title,count,rows,renderRow,empty,action=''){
+ return `<section class="works-project-detail-section"><div class="project-section-heading"><h3>${t(title)} · ${count}</h3>${action}</div>${rows.length?`<div class="works-source-list">${rows.map(renderRow).join('')}</div>`:`<p class="dialog-description">${t(empty)}</p>`}</section>`;
 }
 function projectTextSection(title,text,empty){
  return `<section class="works-project-detail-section"><h3>${t(title)}</h3><p data-user-content>${esc(text||t(empty))}</p></section>`;
@@ -124,14 +125,19 @@ function projectDetailView(project){
  const counts=projectCounts(project),materials=(project.members||[]).map(byId).filter(Boolean),artifacts=(project.artifacts||[]).map(byId).filter(Boolean),sessions=(project.sessions||[]).filter(projectHex);
  const id=esc(project.id);
  const addArtifact=`<button type="button" class="text-button" data-project-add-artifact="${id}">${svg('plus')}${t('添加成果')}</button>`;
+ const artifactRow=item=>{
+  const open=projectMaterialRow(item,'data-project-artifact');
+  return AgentUi.available()&&sessions.length?`<div class="project-artifact-row">${open}
+    <button type="button" class="text-button" data-project-artifact-sources="${esc(item.id)}">${t('查看来源')}</button></div>`:open;
+ };
  return `<div id="project-detail" data-project-detail="${id}">
  <h2 data-user-content>${esc(project.name||t('未命名项目'))}</h2>
  <p class="dialog-description">${esc(projectStatusLabel(project.status))} · ${t('资料')} ${counts.materials} · ${t('成果')} ${counts.artifacts}</p>
  <div data-project-report-source></div>
  ${projectTextSection('目标',projectGoalText(project),'未填写目标')}
  ${projectPreferenceSection(project)}
- ${projectSectionBlock('资料',counts.materials,materials,'data-project-item','还没有资料')}
- ${projectSectionBlock('成果',counts.artifacts,artifacts,'data-project-artifact','还没有成果',addArtifact)}
+ ${projectSectionBlock('资料',counts.materials,materials,item=>projectMaterialRow(item,'data-project-item'),'还没有资料')}
+ ${projectSectionBlock('成果',counts.artifacts,artifacts,artifactRow,'还没有成果',addArtifact)}
  <section class="works-project-detail-section"><h3>${t('交付记录')}</h3><div data-project-report-history></div><div id="project-delivery-list" aria-live="polite"></div></section>
  <section class="works-project-detail-section"><h3>${t('会话')} · ${counts.sessions}</h3>
  ${sessions.length?`<p><small>${sessions.slice(0,12).map(id=>esc(id.slice(0,8))).join(' · ')}</small></p>`:`<p class="dialog-description">${t('暂无会话')}</p>`}
@@ -149,6 +155,12 @@ async function openProjectDetail(id,project=projectById(id),requestedSourceId){
   if(globalThis.Warehouse)globalThis.Warehouse.data=snapshot;
   await openProjectDetail(id,snapshot.spaces.find(row=>row.id===id&&row.kind==='project')||null);
  };
+ detail.addEventListener('click',event=>{
+  const button=event.target.closest('[data-project-artifact-sources]');
+  if(!button||state.isPrivate)return;
+  const item=byId(button.dataset.projectArtifactSources);
+  if(item)openProjectArtifactSources(project,item,reopen).catch(fail);
+ });
  if(Kok.enabled('documents'))void loadProjectReports(project,detail,reopen,requestedSourceId);
  const panel=$('#project-delivery-list');
  if(!panel)return;

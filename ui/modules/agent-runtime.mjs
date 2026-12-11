@@ -332,6 +332,8 @@ async function openProject(projectId,{prompt=''}={}){
  agent.project=agentProjectFromRecord(project);
  if(prompt){agent.draft=prompt;agent.intent='assist';agent.skill='';}
  navigate('agent');
+ const input=$('#agent-input');
+ if(prompt&&input)input.value=agent.draft;
  agentPaint();await agentSave();
  setTimeout(()=>{const input=$('#agent-input');if(input){input.focus({preventScroll:true});input.setSelectionRange(input.value.length,input.value.length);}},60);
  return true;

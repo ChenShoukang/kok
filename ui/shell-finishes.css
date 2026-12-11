@@ -563,6 +563,14 @@ body[data-theme=dark] .preview-answer>i{background:#655b77}
 .works-source .ui-icon{flex:none;width:16px;height:16px;color:var(--muted)}
 .works-source span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .works-source small{flex:none;color:var(--muted);font-size:10px;letter-spacing:.04em}
+.project-artifact-row{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line)}
+.project-artifact-row .works-source{border-bottom:0}
+.project-artifact-row>.text-button{flex:none;margin-inline-end:8px}
+.project-artifact-sources{list-style:none;padding:0;margin:8px 0 0}
+.project-artifact-sources>li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.project-artifact-sources>li>[data-user-content]{overflow-wrap:anywhere;min-width:0;text-align:start}
+.project-artifact-sources>li>small{flex:none;color:var(--muted)}
+.project-artifact-sources>[data-artifact-source-status=changed]>small{color:var(--kok-warn)}
 .works-source-empty{margin:0;padding:30px 12px;border-bottom:1px solid var(--line);color:var(--muted);font-size:12px;text-align:center}
 @media(max-width:720px){.works-grid,.works-tool-grid{grid-template-columns:minmax(0,1fr)}.works-continue>h2,.works-tools>h2{font-size:16px}.works-empty{padding:32px 16px}}
 @media(prefers-reduced-motion:reduce){.work-card,.works-tool{transition:none}}

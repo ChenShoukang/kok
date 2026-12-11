@@ -98,7 +98,7 @@ function treeRow(entry: Entry) {
   const common = { type, id, parentId, created };
   if (type === 'message') return { ...common, role: readText(entry, 'role'), preview: preview(readText(entry, 'text')) };
   if (type === 'label') return { ...common, targetId: readText(entry, 'targetId'), label: readText(entry, 'label') };
-  if (type === 'artifact') return { ...common, itemId: readText(entry, 'itemId'), name: preview(readText(entry, 'name')) };
+  if (type === 'artifact') return { ...common, itemId: readText(entry, 'itemId'), taskId: readText(entry, 'taskId'), name: preview(readText(entry, 'name')) };
   if (type === 'compaction') return { ...common, reason: readText(entry, 'reason') ?? '' };
   return common;
 }
