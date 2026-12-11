@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { ResearchKernel, redactError } from './kernel.ts';
 import { MAX_STEP_LINE, StepSchema, isRecord, type Event, type ModelRequest } from './contracts.ts';
+import { taskControl } from './task-control.ts';
 
 const expectedToken = process.env.KOK_RESEARCH_DAEMON_TOKEN || '';
 if (expectedToken.length < 16) {
@@ -61,6 +62,16 @@ const server = net.createServer(socket => {
       }
       output({ type: 'error', message: '研究内核守护进程认证失败。' });
       socket.destroy();
+      return;
+    }
+
+    if (value.type === 'task_control') {
+      try {
+        if (value.version !== 1) throw new Error('Unsupported task control version');
+        output({ type: 'task_control_result', value: taskControl(value.input) });
+      } catch {
+        output({ type: 'error', message: 'TypeScript 任务状态或审批数据无效。' });
+      }
       return;
     }
 

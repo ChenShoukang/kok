@@ -72,7 +72,7 @@ function agentEntries(){
  return entries+(!agent.job?AgentPlatformUi.continuation(agent.recovery)+AgentPlatformUi.workspaceFiles(agent.recovery):'')+(agent.job&&!agent.job.id?`<div class="agent-entry" data-entry="pending-goal">${agentMessage({role:'user',text:agent.job.goal})}</div><div class="agent-entry" data-entry="pending-progress">${agentMessage({role:'thinking'})}</div>`:'');
 }
 const spreadsheetWrites = ['create_spreadsheet', 'edit_spreadsheet', 'recalculate_sheet'];
-const agentBatchable = tool => !spreadsheetWrites.includes(tool) && !['edit_image_project','edit_video_subtitle','transcribe_video_project','translate_video_subtitles','apply_video_subtitles','export_video_project'].includes(tool)
+const agentBatchable = tool => !(agent.recovery?.projectId || agent.project?.id) && !spreadsheetWrites.includes(tool) && !['edit_image_project','edit_video_subtitle','transcribe_video_project','translate_video_subtitles','apply_video_subtitles','export_video_project'].includes(tool)
   && !['mcp_call','delegate_task','delegate_parallel','run_code','start_command_job','open_browser','browser_action','render_presentation','propose_task_spec','web_search','fetch_url'].includes(tool);
 function agentBatch(){
  const pending=agent.messages.filter(m=>m.status==='pending');if(!pending.length)return '';
@@ -1106,7 +1106,7 @@ async function agentTrack(job,snap){
 }
 async function agentDecide(id,run,batch=false,grant=false){
  const m=agent.messages.find(x=>x.id===id);if(!m||m.status!=='pending')return;
- // A card from a task that is no longer running cannot be approved; resuming re-plans instead of replaying it.
+ // An approval belongs to the running task. A paused task first reloads its persisted proposals.
  if(!m.taskId||agent.job?.id!==m.taskId){m.status='skipped';agentPaint({scroll:false});return;}
  if(run&&(!agentAvailable()||batch&&!agentBatchable(m.tool)))return;
  if(run&&grant)await agentPresence(true);m.status=run?'running':'skipped';agentPaint({scroll:false});

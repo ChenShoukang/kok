@@ -2642,6 +2642,8 @@
     "核对已失效，请重新检查结果。": "The review is outdated. Check the outcome again.",
     "等待继续": "Waiting to continue",
     "外部工具需要逐项确认。": "Approve each external call separately.",
+    "项目中的修改需要逐项确认。": "Confirm project changes individually.",
+    "TypeScript 任务状态或审批数据无效。": "The TypeScript task state or approval data is invalid.",
     "读取 MCP 工具定义超时，连接已关闭；未发送工具调用，请重新连接。": "MCP definition lookup timed out and the connection closed. No tool call was sent. Reconnect.",
     "读取 MCP 工具定义失败，未发送工具调用，请检查服务并重新连接。": "MCP definition lookup failed. No tool call was sent. Check the server and reconnect.",
     "MCP 定义核对中断，未发送工具调用，请重新连接。": "MCP definition review was interrupted. No tool call was sent. Reconnect.",

@@ -12,7 +12,7 @@
 
 用 `package.ps1` 生成 Windows ZIP 和 SHA-256。`tools/test-package.ps1` 校验并解压 ZIP，从其中的 `kok.exe` 启动 Electron，覆盖首页、模式切换、项目、表格和海报等流程。传入包含 FFmpeg 和 FFprobe 的目录时，可以从同一 ZIP 运行视频工程和字幕交付检查。发布以 [路线图各部分的完成状态](MILESTONES_0.17_TO_1.0.md) 和整包验收为准。
 
-旧项目验收使用上一版 Windows 助手生成一个有旧任务记录的项目，再用当前 Electron 打开同一资料库。执行 `./tools/test-electron.ps1 -Suites agent-legacy-project -LegacyProjectHelper <旧版 kok-agent.exe 路径>`。验收核对原会话、旧提案状态和续做后的两次独立审批。旧 C# 模型传输和手动压缩的模拟测试保留为历史记录。当前构建使用 TypeScript 内核的回归。[旧项目验收](../tests/agent-legacy-project.cjs)
+旧项目验收用上一版 Windows 助手生成一个带旧任务记录的项目，再用当前 Electron 打开同一资料库。执行 `./tools/test-electron.ps1 -Suites agent-legacy-project -LegacyProjectHelper <旧版 kok-agent.exe 路径>`。在原会话中批准第一处修改，暂停任务，关闭并重启应用。继续原任务后，核对原待审批操作、第二次独立确认、两次写入回执和任务状态记录。第二处批准前保持文件原值和模型请求计数。[旧项目验收](../tests/agent-legacy-project.cjs)
 
 会话回归使用旧格式的加密记录验证分支、摘要和成果，以及超过 400 万字符的历史读回。分叉核对旧记录中的长整型字段。桌面验收逐项批准测试工作区的修改和验证命令，重新打开会话后核对消息、退出码、输入散列和加密记录，再在同一会话继续一个新任务。[会话回归](../tests/AgentSessionTests.cs) · [桌面重开与续接](../tests/agent-coding.cjs)
 

@@ -88,10 +88,13 @@ async function seed(profile, executable) {
   });
 }
 
-async function verify(profile) {
-  const seed = JSON.parse(await fs.readFile(fixturePath(profile), 'utf8'));
-  const { projectId, sessionId, itemId, itemPath, oldTaskId, oldCallId } = seed;
-  const actions = [read(itemId), replace(itemId, first, nextFirst), read(itemId), replace(itemId, second, nextSecond)];
+async function verify(profile, stage) {
+  const { projectId, sessionId, itemId, itemPath, oldTaskId, oldCallId } =
+    JSON.parse(await fs.readFile(fixturePath(profile), 'utf8'));
+  const recordPath = path.join(profile, 'paused-task.json');
+  const pausedRun = stage === 'resume' ? JSON.parse(await fs.readFile(recordPath, 'utf8')) : null;
+  if (stage !== 'pause' && stage !== 'resume') throw new Error('Run the legacy project suite through test-electron.ps1.');
+  const actions = pausedRun ? [] : [read(itemId), replace(itemId, first, nextFirst), read(itemId), replace(itemId, second, nextSecond)];
   await withModel((request, step) => {
     assert(request.tools?.length, 'The new host should use the TypeScript tool protocol.');
     const call = actions[step];
@@ -107,6 +110,7 @@ async function verify(profile) {
     try {
       page.setDefaultTimeout(15000);
       await page.waitForFunction(() => globalThis.AgentUi?.state.loaded && AgentUi.available());
+      const host = await page.evaluate(() => native('bridge.ping'));
       await page.evaluate(async endpoint => {
         await native('saveAiConfig', { endpoint, model: 'legacy-project-fixture', clearKey: true, automatic: false });
         navigate('works');
@@ -117,51 +121,109 @@ async function verify(profile) {
         AgentUi.state.sessionId === sessionId && AgentUi.state.project?.id === projectId &&
         AgentUi.state.messages.some(message => message.role === 'user' && message.text === originalPrompt),
       { sessionId, projectId, originalPrompt });
-      const archived = await page.evaluate(taskId => native('agentTaskRead', { taskId }), oldTaskId);
-      assert.equal(archived.options.runtime, 'native');
-      assert.equal(archived.resumable, false);
-      assert.equal(await page.locator('[data-agent-run="' + oldCallId + '"]').count(), 0);
-      assert.equal(requests(), 0);
-      assert.equal(await fs.readFile(itemPath, 'utf8'), original);
 
-      await page.evaluate(itemId => AgentUi.attachItems([itemId]), itemId);
-      await page.locator('#agent-input').fill('继续这个项目，按顺序修改日期和签到方式，两项各自确认。');
-      await page.locator('.agent-send').click();
       const intermediate = original.replace(first, nextFirst);
-      for (const [before, content] of [[first, original], [second, intermediate]]) {
-        const proposal = await page.waitForFunction(before => AgentUi.state.messages.find(message =>
-          message.tool === 'replace_document_text' && message.status === 'pending' && message.args.old_text === before), before);
-        const call = await proposal.jsonValue();
-        assert.notEqual(call.id, oldCallId);
-        assert.equal(await fs.readFile(itemPath, 'utf8'), content);
-        const card = page.locator('[data-agent-card="' + call.id + '"]');
-        await card.locator('.agent-diff summary').click();
-        assert((await card.locator('.agent-diff').innerText()).includes(before));
-        if (before === second) await page.screenshot({ path: path.join(profile, 'legacy-project-confirmation.png'), animations: 'disabled' });
-        await page.locator('[data-agent-run="' + call.id + '"]').click();
+      const readTask = taskId => page.evaluate(taskId => native('agentTaskRead', { taskId: taskId || AgentUi.state.watch }), taskId);
+      const approve = callId => page.locator('[data-agent-run="' + callId + '"]').click();
+      if (!pausedRun) {
+        const archived = await readTask(oldTaskId);
+        assert.equal(archived.options.runtime, 'native');
+        assert.equal(archived.resumable, false);
+        assert.equal(await page.locator('[data-agent-run="' + oldCallId + '"]').count(), 0);
+        assert.equal(requests(), 0);
+        assert.equal(await fs.readFile(itemPath, 'utf8'), original);
+
+        await page.evaluate(itemId => AgentUi.attachItems([itemId]), itemId);
+        await page.locator('#agent-input').fill('继续这个项目，按顺序修改日期和签到方式，两项各自确认。');
+        await page.locator('.agent-send').click();
+        const pending = async before => {
+          const handle = await page.waitForFunction(before => AgentUi.state.messages.find(message =>
+            message.tool === 'replace_document_text' && message.status === 'pending' && message.args.old_text === before), before);
+          return handle.jsonValue();
+        };
+        const firstCall = await pending(first);
+        assert.notEqual(firstCall.id, oldCallId);
+        assert.equal(await fs.readFile(itemPath, 'utf8'), original);
+        await approve(firstCall.id);
+        const secondCall = await pending(second);
+        await page.waitForFunction(() => AgentUi.state.recovery?.status === 'waiting' && AgentUi.state.recovery.phase === '等待确认');
+        assert.equal(await fs.readFile(itemPath, 'utf8'), intermediate);
+        const taskId = secondCall.taskId;
+        await page.locator('[data-agent-stop]').click();
+        await page.waitForFunction(taskId => AgentUi.state.recovery?.id === taskId &&
+          AgentUi.state.recovery.status === 'stopped' && !AgentUi.state.recovery.running && !AgentUi.state.job, taskId);
+        await page.evaluate(() => AgentUi.save());
+        const paused = await readTask(taskId);
+        assert.equal(paused.resumable, true);
+        assert.equal(paused.calls.find(call => call.id === secondCall.id)?.status, 'pending');
+        assert.equal(await fs.readFile(itemPath, 'utf8'), intermediate);
+        await fs.writeFile(recordPath, JSON.stringify({
+          taskId, pid: host.pid, firstCallId: firstCall.id, secondCallId: secondCall.id, requests: requests()
+        }, null, 2));
+        console.log('Paused the old project after the first approved write and before the second.');
+        return;
       }
-      await page.waitForFunction(() => !AgentUi.state.job);
-      const completed = await page.evaluate(() => native('agentTaskRead', { taskId: AgentUi.state.watch }));
+
+      assert(Number.isInteger(host.pid) && host.pid !== pausedRun.pid, 'Restart must create a new Windows host process.');
+      const { taskId, firstCallId, secondCallId } = pausedRun;
+      await page.waitForFunction(taskId => AgentUi.state.recovery?.id === taskId &&
+        AgentUi.state.recovery.status === 'stopped' && !AgentUi.state.job, taskId);
+      const paused = await readTask(taskId);
+      assert.equal(paused.resumable, true);
+      assert.equal(paused.calls.find(call => call.id === firstCallId)?.status, 'done');
+      assert.equal(await page.locator('[data-agent-run="' + secondCallId + '"]').count(), 0);
+      assert.equal(await fs.readFile(itemPath, 'utf8'), intermediate);
+
+      await page.locator('[data-agent-continue-task="' + taskId + '"]').click();
+      await page.waitForFunction(({ taskId, secondCallId }) => AgentUi.state.job?.id === taskId &&
+        AgentUi.state.messages.some(message => message.id === secondCallId && message.status === 'pending'), { taskId, secondCallId });
+      assert.equal(requests(), 0, 'Reopening and resuming a waiting approval must not call the model.');
+      await assert.rejects(page.evaluate(({ taskId, secondCallId }) => native('agentTaskDecide', {
+        taskId, callId: secondCallId, approve: true, batch: true
+      }), { taskId, secondCallId }), /项目中的修改需要逐项确认/);
+      assert.equal(await fs.readFile(itemPath, 'utf8'), intermediate);
+      const diff = page.locator('[data-agent-card="' + secondCallId + '"] .agent-diff');
+      await diff.locator('summary').click();
+      assert((await diff.innerText()).includes(second));
+      await page.screenshot({ path: path.join(profile, 'legacy-project-confirmation.png'), animations: 'disabled' });
+      await approve(secondCallId);
+      await page.waitForFunction(taskId => AgentUi.state.recovery?.id === taskId && !AgentUi.state.job &&
+        !AgentUi.state.recovery.running, taskId);
+      const completed = await readTask(taskId);
       assert.equal(completed.status, 'completed', completed.error);
+      assert.equal(completed.id, taskId);
       assert.equal(completed.options.runtime, 'research');
       assert.equal(completed.protocol, 'tools');
       assert.equal(completed.options.approvalPolicy, 'each');
       assert.equal(completed.projectId, projectId);
       assert.equal(completed.sessionId, sessionId);
       assert.equal(await fs.readFile(itemPath, 'utf8'), intermediate.replace(second, nextSecond));
+      const journal = await page.evaluate(async taskId => {
+        const index = await native('agentTaskEvents', { taskId });
+        return Promise.all(index.filter(event => ['task.waiting', 'task.stopped', 'task.completed', 'tool.started'].includes(event.kind))
+          .map(event => native('agentTaskEvents', { taskId, eventId: event.id })));
+      }, taskId);
+      for (const callId of [firstCallId, secondCallId]) {
+        const writes = journal.filter(event => event.kind === 'tool.started' && event.data.callId === callId);
+        assert.equal(writes.length, 1);
+        assert.equal(writes[0].data.approval, 'individual');
+      }
+      assert(journal.some(event => event.kind === 'task.stopped' && event.execution?.status === 'stopped'));
+      assert(journal.filter(event => event.kind === 'task.waiting' && event.execution?.status === 'waiting').length >= 2);
+      assert(journal.some(event => event.kind === 'task.completed' && event.execution?.status === 'completed'));
       await fs.writeFile(path.join(profile, 'legacy-project-validation.json'), JSON.stringify({
-        passed: true, oldRuntime: archived.options.runtime, newRuntime: completed.options.runtime,
-        projectId, sessionId, oldTaskId, taskId: completed.id,
-        oldSessionResumed: true, separateWriteApprovals: 2, oldProposalNotReplayed: true
+        passed: true, oldRuntime: 'native', newRuntime: completed.options.runtime, projectId, sessionId, oldTaskId, taskId,
+        reopenedInNewProcess: true, resumedSameTask: true, separateWriteApprovals: 2, oldProposalNotReplayed: true,
+        completedWriteNotReplayed: true, batchApprovalRejected: true, typescriptLifecyclePersisted: true
       }, null, 2));
-      console.log('PASS: reopened a project written by the retired C# Agent, continued its session, and approved two changes separately.');
+      console.log('PASS: reopened the old project after a restart, resumed the same task, and waited for a separate second approval.');
     } catch (error) {
-      await page.screenshot({ path: path.join(profile, 'legacy-project-failure.png') }).catch(() => {});
+      await page.screenshot({ path: path.join(profile, 'legacy-project-' + stage + '-failure.png') }).catch(() => {});
       throw error;
     } finally { await browser.close(); }
   });
 }
 
 const [mode, directory, helper] = process.argv.slice(2);
-(mode === '--seed' ? seed(directory, helper) : verify(process.env.KOK_TEST_PROFILE))
+(mode === '--seed' ? seed(directory, helper) : verify(process.env.KOK_TEST_PROFILE, process.env.KOK_TEST_LEGACY_STAGE))
   .catch(error => { console.error(error); process.exitCode = 1; });

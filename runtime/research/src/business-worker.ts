@@ -6,6 +6,7 @@ import { progressDecision } from './business/progress.ts';
 import { reviewEvidence } from './business/evidence.ts';
 import { requirementConflict, RequirementValidationError } from './business/requirements.ts';
 import { sessionHistory, SessionHistoryError } from './session-history.ts';
+import { taskControl } from './task-control.ts';
 
 // Pure, local business rules. No model client, network, user plugins, file IO or secrets are loaded here.
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -37,6 +38,7 @@ lines.once('line', async line => {
       case 'code_problem': value = codeProblem(message.input as CodeEvidence); break;
       case 'delivery_problem': value = deliveryProblem(message.input as DeliveryEvidence); break;
       case 'progress': value = progressDecision(message.input as Parameters<typeof progressDecision>[0]); break;
+      case 'task_control': value = taskControl(message.input); break;
       case 'review_claims': value = reviewEvidence(message.input as Parameters<typeof reviewEvidence>[0]); break;
       case 'session_history':
         try { value = { result: sessionHistory(message.input as Parameters<typeof sessionHistory>[0]) }; }

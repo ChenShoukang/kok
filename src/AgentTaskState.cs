@@ -158,8 +158,8 @@ namespace kok {
         }
         public List<AgentPlanStep> plan=new List<AgentPlanStep>();public AgentVerification verification;public int planSteering;public string planInvalidation="",reviewInvalidation="";
         public bool PlanCurrent {get{return plan.Count==0||planSteering==steerVersion&&planInvalidation=="";}}
-        void InvalidateReview(string reason){if(verification!=null){verification=null;reviewInvalidation=reason;if(status=="completed"||status=="partial"){status="review_required";phase="核对已失效，请重新检查结果。";}}if(plan.Count>0)planInvalidation=reason;}
-        void AddInstruction(AgentEvent e){InvalidateReview("instructions");grants.Clear();adjustments.Add(Get<string>(e.data,"text"));steerVersion++;dialogue.Add(new AgentDialogue{id=e.id,role="user",text=Get<string>(e.data,"text"),sequence=e.sequence});
+        void InvalidateReview(string reason,bool legacy){if(verification!=null){verification=null;reviewInvalidation=reason;if(legacy&&(status=="completed"||status=="partial")){status="review_required";phase="核对已失效，请重新检查结果。";}}if(plan.Count>0)planInvalidation=reason;}
+        void AddInstruction(AgentEvent e){InvalidateReview("instructions",e.execution==null);grants.Clear();adjustments.Add(Get<string>(e.data,"text"));steerVersion++;dialogue.Add(new AgentDialogue{id=e.id,role="user",text=Get<string>(e.data,"text"),sequence=e.sequence});
             // v0.12.1: acceptance and auto-derived tools follow the latest instruction instead of the values frozen
             // at task start. Replay-safe (no Library dependency) and best-effort so a journal from another version
             // still loads; an explicit user-picked allowedTools list is never overwritten.
@@ -170,13 +170,15 @@ namespace kok {
         public static AgentTaskState Replay(string id,List<AgentEvent> events){var s=new AgentTaskState{id=id};foreach(var e in events)s.Apply(e);return s;}
         public void Apply(AgentEvent e){
             e=AgentEventContract.Upgrade(e);events.Add(e);sequence=e.sequence;var d=e.data;
+            // Earlier journals have no execution projection. Their status still replays locally.
+            bool legacy=e.execution==null;
             switch(e.kind){
                 case "task.created":options=Get<AgentTaskOptions>(d,"options");protocol=Get<string>(d,"protocol");dialogue.Add(new AgentDialogue{id=e.id,role="user",text=options.goal,sequence=e.sequence});break;
-                case "task.running":status="running";error="";errorKind="";retryable=false;break;
-                case "task.phase":phase=Get<string>(d,"phase");break;
+                case "task.running":if(legacy){status="running";error="";errorKind="";retryable=false;}break;
+                case "task.phase":if(legacy)phase=Get<string>(d,"phase");break;
                 case "task.plan":plan=Get<List<AgentPlanStep>>(d,"steps");planSteering=Get<int>(d,"steering");planInvalidation="";verification=null;break;
                 case "task.verified":verification=Get<AgentVerification>(d,"verification");reviewInvalidation="";break;
-                case "task.review_invalidated":InvalidateReview(Get<string>(d,"reason"));break;
+                case "task.review_invalidated":InvalidateReview(Get<string>(d,"reason"),legacy);break;
                 case "context.compacted":checkpoint=Get<AgentContextCheckpoint>(d,"checkpoint");compactRequested=false;compactInstructions="";break;
                 case "context.compact_requested":compactRequested=true;compactInstructions=Get<string>(d,"instructions")??"";break;
                 case "context.recovery":contextRecovered=true;break;
@@ -188,7 +190,7 @@ namespace kok {
                 case "task.adjusted":AddInstruction(e);break;
                 case "task.requirements_updated":{
                     options.requirementUpdates.Add(Get<Dictionary<string,object>>(d,"proposal"));options.businessCache=null;options.businessCacheKey=null;
-                    InvalidateReview("requirements");grants.Clear();
+                    InvalidateReview("requirements",legacy);grants.Clear();
                     options.delivery=AgentDeliveryRules.Derive(options,adjustments);
                     if(options.allowedToolsAuto)options.allowedTools=AgentToolProfiles.ForTask(options,null,adjustments);
                     break;
@@ -198,7 +200,7 @@ namespace kok {
                 case "input.queued":inputs.Add(new AgentInput{id=Get<string>(d,"inputId"),text=Get<string>(d,"text"),mode=Get<string>(d,"mode"),created=e.created});break;
                 case "input.consumed":{var input=inputs.FirstOrDefault(i=>i.id==Get<string>(d,"inputId"));if(input!=null){input.status="consumed";input.turnId=Get<string>(d,"turnId");}break;}
                 case "input.restored":{foreach(var inputId in Get<List<string>>(d,"inputIds")??new List<string>()){var input=inputs.FirstOrDefault(i=>i.id==inputId);if(input!=null)input.status="restored";}break;}
-                case "task.continued":AddInstruction(e);status="paused";phase="等待继续";break;
+                case "task.continued":AddInstruction(e);if(legacy){status="paused";phase="等待继续";}break;
                 case "request.started":requests++;cost+=Get<double>(d,"reserve");break;
                 case "request.usage":cost+=Get<double>(d,"cost")-Get<double>(d,"reserve");inputTokens+=Get<int>(d,"inputTokens");outputTokens+=Get<int>(d,"outputTokens");cachedTokens+=d.ContainsKey("cachedTokens")?Get<int>(d,"cachedTokens"):0;estimated|=Get<bool>(d,"estimated");if(Get<string>(d,"purpose")!="compaction"){lastUsageSequence=e.sequence;lastUsageInputTokens=Get<int>(d,"inputTokens");lastUsageOutputTokens=Get<int>(d,"outputTokens");lastUsageEstimated=Get<bool>(d,"estimated");}break;
                 case "assistant.interrupted":dialogue.Add(new AgentDialogue{id=e.id,role="agent",text=Get<string>(d,"text"),requestId=Get<string>(d,"requestId"),sequence=e.sequence,interrupted=true});break;
@@ -213,14 +215,18 @@ namespace kok {
                 case "tool.reused":{var c1=calls.First(c=>c.id==Get<string>(d,"callId"));var previous=calls.First(c=>c.resultEventId==Get<string>(d,"resultRef")&&c.result!=null);c1.status="done";c1.result=previous.result;c1.resultEventId=previous.resultEventId;break;}
                 case "tool.sources":calls.First(c=>c.id==Get<string>(d,"callId")).sources=Get<Dictionary<string,string>>(d,"sources");break;
                 case "tool.skipped":{var c1=calls.First(c=>c.id==Get<string>(d,"callId"));c1.status="skipped";grants.Clear();c1.error=d.ContainsKey("reason")?Get<string>(d,"reason"):"user";break;}
-                case "tool.undone":{var c1=calls.First(c=>c.id==Get<string>(d,"callId"));c1.status="undone";grants.Clear();InvalidateReview("undo");ApplyUndone(c1);break;}
+                case "tool.undone":{var c1=calls.First(c=>c.id==Get<string>(d,"callId"));c1.status="undone";grants.Clear();InvalidateReview("undo",legacy);ApplyUndone(c1);break;}
                 case "tool.failed":{var c1=calls.First(c=>c.id==Get<string>(d,"callId"));c1.status="failed";c1.error=Get<string>(d,"message");c1.errorKind=Get<string>(d,"kind");c1.retryable=Get<bool>(d,"retryable");c1.result=Get<Dictionary<string,object>>(d,"result");c1.resultEventId=c1.result==null?null:e.id;break;}
-                case "task.waiting":status="waiting";phase="等待确认";break;
-                case "task.cancel_requested":case "task.cancelled":cancelRequested=true;status="cancelled";phase="任务已取消";break;
-                case "task.paused":case "task.stopped":status=cancelRequested?"cancelled":e.kind=="task.paused"?"paused":"stopped";phase=cancelRequested?"任务已取消":"任务已暂停";break;
-                case "task.failed":status="failed";error=Get<string>(d,"message");errorKind=Get<string>(d,"kind");retryable=Get<bool>(d,"retryable");break;
+                case "task.waiting":if(legacy){status="waiting";phase="等待确认";}break;
+                case "task.cancel_requested":case "task.cancelled":if(legacy){cancelRequested=true;status="cancelled";phase="任务已取消";}break;
+                case "task.paused":case "task.stopped":if(legacy){status=cancelRequested?"cancelled":e.kind=="task.paused"?"paused":"stopped";phase=cancelRequested?"任务已取消":"任务已暂停";}break;
+                case "task.failed":if(legacy){status="failed";error=Get<string>(d,"message");errorKind=Get<string>(d,"kind");retryable=Get<bool>(d,"retryable");}break;
                 case "research.checkpoint":researchCheckpoint=d;break;
-                case "task.completed":status=Get<bool>(d,"limited")?"limited":d.ContainsKey("outcome")?Get<string>(d,"outcome"):"completed";phase=status=="completed"?"已完成":status=="partial"?"部分完成":status=="needs_input"?"需要补充信息":"已达到本次请求上限。";break;
+                case "task.completed":if(legacy){status=Get<bool>(d,"limited")?"limited":d.ContainsKey("outcome")?Get<string>(d,"outcome"):"completed";phase=status=="completed"?"已完成":status=="partial"?"部分完成":status=="needs_input"?"需要补充信息":"已达到本次请求上限。";}break;
+            }
+            if(!legacy){
+                status=e.execution.status;phase=e.execution.phase;error=e.execution.error;errorKind=e.execution.errorKind;
+                retryable=e.execution.retryable;cancelRequested=e.execution.cancelRequested;
             }
         }
         public bool Terminal {get{return cancelRequested||new[]{"completed","partial","needs_input","limited","cancelled","review_required"}.Contains(status);}}

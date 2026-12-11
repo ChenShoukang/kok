@@ -54,61 +54,67 @@ foreach ($suite in $Suites) {
         [IO.File]::WriteAllText((Join-Path $profile 'downloads.json'), (@{ffmpegFolder=$mediaFolder} | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
     }
 
-    $previousCdpEndpoint = $env:KOK_TEST_CDP_ENDPOINT
-    $previousFixtureRuntime = $env:KOK_TEST_RUNTIME
-    $previousWebFixture = $env:KOK_TEST_ALLOW_LOOPBACK_WEB
-    if ($suite -eq 'agent-web') { $env:KOK_TEST_ALLOW_LOOPBACK_WEB = '1' }
-    $chromiumProfile = Join-Path $profile 'chromium'
-    $portFile = Join-Path $chromiumProfile 'DevToolsActivePort'
-    $arguments = @('--remote-debugging-port=0', ('--user-data-dir="' + $chromiumProfile + '"'))
-    if (!$Executable) { $arguments += '"' + $shellDir + '"' }
-    $arguments += @('--kok-debug', '--test-silent', '--data-dir', ('"' + $profile + '"'))
-    $process = Start-Process -FilePath $electronExe -ArgumentList $arguments -PassThru -WindowStyle Hidden
-    $env:KOK_TEST_PROFILE = $profile
-    $env:KOK_TEST_RUNTIME = Join-Path $nativeRoot 'runtime\research'
-    try {
-        $ready = $false
-        for ($attempt = 0; $attempt -lt 120; $attempt++) {
-            if ($process.HasExited) { break }
+    $stages = if ($suite -eq 'agent-legacy-project') { @('pause','resume') } else { @('run') }
+    foreach ($stage in $stages) {
+        $previousCdpEndpoint = $env:KOK_TEST_CDP_ENDPOINT
+        $previousFixtureRuntime = $env:KOK_TEST_RUNTIME
+        $previousWebFixture = $env:KOK_TEST_ALLOW_LOOPBACK_WEB
+        $previousLegacyStage = $env:KOK_TEST_LEGACY_STAGE
+        $env:KOK_TEST_LEGACY_STAGE = $stage
+        if ($suite -eq 'agent-web') { $env:KOK_TEST_ALLOW_LOOPBACK_WEB = '1' }
+        $chromiumProfile = Join-Path $profile ('chromium-' + $stage)
+        $portFile = Join-Path $chromiumProfile 'DevToolsActivePort'
+        $arguments = @('--remote-debugging-port=0', ('--user-data-dir="' + $chromiumProfile + '"'))
+        if (!$Executable) { $arguments += '"' + $shellDir + '"' }
+        $arguments += @('--kok-debug', '--test-silent', '--data-dir', ('"' + $profile + '"'))
+        $process = Start-Process -FilePath $electronExe -ArgumentList $arguments -PassThru -WindowStyle Hidden
+        $env:KOK_TEST_PROFILE = $profile
+        $env:KOK_TEST_RUNTIME = Join-Path $nativeRoot 'runtime\research'
+        try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 120; $attempt++) {
+                if ($process.HasExited) { break }
+                try {
+                    if (-not (Test-Path -LiteralPath $portFile)) { Start-Sleep -Milliseconds 250; continue }
+                    $port = Get-Content -LiteralPath $portFile -TotalCount 1
+                    if ($port -notmatch '^\d{1,5}$') { Start-Sleep -Milliseconds 250; continue }
+                    $env:KOK_TEST_CDP_ENDPOINT = "http://127.0.0.1:$port"
+                    $targets = Invoke-RestMethod -Uri "$env:KOK_TEST_CDP_ENDPOINT/json/list" -TimeoutSec 1
+                    if (@($targets | Where-Object { $_.type -eq 'page' -and $_.url -match 'app\.kok\.local' }).Count -gt 0) { $ready = $true; break }
+                } catch {}
+                Start-Sleep -Milliseconds 250
+            }
+            if (-not $ready) { throw "Electron window did not expose app.kok.local for suite: $suite" }
+            Push-Location $projectRoot
             try {
-                if (-not (Test-Path -LiteralPath $portFile)) { Start-Sleep -Milliseconds 250; continue }
-                $port = Get-Content -LiteralPath $portFile -TotalCount 1
-                if ($port -notmatch '^\d{1,5}$') { Start-Sleep -Milliseconds 250; continue }
-                $env:KOK_TEST_CDP_ENDPOINT = "http://127.0.0.1:$port"
-                $targets = Invoke-RestMethod -Uri "$env:KOK_TEST_CDP_ENDPOINT/json/list" -TimeoutSec 1
-                if (@($targets | Where-Object { $_.type -eq 'page' -and $_.url -match 'app\.kok\.local' }).Count -gt 0) { $ready = $true; break }
+                $fixtureArgs = @()
+                if ($suite -eq 'large-media') {
+                    if (!$LargeMediaFile) { throw 'Large-media checks require -LargeMediaFile.' }
+                    $fixtureArgs = @($LargeMediaFile)
+                }
+                if ($suite -eq 'real-files') {
+                    if (!$RealFilesFolder) { throw 'Real-file checks require -RealFilesFolder.' }
+                    $fixtureArgs = @($RealFilesFolder)
+                }
+                & node ('tests/' + $suite + '.cjs') @fixtureArgs
+                $code = $LASTEXITCODE
+            } finally { Pop-Location }
+            if ($code -ne 0) { throw "Electron suite failed: $suite" }
+        } finally {
+            $env:KOK_TEST_CDP_ENDPOINT = $previousCdpEndpoint
+            $env:KOK_TEST_RUNTIME = $previousFixtureRuntime
+            $env:KOK_TEST_ALLOW_LOOPBACK_WEB = $previousWebFixture
+            $env:KOK_TEST_LEGACY_STAGE = $previousLegacyStage
+            Remove-Item Env:KOK_TEST_PROFILE -ErrorAction SilentlyContinue
+            try {
+                $owned = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+                if ($owned) {
+                    $null = $owned.CloseMainWindow()
+                    if (-not $owned.WaitForExit(3000)) { Stop-Process -Id $owned.Id -Force -ErrorAction SilentlyContinue }
+                }
             } catch {}
-            Start-Sleep -Milliseconds 250
         }
-        if (-not $ready) { throw "Electron window did not expose app.kok.local for suite: $suite" }
-        Push-Location $projectRoot
-        try {
-            $fixtureArgs = @()
-            if ($suite -eq 'large-media') {
-                if (!$LargeMediaFile) { throw 'Large-media checks require -LargeMediaFile.' }
-                $fixtureArgs = @($LargeMediaFile)
-            }
-            if ($suite -eq 'real-files') {
-                if (!$RealFilesFolder) { throw 'Real-file checks require -RealFilesFolder.' }
-                $fixtureArgs = @($RealFilesFolder)
-            }
-            & node ('tests/' + $suite + '.cjs') @fixtureArgs
-            $code = $LASTEXITCODE
-        } finally { Pop-Location }
-        if ($code -ne 0) { throw "Electron suite failed: $suite" }
-        Write-Output ("ELECTRON SUITE PASS: " + $suite)
-    } finally {
-        $env:KOK_TEST_CDP_ENDPOINT = $previousCdpEndpoint
-        $env:KOK_TEST_RUNTIME = $previousFixtureRuntime
-        $env:KOK_TEST_ALLOW_LOOPBACK_WEB = $previousWebFixture
-        Remove-Item Env:KOK_TEST_PROFILE -ErrorAction SilentlyContinue
-        try {
-            $owned = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
-            if ($owned) {
-                $null = $owned.CloseMainWindow()
-                if (-not $owned.WaitForExit(3000)) { Stop-Process -Id $owned.Id -Force -ErrorAction SilentlyContinue }
-            }
-        } catch {}
     }
+    Write-Output ("ELECTRON SUITE PASS: " + $suite)
 }
 Write-Output ("Electron audit completed: " + $auditRoot)

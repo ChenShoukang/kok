@@ -88,7 +88,7 @@
   - [x] 保存、查看、编辑及清除个人交付偏好，项目详情标出继承来源。桌面回归核对另一个项目继承该偏好、项目约定覆盖与清除后的状态。[桌面回归](../tests/agent-workflow.cjs)
   - [ ] 统一已验证领域的项目、变更预览与成果入口
   - [x] 退役旧 C# 模型循环和 WebView2 桌面入口。新任务统一由 Deep Agents 和 LangGraph 执行。用上一版 C# Agent 创建的一个项目验收，Electron 重开原会话、在同一项目续做并逐项确认两处修改。[桌面回归](../tests/agent-legacy-project.cjs)
-  - [ ] 继续将任务状态和审批编排从 Windows 助手迁到 TypeScript
+  - [x] 将任务状态转换、恢复判断和逐项审批编排迁到 TypeScript。用一个旧项目验收暂停、重启、继续原任务，以及审批后完成剩余修改。[桌面回归](../tests/agent-legacy-project.cjs)
 - [ ] **M8 · v1.0 正式版准备**
   - [ ] 旧版 SQLite、加密日志与 DPAPI 凭据迁移至 Electron `safeStorage`
   - [ ] 全领域 40 题单轮真实评测与原始结果报告

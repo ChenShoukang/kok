@@ -28,6 +28,31 @@ namespace kok {
             string root=Path.Combine(appDirectory,"runtime","research");
             return File.Exists(Path.Combine(root,"node.exe"))&&File.Exists(Path.Combine(root,"worker.mjs"));
         }
+        // Electron and the CLI call the same portable task-control functions.
+        internal static T Control<T>(object command){
+            int port;string token;
+            if(!DaemonConfigured(out port,out token))return AgentBusinessCore.Invoke<T>("task_control",command);
+            try{
+                using(var client=new TcpClient{NoDelay=true,ReceiveTimeout=4000,SendTimeout=4000}){
+                    client.Connect("127.0.0.1",port);
+                    using(var stream=client.GetStream())
+                    using(var writer=new StreamWriter(stream,new UTF8Encoding(false),1024,true))
+                    using(var reader=new StreamReader(stream,new UTF8Encoding(false),false,1024,true)){
+                        writer.WriteLine(Library.Json.Serialize(new{type="auth",token}));
+                        writer.WriteLine(Library.Json.Serialize(new{type="task_control",version=1,input=command}));
+                        writer.Flush();
+                        string line=reader.ReadLine();
+                        if(line==null)throw new IOException("Task control worker closed the connection.");
+                        var response=Library.Json.Deserialize<Dictionary<string,object>>(line);
+                        if(AgentTaskState.Get<string>(response,"type")!="task_control_result")
+                            throw new AgentFailure("runtime","TypeScript 任务状态或审批数据无效。");
+                        return AgentTaskState.Get<T>(response,"value");
+                    }
+                }
+            }catch(IOException){return AgentBusinessCore.Invoke<T>("task_control",command);}
+            catch(SocketException){return AgentBusinessCore.Invoke<T>("task_control",command);}
+        }
+
         internal AgentResearchKernel(string appDirectory){
             int port;string token;
             if(DaemonConfigured(out port,out token)){

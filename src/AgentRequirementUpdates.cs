@@ -35,8 +35,9 @@ namespace kok {
         // Call while holding gate. The requirement event can survive a crash before these auxiliary
         // skips; recovery reconciles them without repeating the accepted update or a started write.
         void RetireObsoleteRequirementProposals(){
-            if(State.options.requirementsVersion!=1)return;
-            foreach(var pending in State.calls.Where(c=>c.status=="pending"&&c.requirementRevision<State.RequirementRevision&&!State.events.Any(e=>e.kind=="tool.started"&&AgentTaskState.Get<string>(e.data,"callId")==c.id)).ToList())Emit("tool.skipped",new{callId=pending.id,reason="superseded"});
+            foreach(var pending in State.calls.Where(c=>c.status=="pending"&&
+                (c.steering<State.steerVersion||State.options.requirementsVersion==1&&c.requirementRevision<State.RequirementRevision)&&
+                !State.events.Any(e=>e.kind=="tool.started"&&AgentTaskState.Get<string>(e.data,"callId")==c.id)).ToList())Emit("tool.skipped",new{callId=pending.id,reason="superseded"});
         }
         internal Dictionary<string,object> UpdateTaskSpec(AgentCall call){return UpdateTaskSpec(call,false);}
         internal Dictionary<string,object> ConfirmTaskSpec(AgentCall call){
