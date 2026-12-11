@@ -77,18 +77,16 @@ export async function loadProjectReports(project, detail, reopen, requestedSourc
     if (!detail.isConnected || !dialog?.open || dialog.inert || state.isPrivate) return;
     const current = currentReportSource(report);
     const skillSource = currentReportSource({ ...report, sources: pairedReportSources(report) });
-    const skillButton = skillSource || report.skill
-      ? `<button type="button" class="text-button" data-project-report-skill>${t('周报技能', 'Weekly report skill')}</button>` : '';
     const next = report.sources.length ? `<button type="button" class="button primary" data-project-report-new>${t('交付下一期', 'Deliver next edition')}</button>` : '';
     sources.innerHTML = `<section class="project-report-panel" aria-labelledby="project-report-title">
       <div class="project-section-heading"><h3 id="project-report-title">${t('表格联动', 'Linked spreadsheets')}</h3>
-        <div class="project-report-buttons"><button type="button" class="text-button" data-project-template>${t('沿用 Word / PPT', 'Reuse Word / PPT')}</button>${skillButton}${next}</div></div>
+        <div class="project-report-buttons"><button type="button" class="text-button" data-project-template>${t('沿用 Word / PPT', 'Reuse Word / PPT')}</button>
+          <button type="button" class="text-button" data-project-report-skill>${t('周报技能', 'Weekly report skill')}</button>${next}</div></div>
       ${sourceRows(report.sources)}</section>`;
     sources.querySelector('[data-project-template]').onclick = () => openTemplateForm(project, reopen, { sourceId: current?.available ? current.id : '' });
     const deliver = sources.querySelector('[data-project-report-new]');
     if (deliver) deliver.onclick = () => openPeriodForm(project, report.sources, reopen, { sourceId: current?.id });
-    const editSkill = sources.querySelector('[data-project-report-skill]');
-    if (editSkill) editSkill.onclick = () => openProjectReportSkill(project, report, skillSource, reopen);
+    sources.querySelector('[data-project-report-skill]').onclick = () => openProjectReportSkill(project, report, skillSource, reopen);
     history.innerHTML = report.periods.map((period, index) => `<section class="project-report-period" data-project-period="${esc(period.operationId)}">
       <div class="project-section-heading"><h4 data-user-content>${esc(period.label)}</h4>
         ${index === 0 ? `<button type="button" class="text-button" data-project-report-undo="${esc(period.operationId)}">${t('撤销本期', 'Undo edition')}</button>` : ''}</div>

@@ -20,7 +20,7 @@ function fixturePath(root, file) {
   return relative;
 }
 
-async function prepare(destination) {
+async function prepare(destination, { evidenceFile = evidenceName, periodIds = record => record.deliveries.map(period => period.operationId).reverse() } = {}) {
   assert(process.env.KOK_TEST_WEEKLY_REPORT_PROFILE, 'Set KOK_TEST_WEEKLY_REPORT_PROFILE to the prior agent-weekly-report test profile.');
   const testRoot = await fs.realpath(path.join(__dirname, '../test-output'));
   const source = await fs.realpath(process.env.KOK_TEST_WEEKLY_REPORT_PROFILE);
@@ -28,10 +28,10 @@ async function prepare(destination) {
   fixturePath(testRoot, source);
   fixturePath(testRoot, root);
   assert(source !== root);
-  const evidence = await fs.realpath(path.join(source, evidenceName));
+  const evidence = await fs.realpath(path.join(source, evidenceFile));
   fixturePath(source, evidence);
   const previous = JSON.parse(await fs.readFile(evidence, 'utf8'));
-  assert(previous.passed && previous.deliveries.length === 2);
+  assert(previous.passed);
   const sourceDatabase = await fs.realpath(path.join(source, 'library.sqlite'));
   fixturePath(source, sourceDatabase);
   const targetDatabase = path.join(root, 'library.sqlite');
@@ -40,7 +40,7 @@ async function prepare(destination) {
   db.exec('BEGIN');
   try {
     const project = JSON.parse(db.prepare("SELECT data FROM objects WHERE kind = 'space' AND id = ?").get(previous.projectId).data);
-    assert.deepEqual(project.reportPeriods.map(period => period.operationId), previous.deliveries.map(period => period.operationId).reverse());
+    assert.deepEqual(project.reportPeriods.map(period => period.operationId), periodIds(previous));
     const update = db.prepare('UPDATE items SET path = ?, core = ? WHERE id = ?');
     const paths = new Map();
     for (const row of db.prepare('SELECT id, path, core FROM items').all()) {
@@ -73,7 +73,7 @@ async function prepare(destination) {
   } finally {
     db.close();
   }
-  await fs.copyFile(evidence, path.join(root, evidenceName), constants.COPYFILE_EXCL);
+  await fs.copyFile(evidence, path.join(root, evidenceFile), constants.COPYFILE_EXCL);
 }
 
 async function verify() {
@@ -190,5 +190,8 @@ async function verify() {
   }
 }
 
-const run = process.argv[2] === '--prepare' ? prepare(process.argv[3]) : verify();
-run.catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { prepare };
+if (require.main === module) {
+  const run = process.argv[2] === '--prepare' ? prepare(process.argv[3]) : verify();
+  run.catch(error => { console.error(error); process.exitCode = 1; });
+}

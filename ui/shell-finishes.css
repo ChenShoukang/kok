@@ -518,6 +518,10 @@ body[data-theme=dark] .preview-answer>i{background:#655b77}
 .project-workbook-origin{display:flex;flex-basis:100%;flex-wrap:wrap;gap:2px 8px;margin:4px 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 :is(.project-web-intake,.project-excel-intake)>summary{cursor:pointer;color:var(--muted)}
 :is(.project-web-intake,.project-excel-intake)>p{margin:6px 0 0}
+.project-report-skill-templates>summary{cursor:pointer;color:var(--muted)}
+.project-report-skill-templates[open]>label{margin-block:8px 4px}
+.project-report-skill-templates>[role=status]:empty{display:none}
+.sheet-link-form [data-report-skill-series][hidden]{display:none}
 .project-excel-controls:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
 .project-excel-preview:not([hidden]){display:grid;gap:8px;margin-top:8px}
 .project-excel-preview>p,.project-excel-intake>[role=status]{margin:0;overflow-wrap:anywhere}
