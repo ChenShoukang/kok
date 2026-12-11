@@ -1,5 +1,6 @@
 import {AgentPlatformUi} from './agent-platform.mjs';
 import {AgentOperations} from './agent-operations.mjs';
+import {agentWebSource, readWebCapture} from './agent-web-sources.mjs';
 import {AgentArtifacts,piEditorKeyDown,piSplitStyle} from './pi-agent-view.mjs';
 import {openSavedImageProject,previewAgentCaption} from './image-projects.mjs';
 import {openSavedVideoProject} from './video-project.mjs';
@@ -137,7 +138,7 @@ function agentChromeEqual(before,after){
 }
 function agentRestoreFocus(previous){
  if(!previous||previous.isConnected)return;
- for(const key of ['agentSelect','agentRun','agentSkip','agentUndo','agentCopy','agentSaveAnswer','agentResume','agentDeleteSession','agentEditQueued','agentRemoveQueued','agentReviewTarget','agentOpenProject']){
+ for(const key of ['agentSelect','agentRun','agentSkip','agentUndo','agentCopy','agentSaveAnswer','agentSaveWebSource','agentResume','agentDeleteSession','agentEditQueued','agentRemoveQueued','agentReviewTarget','agentOpenProject']){
   const value=previous.dataset?.[key];if(!value)continue;const attribute='data-'+key.replace(/[A-Z]/g,c=>'-'+c.toLowerCase());
   const next=$(`[${attribute}="${CSS.escape(value)}"]`)||$(`[data-agent-card="${CSS.escape(value)}"]`);
   if(next){if(!next.matches('button,input'))next.tabIndex=-1;next.focus({preventScroll:true});}return;
@@ -155,6 +156,27 @@ async function agentSaveAnswer(id){
   }catch(error){if(card){card.status='failed';card.error=error.message;}agentPaint({scroll:false});fail(error);}finally{saving=false;button.disabled=false;}
  };
 }
+async function agentSaveWebSource(button){
+ const message=agent.messages.find(m=>m.id===button.dataset.agentSaveWebSource);
+ if(!message||button.disabled||!agentAvailable()||!Kok.enabled('workspace'))return;
+ const session=agent.sessionId,epoch=agentArtifactEpoch;
+ const sameLibrary=()=>epoch===agentArtifactEpoch&&agentAvailable();
+ const active=()=>sameLibrary()&&session===agent.sessionId;
+ button.disabled=true;
+ try{
+  const capture=await readWebCapture(message);
+  if(!active())return;
+  if(!capture)throw Error(I18n.text('网页读取记录已失效，请重新读取。'));
+  const item=await native('captureSource',{capture});
+  if(!sameLibrary())return;
+  if(active()){
+   const current=agent.messages.find(m=>m.id===message.id&&m.taskId===message.taskId);
+   if(current)current.savedId=item.id;
+  }
+  await refresh();
+  if(active()){await agentSave();toast(I18n.text('已保存到收件箱。'));}
+ }finally{if(button.isConnected)button.disabled=false;}
+}
 document.addEventListener('scroll',event=>{if(event.target.id==='agent-stream')agentUpdateScroll();},true);
 document.addEventListener('change',event=>{const box=event.target.closest('[data-agent-select]');if(!box)return;const m=agent.messages.find(m=>m.id===box.dataset.agentSelect);if(m?.status==='pending'){m.selected=box.checked;agentPaint({scroll:false});}},true);
 document.addEventListener('click',event=>{
@@ -165,6 +187,7 @@ document.addEventListener('click',event=>{
  if(t.closest('[data-agent-run-selected]')){const ids=agent.messages.filter(m=>m.status==='pending'&&agentBatchable(m.tool)&&m.selected!==false).map(m=>m.id);(async()=>{for(const id of ids)await agentDecide(id,true,true);})().catch(fail);return;}
  const copy=t.closest('[data-agent-copy]');if(copy){const m=agent.messages.find(m=>m.id===copy.dataset.agentCopy);if(m)navigator.clipboard.writeText(m.text).then(()=>toast('回答已复制。')).catch(fail);return;}
  const save=t.closest('[data-agent-save-answer]');if(save){agentSaveAnswer(save.dataset.agentSaveAnswer).catch(fail);return;}
+ const webSource=t.closest('[data-agent-save-web-source]');if(webSource){agentSaveWebSource(webSource).catch(fail);return;}
  const retry=t.closest('[data-agent-edit-request]');if(retry){const m=agent.messages.find(m=>m.id===retry.dataset.agentEditRequest);if(m&&!agent.job){agent.draft=m.goal||'';agentPaint({scroll:false});const input=$('#agent-input');if(input){input.value=agent.draft;input.focus();input.setSelectionRange(0,input.value.length);}}}
 },true);
 
@@ -783,13 +806,14 @@ function agentMessage(m){
   return m.kind==='local'?agentLocalCard(m):agentResultCard(m);
  }
  const tool=AGENT_TOOLS[m.tool]||{icon:'info',label:m.tool},read=AGENT_READ.includes(m.tool);
+ const webSource=agentWebSource(m);
  const controls=m.status==='pending'?`${m.grantEligible?`<label class="agent-grant"><input type="checkbox" data-agent-grant="${m.id}">${I18n.text('本任务内允许同类修改（这些资料，后续最多四次）')}</label>`:''}<div class="agent-card-actions"><button class="button primary" data-agent-run="${m.id}">${svg('check')}${I18n.text('执行')}</button><button class="button secondary" data-agent-skip="${m.id}">${I18n.text('跳过')}</button></div>`
   :m.status==='done'?`<div class="agent-card-actions"><span class="agent-status ok">${svg('check')}${I18n.text('已完成')}</span>${m.result?.id&&byId(m.result.id)?.ownedDocument&&['MD','TXT','DOCX','PPTX'].includes(byId(m.result.id).ext)?`<button type="button" class="text-button" data-pi-artifact="${esc(m.result.id)}">${svg('panel')}${I18n.text('预览')}</button>`:''}${m.undo?`<button class="text-button" data-agent-undo="${m.id}">${svg('undo')}${I18n.text('撤销')}</button>`:''}${m.result?.id&&byId(m.result.id)?`<button class="text-button" data-agent-open-item="${esc(m.result.id)}">${svg('external')}${I18n.text('打开')}</button>`:''}</div>`
   :m.status==='skipped'?`<div class="agent-card-actions"><span class="agent-status">${I18n.text('已跳过')}</span></div>`
   :m.status==='undone'?`<div class="agent-card-actions"><span class="agent-status">${I18n.text('已撤销')}</span></div>`
   :m.status==='failed'?`<div class="agent-card-actions"><span class="agent-status bad">${esc(m.error||I18n.text('执行失败'))}</span></div>`
   :m.status==='running'?`<div class="agent-card-actions"><span class="agent-status"><span class="spinner"></span>${I18n.text('执行中')}</span></div>`:'';
- return `<article class="agent-card ${read?'agent-card-read':''} agent-${m.status}" data-agent-card="${m.id}"><header>${m.status==='pending'&&agentBatchable(m.tool)?`<input type="checkbox" data-agent-select="${m.id}" ${m.selected!==false?'checked':''} aria-label="${I18n.text('选择此修改')}">`:''}${svg(tool.icon)}<b>${I18n.text(tool.label)}</b><span data-user-content>${esc(agentSummary(m.tool,m.args))}</span></header>${m.why?`<p data-user-content>${esc(m.why)}</p>`:''}${read?'':agentPreview(m)}${m.tool==='mcp_call'&&m.readPreview?`<details class="agent-external-result"><summary>${I18n.text('外部返回')}</summary><pre data-user-content>${esc(m.readPreview)}</pre>${m.resultEventId?`<button type="button" class="text-button" data-agent-full-result="${m.id}">${I18n.text('完整外部结果')}</button>`:''}</details>`:''}${read?(m.status==='done'?`<small>${I18n.text('已自动读取，未修改任何内容')}</small><div class="agent-sources">${agentSourceButtons(m.sourceIds)}</div>${m.readPreview?`<details class="agent-read-preview"><summary>${I18n.text('查看读取节选')}</summary><pre data-user-content>${esc(m.readPreview)}</pre>${m.resultEventId?`<button type="button" class="text-button" data-agent-full-result="${m.id}">${I18n.text('完整读取结果')}</button>`:''}</details>`:''}`:m.status==='failed'?`<small class="agent-read-error">${esc(m.error)}</small>`:''):controls}${AgentPlatformUi.result(m)}</article>`;
+ return `<article class="agent-card ${read?'agent-card-read':''} agent-${m.status}" data-agent-card="${m.id}"><header>${m.status==='pending'&&agentBatchable(m.tool)?`<input type="checkbox" data-agent-select="${m.id}" ${m.selected!==false?'checked':''} aria-label="${I18n.text('选择此修改')}">`:''}${svg(tool.icon)}<b>${I18n.text(tool.label)}</b><span data-user-content>${esc(agentSummary(m.tool,m.args))}</span></header>${m.why?`<p data-user-content>${esc(m.why)}</p>`:''}${read||webSource?'':agentPreview(m)}${m.tool==='mcp_call'&&m.readPreview?`<details class="agent-external-result"><summary>${I18n.text('外部返回')}</summary><pre data-user-content>${esc(m.readPreview)}</pre>${m.resultEventId?`<button type="button" class="text-button" data-agent-full-result="${m.id}">${I18n.text('完整外部结果')}</button>`:''}</details>`:''}${read?(m.status==='done'?`<small>${I18n.text('已自动读取，未修改任何内容')}</small><div class="agent-sources">${agentSourceButtons(m.sourceIds)}</div>${m.readPreview?`<details class="agent-read-preview"><summary>${I18n.text('查看读取节选')}</summary><pre data-user-content>${esc(m.readPreview)}</pre>${m.resultEventId?`<button type="button" class="text-button" data-agent-full-result="${m.id}">${I18n.text('完整读取结果')}</button>`:''}</details>`:''}`:m.status==='failed'?`<small class="agent-read-error">${esc(m.error)}</small>`:''):controls}${webSource}${AgentPlatformUi.result(m)}</article>`;
 }
 // Bespoke editorial flat studio icons for Agent starters & branch tree.
 const AGENT_STUDIO_ICONS={

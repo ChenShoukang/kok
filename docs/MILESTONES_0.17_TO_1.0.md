@@ -75,6 +75,7 @@
   - [ ] 在真实周报试用中观察桌面取表需求和当前 Excel 入口的使用情况
   - [x] 将网页字符解码、正文提取和 SearXNG 结果整理迁入 TypeScript。发行包移除 SmartReader、AngleSharp 和旧编码程序集。[桌面回归](../tests/agent-web.cjs) · [原生验收](../tests/AgentWebTests.cs)
   - [x] 网页请求、重定向校验、解压和正文提取在同一 TypeScript 执行器完成。搜索确认卡显示服务来源和关键词，修改服务地址后需新建任务。桌面回归核对逐项确认和最终网页来源，原生回归核对搜索重定向和解压后大小上限。[桌面回归](../tests/agent-web.cjs) · [原生验收](../tests/AgentWebTests.cs)
+  - [x] Agent 可从网页读取结果将已提取正文与最终来源网址保存到收件箱，并在新对话中作为普通资料引用。[操作说明](help/agent/results-history.md#保存网页资料) · [桌面回归](../tests/agent-web.cjs)
   - [x] 图片、PDF 页面和视频帧使用同一个 TypeScript JPEG 执行器。Electron Agent 将选定来源的当前画面附到模型请求，标出 PDF 页码或视频时间。桌面回归核对 WebP、PDF 第 2 页、源文件修改后重读和关闭视觉后的本机 OCR，并检查保存的研究检查点。[桌面回归](../tests/agent-vision.cjs) · [原生回归](../tests/AgentVisionTests.cs)
 - [ ] **M7 · v0.23 组合与内核收口**
   - [x] 将旧会话的分支恢复、摘要、分叉和历史成果整理迁入 TypeScript，继续沿用加密会话格式。按 `src/` 下 `.cs` 文件的物理行数计算，生产 C# 由 18,573 行降至 18,465 行，净减 108 行。[会话回归](../tests/AgentSessionTests.cs) · [桌面重开与续接](../tests/agent-coding.cjs)

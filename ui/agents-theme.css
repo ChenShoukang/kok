@@ -563,6 +563,11 @@ body[data-theme][data-app-mode] .agent-main{min-height:0}
 .agent-read-preview{margin:7px 0 0 26px;font-size:12px}
 .agent-read-preview summary{cursor:pointer}
 .agent-read-preview pre{font:12px/1.65 var(--ui-font);white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;padding:10px;background:var(--g-well);border-radius:5px;color:var(--ink)}
+.agent-web-source{display:grid;gap:6px;margin:10px 0 0 26px;min-width:0}
+.agent-web-source :is(b,small){overflow-wrap:anywhere}
+.agent-web-source small{color:var(--muted)}
+.agent-web-source .agent-read-preview{margin:2px 0 0}
+.agent-web-source>.text-button{justify-self:start}
 .agent-card header input[type=checkbox]{width:16px!important;height:16px!important;min-height:0!important;margin:0!important;flex:none;accent-color:var(--green)}
 .agent-batch{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 0;border-top:1px solid var(--line);font-size:13px;color:var(--ink);position:static;background:var(--surface);z-index:1}
 .agent-batch .button{min-height:32px;height:auto;padding:6px 10px;font-size:13px}
