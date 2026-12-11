@@ -21,6 +21,7 @@ const { chromium } = require('./browser.cjs');
   const sourceName = '活动执行手册';
   const unrelated = '活动后的回访安排';
   const otherName = '活动回访问卷';
+  const originalPrompt = '参考项目现有资料，写一份独立的活动准备说明并保存为 Markdown。';
   let sourceId, laterId, artifactId, dependentId, browser, page, requests = 0, phase = 'prepare', step = 0;
   const begin = next => { phase = next; step = 0; };
   const read = id => ({ name: 'read_document', args: { id, max_chars: 2000 } });
@@ -89,7 +90,7 @@ const { chromium } = require('./browser.cjs');
       assert.equal(task.status, 'completed', task.error);
       return { task, write: task.messages.find(message => message.id === call.id) };
     };
-    const { task, write } = await createArtifact('prepare', '参考项目现有资料，写一份独立的活动准备说明并保存为 Markdown。');
+    const { task, write } = await createArtifact('prepare', originalPrompt);
     artifactId = write.result.id;
     assert(task.messages.slice(task.messages.indexOf(write) + 1).some(message =>
       message.tool === 'read_document' && message.status === 'done' && message.args.id === laterId));
@@ -207,9 +208,33 @@ const { chromium } = require('./browser.cjs');
     assert.equal(await fs.readFile(dependentPath, 'utf8'), dependentText.replace(dependentBeforeLine, dependentAfterLine));
     assert.equal(await fs.readFile(artifactPath, 'utf8'), revisedText);
     assert.deepEqual(await fs.readFile(otherPath), otherBefore);
+    const currentSession = await page.evaluate(() => AgentUi.state.sessionId);
+    const unsentDraft = '等下一次活动时检查报名说明。';
+    await input.fill(unsentDraft);
+    await page.evaluate(async archivedId => {
+      await AgentUi.save();
+      AgentUi.state.sessions = AgentUi.state.sessions.filter(row => row.id !== archivedId);
+    }, task.sessionId);
     await openProject();
     await allChecked.waitFor();
     assert.equal(await affected.count(), 0);
+
+    const sessionButton = id => page.locator('[data-project-session="' + id + '"]');
+    await sessionButton(task.sessionId).getByText(originalPrompt, { exact: true }).waitFor();
+    await page.locator('[data-project-session-list]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(profile, 'project-sessions.png'), animations: 'disabled' });
+    const beforeReopen = requests;
+    const reopenSession = async sessionId => {
+      await sessionButton(sessionId).click();
+      await page.waitForFunction(({ projectId, sessionId }) =>
+        !$('#small-dialog').open && AgentUi.state.project?.id === projectId && AgentUi.state.sessionId === sessionId, { projectId, sessionId });
+    };
+    await reopenSession(task.sessionId);
+    await page.waitForFunction(prompt => AgentUi.state.messages.some(message => message.role === 'user' && message.text === prompt), originalPrompt);
+    await openProject();
+    await reopenSession(currentSession);
+    await page.waitForFunction(draft => $('#agent-input').value === draft, unsentDraft);
+    assert.equal(requests, beforeReopen);
 
     assert.deepEqual(errors, []);
     await fs.writeFile(path.join(profile, 'project-artifact-sources-validation.json'), JSON.stringify({
@@ -218,9 +243,10 @@ const { chromium } = require('./browser.cjs');
       affectedArtifactIds: [artifactId, dependentId], indirectPath: [artifactId, dependentId], indirectDraftIncludesUpstream: true,
       submittedRequestsFromDraft: 0, unchangedBeforeSeparateApprovals: true, downstreamStayedAffectedAfterUpstreamRevision: true,
       unaffectedArtifactUnchanged: true,
-      affectedListClearedAfterRevision: true
+      affectedListClearedAfterRevision: true, archivedProjectSessionReopened: true, currentProjectDraftRestored: true,
+      submittedRequestsFromReopening: 0
     }, null, 2));
-    console.log('PASS: one source change surfaced the upstream and downstream artifacts, and both revisions waited for separate approval.');
+    console.log('PASS: one project detected indirect impacts, approved revisions individually, and reopened saved sessions and drafts.');
   } catch (error) {
     if (page) await page.screenshot({ path: path.join(profile, 'project-artifact-sources-failure.png') }).catch(() => {});
     throw error;

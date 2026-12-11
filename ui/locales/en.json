@@ -2278,6 +2278,7 @@
     "上下文摘要": "Context summary",
     "暂无分支记录": "No branch entries yet.",
     "未命名会话": "Untitled session",
+    "正在读取会话…": "Loading sessions…",
     "（无预览）": "(no preview)",
     "已切换到该分支，后续消息会从这里继续": "Switched to this branch. New messages continue from here.",
     "找不到分支记录。": "Branch entry not found.",

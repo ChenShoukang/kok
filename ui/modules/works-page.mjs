@@ -106,6 +106,18 @@ function projectMaterialRow(item,attribute){
 function projectSectionBlock(title,count,rows,renderRow,empty,action=''){
  return `<section class="works-project-detail-section"><div class="project-section-heading"><h3>${t(title)} · ${count}</h3>${action}</div>${rows.length?`<div class="works-source-list">${rows.map(renderRow).join('')}</div>`:`<p class="dialog-description">${t(empty)}</p>`}</section>`;
 }
+function projectSessionRow(row){
+ const date=new Date(row.updated);
+ return `<button type="button" class="works-source" data-project-session="${esc(row.id)}">${svg('clock')}<span data-user-content>${esc(row.title||t('未命名会话'))}</span><small>${Number.isNaN(date.getTime())?'':esc(date.toLocaleDateString())}</small></button>`;
+}
+async function loadProjectSessions(project,panel){
+ const active=()=>panel.isConnected&&$('#small-dialog').open&&!$('#small-dialog').inert&&AgentUi.available();
+ try{
+  const rows=await AgentUi.projectSessions((project.sessions||[]).filter(projectHex));
+  if(active())panel.innerHTML=projectSectionBlock('会话',rows.length,rows,projectSessionRow,'暂无会话');
+ }catch(error){if(active())panel.textContent=t(error.message);}
+ finally{if(panel.isConnected)panel.removeAttribute('aria-busy');}
+}
 function projectTextSection(title,text,empty){
  return `<section class="works-project-detail-section"><h3>${t(title)}</h3><p data-user-content>${esc(text||t(empty))}</p></section>`;
 }
@@ -140,9 +152,7 @@ function projectDetailView(project){
  ${AgentUi.available()&&artifacts.length&&sessions.length?'<section class="works-project-detail-section" data-project-artifact-impacts aria-live="polite"></section>':''}
  ${projectSectionBlock('成果',counts.artifacts,artifacts,artifactRow,'还没有成果',addArtifact)}
  <section class="works-project-detail-section"><h3>${t('交付记录')}</h3><div data-project-report-history></div><div id="project-delivery-list" aria-live="polite"></div></section>
- <section class="works-project-detail-section"><h3>${t('会话')} · ${counts.sessions}</h3>
- ${sessions.length?`<p><small>${sessions.slice(0,12).map(id=>esc(id.slice(0,8))).join(' · ')}</small></p>`:`<p class="dialog-description">${t('暂无会话')}</p>`}
- <button type="button" class="text-button" data-project-resume="${id}">${t('继续此项目')}</button></section>
+ ${AgentUi.available()&&sessions.length?`<div data-project-session-list aria-busy="true">${projectSectionBlock('会话',sessions.length,[],projectSessionRow,'正在读取会话…')}</div>`:projectSectionBlock('会话',0,[],projectSessionRow,'暂无会话')}
  <div class="document-form-actions"><button type="button" class="text-button" data-close-small data-project-back>${t('返回')}</button><button type="button" class="button secondary" data-project-edit="${id}">${t('编辑项目')}</button><button type="button" class="button primary" data-project-continue="${id}">${t('继续创作')}</button></div></div>`;
 }
 async function openProjectDetail(id,project=projectById(id),requestedSourceId){
@@ -164,6 +174,8 @@ async function openProjectDetail(id,project=projectById(id),requestedSourceId){
  });
  const impacts=detail.querySelector('[data-project-artifact-impacts]');
  if(impacts)showProjectArtifactImpacts(project,impacts,reopen);
+ const sessions=detail.querySelector('[data-project-session-list]');
+ if(sessions)void loadProjectSessions(project,sessions);
  if(Kok.enabled('documents'))void loadProjectReports(project,detail,reopen,requestedSourceId);
  const panel=$('#project-delivery-list');
  if(!panel)return;
@@ -324,7 +336,7 @@ function installWorksClicks(){
  if(worksClicksInstalled)return;worksClicksInstalled=true;
  document.addEventListener('click',async event=>{
   try{
-   const button=event.target.closest('[data-works-new],[data-work-open],[data-work-agent],[data-works-tool],[data-works-media],[data-works-source],[data-project-new],[data-project-weekly],[data-project-open],[data-project-continue],[data-project-resume],[data-project-edit],[data-project-item],[data-project-artifact],[data-project-directory],[data-project-add-artifact],[data-project-reveal],[data-project-delivered]');
+   const button=event.target.closest('[data-works-new],[data-work-open],[data-work-agent],[data-works-tool],[data-works-media],[data-works-source],[data-project-new],[data-project-weekly],[data-project-open],[data-project-continue],[data-project-session],[data-project-edit],[data-project-item],[data-project-artifact],[data-project-directory],[data-project-add-artifact],[data-project-reveal],[data-project-delivered]');
    if(!button)return;
    if(button.hasAttribute('data-works-new')){if(canCreate())await DocumentUi.open();return;}
    if(button.dataset.workAgent){if(AgentUi.available())AgentUi.open({ids:[button.dataset.workAgent]});return;}
@@ -339,7 +351,12 @@ function installWorksClicks(){
    if(button.dataset.projectReveal){if(!state.isPrivate)await native('reveal',{id:button.dataset.projectReveal});return;}
    if(button.dataset.projectDelivered){await closeSmall();return await openItem(button.dataset.projectDelivered,{play:false});}
    if(button.dataset.projectOpen){await openProjectDetail(button.dataset.projectOpen);return;}
-   if(button.dataset.projectContinue||button.dataset.projectResume){await closeSmall();await AgentUi.openProject(button.dataset.projectContinue||button.dataset.projectResume);return;}
+   if(button.dataset.projectContinue){await closeSmall();await AgentUi.openProject(button.dataset.projectContinue);return;}
+   if(button.dataset.projectSession){
+    const projectId=button.closest('[data-project-detail]')?.dataset.projectDetail;
+    if(projectId){await closeSmall();await AgentUi.openProject(projectId,{sessionId:button.dataset.projectSession});}
+    return;
+   }
    if(button.dataset.projectEdit){
     const project=projectById(button.dataset.projectEdit);
     if(!project){toast(t('找不到创作项目。'),true);return;}

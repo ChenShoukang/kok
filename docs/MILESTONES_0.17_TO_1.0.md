@@ -80,6 +80,7 @@
   - [x] 图片、PDF 页面和视频帧使用同一个 TypeScript JPEG 执行器。Electron Agent 将选定来源的当前画面附到模型请求，标出 PDF 页码或视频时间。桌面回归核对 WebP、PDF 第 2 页、源文件修改后重读和关闭视觉后的本机 OCR，并检查保存的研究检查点。[桌面回归](../tests/agent-vision.cjs) · [原生回归](../tests/AgentVisionTests.cs)
 - [ ] **M7 · v0.23 组合与内核收口**
   - [x] 将旧会话的分支恢复、摘要、分叉和历史成果整理迁入 TypeScript，继续沿用加密会话格式。按 `src/` 下 `.cs` 文件的物理行数计算，生产 C# 由 18,573 行降至 18,465 行，净减 108 行。[会话回归](../tests/AgentSessionTests.cs) · [桌面重开与续接](../tests/agent-coding.cjs)
+  - [x] 项目详情按标题列出历史会话，点开即回到已保存的对话和当前分支。最近会话的草稿随原会话恢复。[操作说明](help/works/continue-editing.md#在同一个项目里接着做) · [桌面回归](../tests/agent-project-sources.cjs)
   - [ ] 跨领域依赖追踪（素材变更自动标记引用成品过期并支持一键重做）
     - [x] 项目可以核对 Agent 生成或修改成果前已读取的本地资料和当前版本，并从成果带入相关资料继续修改。[操作说明](help/works/continue-editing.md#项目搜索与交付记录) · [桌面回归](../tests/agent-project-sources.cjs)
     - [x] 项目详情汇总资料变更影响到的已追溯成果，可从列表带资料准备修订并逐项确认写入。[桌面回归](../tests/agent-project-sources.cjs)

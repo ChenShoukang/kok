@@ -317,18 +317,42 @@ function agentProjectBar(){
  const open=Kok.enabled('workspace')?`<button type="button" class="text-button" data-agent-open-project="${esc(project.id)}">${I18n.text('打开项目')}</button>`:'';
  return `<div class="agent-project agent-recovery" data-agent-project="${esc(project.id)}" style="grid-column:1/-1">${glyph('layers')}<span><b data-user-content>${esc(project.name||I18n.text('创作项目'))}</b>${project.goal?` · <small data-user-content>${esc(project.goal.slice(0,160))}</small>`:''}</span><small>${I18n.text('资料')} ${materials} · ${I18n.text('成果')} ${artifacts}</small>${open}<button type="button" class="icon-button" data-agent-project-clear aria-label="${I18n.text('清除项目')}" title="${I18n.text('清除项目')}">${svg('close')}</button></div>`;
 }
-async function openProject(projectId,{prompt='',reviewWrites=false}={}){
+async function agentProjectSessions(ids){
+ if(!agentAvailable()||!ids?.length)return [];
+ const sessions=new Map(agent.sessions.map(row=>[row.id,row]));
+ if(ids.includes(agent.sessionId))sessions.set(agent.sessionId,agentSnapshot());
+ if(ids.some(id=>!sessions.has(id))){
+  for(const row of await native('agentSessionList'))if(!sessions.has(row.id))sessions.set(row.id,row);
+ }
+ return ids.map(id=>sessions.get(id)).filter(Boolean)
+  .map(({id,title,updated})=>({id,title,updated}))
+  .sort((a,b)=>String(b.updated||'').localeCompare(String(a.updated||'')));
+}
+async function openProject(projectId,{prompt='',reviewWrites=false,sessionId=''}={}){
  if(!agentAvailable()){toast(I18n.text('创作项目需要在智能模式下继续。'),true);return false;}
- if(agent.job||agent.inputFlight){toast(I18n.text('请先停止当前任务。'),true);return false;}
+ if(agent.inputFlight||agent.job&&sessionId!==agent.sessionId){toast(I18n.text('请先停止当前任务。'),true);return false;}
  const session=agent.sessionId,epoch=agentArtifactEpoch;
+ const canOpen=()=>session===agent.sessionId&&epoch===agentArtifactEpoch&&agentAvailable()&&!agent.inputFlight&&(!agent.job||sessionId===session);
  const project=await agentProjectRecord(projectId);
- if(session!==agent.sessionId||epoch!==agentArtifactEpoch||!agentAvailable()||agent.job||agent.inputFlight)return false;
+ if(!canOpen())return false;
  if(!project){toast(I18n.text('找不到创作项目。'),true);return false;}
+ if(sessionId&&!project.sessions?.includes(sessionId)){toast(I18n.text('Agent 会话不存在。'),true);return false;}
+ let saved=agent.sessions.find(row=>row.id===sessionId);
+ if(sessionId&&sessionId!==session&&!saved){
+  const [meta]=await agentProjectSessions([sessionId]);
+  if(!canOpen())return false;
+  if(!meta){toast(I18n.text('Agent 会话不存在。'),true);return false;}
+  const view=await native('agentSessionProject',{sessionId});
+  if(!canOpen())return false;
+  const messages=agentProjectedMessages(view.messages);
+  if(!messages.length&&!view.artifacts?.length){toast(I18n.text('Agent 会话不存在。'),true);return false;}
+  saved={...meta,projectId,titleOverride:meta.title,messages,sessionArtifacts:view.artifacts,
+   history:messages.map(row=>({role:row.role==='user'?'user':'assistant',content:row.text}))};
+ }
  if(viewer?.open)await closeViewer();
- if(session!==agent.sessionId||epoch!==agentArtifactEpoch||!agentAvailable()||agent.job||agent.inputFlight)return false;
- // 继续创作 opens a fresh session so the project record (goal/requirements/materials/artifacts)
- // is the cross-session context; it never loads an unrelated old conversation.
- await agentNew();
+ if(!canOpen())return false;
+ if(sessionId!==session)await agentNew(sessionId,saved);
+ if(!agentAvailable()||sessionId&&agent.sessionId!==sessionId)return false;
  agent.project=agentProjectFromRecord(project);
  if(reviewWrites)agent.approvalPolicy='each';
  if(prompt){agent.draft=prompt;agent.intent='assist';agent.skill='';}
@@ -457,8 +481,8 @@ async function agentReloadPlugins(){
   toast(I18n.text('扩展包已重新加载'));
  }catch(error){fail(error);}
 }
-function agentRestore(id){
- const row=agent.sessions.find(s=>s.id===id);if(!row)return;
+function agentRestore(id,row=agent.sessions.find(s=>s.id===id)){
+ if(!row)return;
  agent.imageProject=/^[a-f0-9]{32}$/.test(row.imageProject?.id||'')?{id:row.imageProject.id,name:String(row.imageProject.name||'').slice(0,80)}:null;
  agent.videoProject=/^[a-f0-9]{32}$/.test(row.videoProject?.id||'')?{id:row.videoProject.id,name:String(row.videoProject.name||'').slice(0,80),generate:row.videoProject.generate===true,language:String(row.videoProject.language||'').slice(0,80),format:['srt','mp4'].includes(row.videoProject.format)?row.videoProject.format:''}:null;
  agent.sessionArtifacts=agentArtifactRows(row.sessionArtifacts);
@@ -472,8 +496,8 @@ function agentRestore(id){
  for(const key of ['reserveTokens','keepRecentTokens']){const n=Number(row[key]);agent[key]=Number.isFinite(n)&&n>=0&&n<=64000?Math.floor(n):AgentPlatformUi.defaults[key];}
  agent.intent=row.intent==='discuss'?'discuss':'assist';agent.usage=row.usage||null;agent.phase='';agent.queue=(row.queue||[]).filter(t=>typeof t==='string'&&t.trim()).map(t=>t.slice(0,2000)).slice(0,5);agent.queueOpen=!!agent.queue.length;
 }
-async function agentNew(id){
- if(agent.job||agent.inputFlight)return;agentSessionText();if(id)agentRestore(id);else{agent.sessionId=uid();agent.messages=[];agent.history=[];agent.draft='';agent.titleOverride='';agent.context=[];agent.scope='all';agent.usage=null;agent.lastScope='';agent.phase='';agent.queue=[];agent.watch='';agent.recovery=null;agent.handoff=null;}
+async function agentNew(id,row=id?agent.sessions.find(s=>s.id===id):null){
+ if(agent.job||agent.inputFlight)return;agentSessionText();if(id)agentRestore(id,row);else{agent.sessionId=uid();agent.messages=[];agent.history=[];agent.draft='';agent.titleOverride='';agent.context=[];agent.scope='all';agent.usage=null;agent.lastScope='';agent.phase='';agent.queue=[];agent.watch='';agent.recovery=null;agent.handoff=null;}
  if(!id){agent.imageProject=null;agent.videoProject=null;}
  agent.historyOpen=false;agent.historyQuery='';agent.queueOpen=!!agent.queue.length;agentHideSuggest();
  AgentArtifacts.reset();
@@ -1641,7 +1665,7 @@ async function startAgentUi({startup}){
  if(!state.isPrivate){for(const tool of Kok.catalog().tools){if(!tool.write&&!AGENT_READ.includes(tool.name))AGENT_READ.push(tool.name);AGENT_TOOLS[tool.name]||={icon:'info',label:tool.title||tool.name};}if(agent.loaded)await agentAttach();else await agentLoad();if(!agent.nativeSkillsLoaded)await agentLoadNativeSkills();if(!agent.pluginsLoaded)await agentLoadNativePlugins();if(!agentModelState.loaded)agentRefreshModel();}
  if(startup&&!location.search.includes('preview=')&&agentAvailable()&&state.route==='overview'&&(state.settings.startPage||'agent')==='agent'){state.route='agent';render();}
 }
-export const AgentUi=Object.freeze({state:agent,presence:agentPresence,available:agentAvailable,open:openAgent,openProject,attachItems:agentAttachItems,submit:agentAddInput,render:agentPaint,stop:stopAgent,save:agentSave,newSession:agentNew,scope:agentScope,updateScroll:agentUpdateScroll,tasks:agentTaskRecords,settings:agentSetupSettings,start:startAgentUi});
+export const AgentUi=Object.freeze({state:agent,presence:agentPresence,available:agentAvailable,open:openAgent,openProject,projectSessions:agentProjectSessions,attachItems:agentAttachItems,submit:agentAddInput,render:agentPaint,stop:stopAgent,save:agentSave,newSession:agentNew,scope:agentScope,updateScroll:agentUpdateScroll,tasks:agentTaskRecords,settings:agentSetupSettings,start:startAgentUi});
 // The legacy shell still needs one named adapter. Implementation helpers remain
 // module-private; there are no global agent/agentPaint/runAgent declarations.
 globalThis.AgentUi=AgentUi;
