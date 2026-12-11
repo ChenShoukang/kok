@@ -73,20 +73,68 @@ const statusText = status => ({
   unknown: t('版本待核对', 'Version unverified')
 })[status];
 
-function availableSources(rows) {
-  return rows.filter(row => row.available && byId(row.id))
-    .sort((a, b) => Number(b.status === 'changed') - Number(a.status === 'changed'));
+const sourceChanged = row => row.status === 'changed' || row.status === 'missing';
+
+function affectedArtifacts(sources) {
+  const dependents = new Map(), paths = new Map();
+  for (const [id, rows] of sources) {
+    if (rows.some(sourceChanged)) paths.set(id, []);
+    for (const source of rows) {
+      if (!sources.has(source.id)) continue;
+      if (!dependents.has(source.id)) dependents.set(source.id, []);
+      dependents.get(source.id).push({ id, source });
+    }
+  }
+  // Iterating the map also visits appended artifacts, in order of distance from a direct change.
+  for (const [id, path] of paths) {
+    for (const dependent of dependents.get(id) || []) {
+      if (!paths.has(dependent.id)) paths.set(dependent.id, [...path, dependent.source]);
+    }
+  }
+  return new Map([...paths.keys()].map(id => {
+    const rows = sources.get(id);
+    const indirect = rows.flatMap(row => {
+      const upstream = paths.get(row.id);
+      if (!upstream || sourceChanged(row) || upstream.some(source => source.id === id)) return [];
+      return [[...upstream, row]];
+    });
+    return [id, { rows, indirect }];
+  }));
 }
 
-async function reviseWithSources(project, artifact, rows, button) {
+function impactPathRows(artifact, paths) {
+  return paths.map(path => {
+    const names = [...path, artifact].map(source => esc(source.name)).join(' → ');
+    return `<li data-project-impact-via="${esc(path.at(-1).id)}">
+      <span data-user-content>${names}</span><small>${t('间接受影响', 'Indirect impact')}</small>
+    </li>`;
+  }).join('');
+}
+
+function availableSources(rows, indirect = []) {
+  const upstreamIds = new Set(indirect.map(path => path.at(-1).id));
+  const priority = row => sourceChanged(row) ? 2 : Number(upstreamIds.has(row.id));
+  return rows.filter(row => row.available && byId(row.id))
+    .sort((a, b) => priority(b) - priority(a));
+}
+
+async function reviseWithSources(project, artifact, rows, button, indirect = []) {
   if (button.disabled || !AgentUi.available()) return;
   if (AgentUi.state.job) { toast(I18n.text('请先停止当前任务。'), true); return; }
-  const sources = availableSources(rows);
+  const sources = availableSources(rows, indirect);
   if (!byId(artifact.id) || !sources.length) return;
   button.disabled = true;
-  const prompt = I18n.language === 'en'
-    ? `Compare “${artifact.name}” with the current source files. Show the affected parts and prepare targeted changes for review.`
-    : `请对照现有资料检查「${artifact.name}」，指出受影响的位置，并准备局部修改供我确认。`;
+  let prompt = t(
+    `请对照现有资料检查「${artifact.name}」，指出受影响的位置，只为这份成果准备局部修改供我确认。`,
+    `Compare “${artifact.name}” with the current sources. Show the affected parts and prepare targeted changes to this artifact for review.`
+  );
+  if (indirect.length) {
+    const upstream = indirect.map(path => path.at(-1).name);
+    prompt += t(
+      `\n上游成果${upstream.map(name => `「${name}」`).join('、')}也受到资料变更的影响，请先核对其当前内容。`,
+      `\nThe upstream artifacts ${upstream.map(name => `“${name}”`).join(', ')} are also affected by source changes. Check their current content first.`
+    );
+  }
   try {
     await closeSmall();
     if (await AgentUi.openProject(project.id, { prompt, reviewWrites: true })) AgentUi.attachItems([artifact.id, ...sources.map(row => row.id)]);
@@ -116,10 +164,10 @@ export function showProjectArtifactImpacts(project, panel, back) {
     const button = event.target.closest('[data-project-impact-revise],[data-project-impact-sources]');
     if (!button || !active() || !current) return;
     const id = button.dataset.projectImpactRevise || button.dataset.projectImpactSources;
-    const item = byId(id), rows = affected.get(id);
-    if (!item || !rows) return;
-    if (button.hasAttribute('data-project-impact-revise')) reviseWithSources(current, item, rows, button);
-    else openProjectArtifactSources(current, item, back).catch(fail);
+    const item = byId(id), impact = affected.get(id);
+    if (!item || !impact) return;
+    if (button.hasAttribute('data-project-impact-revise')) reviseWithSources(current, item, impact.rows, button, impact.indirect);
+    else openProjectArtifactSources(current, item, back, impact.indirect).catch(fail);
   };
   async function update(initial) {
     if (!active()) return;
@@ -135,20 +183,23 @@ export function showProjectArtifactImpacts(project, panel, back) {
       if (!current) { affected.clear(); panel.hidden = true; return; }
       const sources = await projectArtifactSources(current, (current.artifacts || []).filter(byId), active);
       if (!active() || queued) return;
-      affected = new Map([...sources].filter(([, rows]) => rows.some(row => row.status === 'changed' || row.status === 'missing')));
+      affected = affectedArtifacts(sources);
       if (!affected.size) {
         panel.innerHTML = status([...sources.values()].some(rows => rows.some(row => row.status === 'current'))
           ? t('已核对的成果资料版本一致。', 'Checked sources match their recorded versions.')
           : t('暂无可核对的成果来源记录。', 'No artifact source records are available to check.'));
         return;
       }
-      panel.innerHTML = heading + `<ul class="project-impact-list">${[...affected].map(([id, rows]) => {
+      panel.innerHTML = heading + `<ul class="project-impact-list">${[...affected].map(([id, { rows, indirect }]) => {
         const item = byId(id);
         if (!item) return '';
-        const changed = rows.filter(row => row.status === 'changed' || row.status === 'missing');
+        const changed = rows.filter(sourceChanged);
         return `<li data-project-affected-artifact="${esc(id)}">
           <strong data-user-content>${esc(item.name)}</strong>
-          <ul class="project-impact-sources">${changed.map(row => `<li><span data-user-content>${esc(row.name)}</span><small>${statusText(row.status)}</small></li>`).join('')}</ul>
+          <ul class="project-impact-sources">
+            ${changed.map(row => `<li><span data-user-content>${esc(row.name)}</span><small>${statusText(row.status)}</small></li>`).join('')}
+            ${impactPathRows(item, indirect)}
+          </ul>
           <div class="project-impact-actions">
             <button type="button" class="text-button" data-project-impact-sources="${esc(id)}">${t('查看来源', 'View sources')}</button>
             ${availableSources(rows).length ? `<button type="button" class="button secondary" data-project-impact-revise="${esc(id)}">${t('带资料继续修改', 'Revise with these sources')}</button>` : ''}
@@ -171,7 +222,7 @@ export function showProjectArtifactImpacts(project, panel, back) {
   void update(true);
 }
 
-export async function openProjectArtifactSources(project, artifact, back) {
+export async function openProjectArtifactSources(project, artifact, back, indirect = []) {
   showSmall(`<h2>${t('成果来源', 'Artifact sources')}</h2>
     <p class="dialog-description" data-user-content>${esc(artifact.name)}</p>
     <div data-project-artifact-source-list aria-live="polite"><p role="status">${t('正在核对创作记录…', 'Checking the creation record…')}</p></div>
@@ -193,7 +244,8 @@ export async function openProjectArtifactSources(project, artifact, back) {
       panel.textContent = t('这次创作没有可核对的本地资料读取记录。', 'This creation has no recorded local source reads to check.');
       return;
     }
-    panel.innerHTML = `<p class="dialog-description">${t('以下资料在本次生成或修改前已读取。', 'These sources were read before this artifact was created or revised.')}</p>
+    const paths = indirect.length ? `<ul class="project-impact-sources">${impactPathRows(artifact, indirect)}</ul>` : '';
+    panel.innerHTML = `${paths}<p class="dialog-description">${t('以下资料在本次生成或修改前已读取。', 'These sources were read before this artifact was created or revised.')}</p>
       <ul class="project-artifact-sources">${rows.map(row => `<li data-artifact-source-status="${row.status}">
         ${row.available ? `<button type="button" class="text-button" data-project-item="${esc(row.id)}" data-user-content>${esc(row.name)}</button>`
           : `<span data-user-content>${esc(row.name)}</span>`}
@@ -201,7 +253,7 @@ export async function openProjectArtifactSources(project, artifact, back) {
       </li>`).join('')}</ul>`;
     if (!availableSources(rows).length || !byId(artifact.id)) return;
     revise.hidden = false;
-    revise.onclick = () => active() && reviseWithSources(project, artifact, rows, revise);
+    revise.onclick = () => active() && reviseWithSources(project, artifact, rows, revise, indirect);
   } catch (error) {
     if (active()) panel.textContent = t('暂时无法核对成果来源。', 'Could not check the artifact sources.');
   }
