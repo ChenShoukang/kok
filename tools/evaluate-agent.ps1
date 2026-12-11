@@ -18,10 +18,10 @@ if(-not(Test-Path -LiteralPath (Join-Path $app 'runtime\research\business.mjs'))
 New-Item -ItemType Directory -Force -Path $roundRoot | Out-Null
 $probe=Join-Path $roundRoot 'probe'
 New-Item -ItemType Directory -Force -Path $probe | Out-Null
-foreach($file in Get-ChildItem -LiteralPath $app -File){if($file.Name -eq 'kok.exe' -or $file.Extension -eq '.dll' -or $file.Name -eq 'kok.exe.config'){Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $probe $file.Name) -Force}}
+foreach($file in Get-ChildItem -LiteralPath $app -File){if($file.Name -eq 'kok-agent.exe' -or $file.Extension -eq '.dll' -or $file.Name -eq 'kok-agent.exe.config'){Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $probe $file.Name) -Force}}
 $target=Join-Path $probe 'kok.Tests.exe'
 $compiler=Join-Path $projectRoot 'tools\roslyn\tasks\net472\csc.exe'
-$arguments=@('/nologo','/langversion:latest','/target:exe','/platform:x64','/utf8output',('/out:'+$target),('/reference:'+(Join-Path $probe 'kok.exe')),'/reference:System.dll','/reference:System.Core.dll','/reference:System.Net.Http.dll','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll',(Join-Path $projectRoot 'tests\AgentEvaluationRunner.cs'))
+$arguments=@('/nologo','/langversion:latest','/target:exe','/platform:x64','/utf8output',('/out:'+$target),('/reference:'+(Join-Path $probe 'kok-agent.exe')),'/reference:System.dll','/reference:System.Core.dll','/reference:System.Net.Http.dll','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll',(Join-Path $projectRoot 'tests\AgentEvaluationRunner.cs'))
 & $compiler $arguments
 if($LASTEXITCODE -ne 0){throw 'Evaluation runner compilation failed.'}
 $previous=@{};foreach($name in @('KOK_LIVE_AI','KOK_LIVE_MAX_REQUESTS','KOK_LIVE_LEDGER')){$previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}

@@ -9,7 +9,7 @@ assert.equal(researchLock.version,version);assert.equal(researchLock.packages[''
 const shell=JSON.parse(fs.readFileSync('shell/package.json')),shellLock=JSON.parse(fs.readFileSync('shell/package-lock.json'));
 assert.equal(shell.version,version,'The Electron app must match the release version');
 assert.equal(shellLock.version,version);assert.equal(shellLock.packages[''].version,version);
-for(const file of ['src/LegacyBridge.cs','src/McpTransport.cs','src/Program.cs'])assert(!/version\s*=\s*"?\d+\.\d+\.\d+/.test(fs.readFileSync(file,'utf8')),'Runtime version must use AppVersion: '+file);
+for(const file of ['src/NativeActions.cs','src/McpTransport.cs','src/ShellBridge.cs'])assert(!/version\s*=\s*"?\d+\.\d+\.\d+/.test(fs.readFileSync(file,'utf8')),'Runtime version must use AppVersion: '+file);
 const downloads=['README.md','README.en.md'].map(file=>{
   const readme=fs.readFileSync(file,'utf8'), match=readme.match(/kok-(\d+\.\d+\.\d+)-win-x64\.zip/);
   assert(match,file+' must name the public Windows ZIP');

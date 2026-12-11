@@ -9,15 +9,15 @@ release. Their license and notice texts, including Node.js third-party notices,
 are included beside the worker in `runtime/research/THIRD_PARTY_NOTICES.txt`.
 Dependency versions are pinned in [the research lockfile](runtime/research/package-lock.json).
 
-kok uses Microsoft.Web.WebView2 SDK version 1.0.4314.35 from the official
-NuGet package. Release bundles redistribute:
+Earlier WebView2 builds used Microsoft.Web.WebView2 SDK version 1.0.4314.35
+from the official NuGet package. Those archives redistributed:
 
 - Microsoft.Web.WebView2.Core.dll
 - Microsoft.Web.WebView2.WinForms.dll
 - WebView2Loader.dll (win-x64)
 
 These files are governed by the Microsoft WebView2 SDK license, **not** kok's
-MIT license. The original package license is included in binary bundles as
+MIT license. The original package license is included in those archives as
 `WEBVIEW2-LICENSE.txt`, and its NOTICE file as `WEBVIEW2-NOTICE.txt`.
 
 Package: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4314.35

@@ -14,7 +14,7 @@ namespace kok {
     // Windows AppContainer sandbox for user-approved commands and local MCP servers. The child token
     // has no capabilities (no network), no broad filesystem access and no user elevation; the host
     // grants the AppContainer package SID read/execute on the chosen executable and modify rights on
-    // the workspace only. The actual process creation happens in a trusted helper mode of kok.exe so
+    // the workspace only. The actual process creation happens in a trusted helper mode of kok-agent.exe so
     // the caller can keep ordinary redirected pipes, job-object timeouts and bounded output.
     internal static class OsSandbox {
         internal const string ProfileName = "kok.agent.sandbox.v1";
@@ -131,7 +131,7 @@ namespace kok {
         }
 
         internal static ProcessStartInfo HelperStart(string specFile) {
-            string helper = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "kok.exe");
+            string helper = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "kok-agent.exe");
             if (!File.Exists(helper)) throw new InvalidDataException("The sandbox helper executable is missing.");
             var start = new ProcessStartInfo { FileName = helper, Arguments = "--sandbox-exec " + Quote(specFile), WorkingDirectory = Path.GetDirectoryName(specFile), UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var key in start.EnvironmentVariables.Keys.Cast<string>().ToArray()) {

@@ -232,6 +232,7 @@ async function openItem(id,{play=true,keepQueue=false}={}){
  if(item.ext==='PDF'){try{await renderPdf(item);}catch(e){if(state.viewer?.id===item.id){$('#viewer-content').innerHTML=empty('PDF 暂时无法预览',e.message);fail(e);}}return;}
  try{const book=await native('read',{id});if(state.viewer?.id!==token)return;state.book=book;state.chapter=Math.min(item.chapter||0,book.chapters.length-1);renderReader(item.position||0);}catch(e){if(state.viewer?.id!==token)return;$('#viewer-content').innerHTML=`<div class="empty-state" style="height:100%;border:0">${svg('document')}<h3>用熟悉的应用，继续打开</h3><p>${esc(e.message)}</p><button class="button primary" data-native="openExternal" data-id="${item.id}">${svg('external')}使用系统应用打开</button></div>`;}
 }
+Kok.on('openItemRequested',({id,play})=>openItem(id,{play}),{normalOnly:true});
 function renderVideo(item){renderVideoWorkspace(item);}
 async function saveVideo(){if(video&&state.viewer&&Number.isFinite(video.duration)&&video.duration>0)await patch(state.viewer,{position:video.currentTime,progress:video.currentTime/video.duration});}
 function renderPhoto(){

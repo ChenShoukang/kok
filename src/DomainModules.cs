@@ -26,6 +26,6 @@ namespace kok {
  }
  public partial class MainWindow {
   internal static string[] MusicModuleNames(){return MusicActions;}internal static string[] TranslationModuleNames(){return DocumentTranslationActions;}internal static string[] SpeechModuleNames(){return SpeechActions;}internal static string[] EditingModuleNames(){return CreativeActions;}internal static string[] ReadingModuleNames(){return ReadingSessionActions;}
-  ModulePorts Ports(System.Windows.Forms.Form owner,PreviewWindow preview,Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs message){var ports=new ModulePorts();foreach(var group in DomainModules.Groups()){string key=group.Key;ports.Bind(key,(action,args)=>ExecuteLegacy(action,args,owner,preview,message));}return ports;}
+  ModulePorts Ports(System.Windows.Forms.Form owner){var ports=new ModulePorts();foreach(var group in DomainModules.Groups()){string key=group.Key;ports.Bind(key,(action,args)=>ExecuteNativeAction(action,args,owner));}return ports;}
  }
 }

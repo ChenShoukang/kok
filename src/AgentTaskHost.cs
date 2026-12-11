@@ -137,11 +137,11 @@ namespace kok {
                 }).ToArray();
             }catch(Exception error){RuntimeLog.Write("agent-session-artifacts-read",error);return new object[0];}
         }
-        static bool CanResume(AgentTaskState task){return !task.Terminal&&task.errorKind!="uncertain_external"&&task.errorKind!="uncertain_write"&&task.errorKind!="budget"&&!task.calls.Any(c=>c.tool=="mcp_call"&&c.status=="running")&&(task.requests<task.options.requestLimit||task.calls.Any(c=>c.status=="pending"));}
+        static bool CanResume(AgentTaskState task){return ResearchRuntime(task)&&!task.Terminal&&task.errorKind!="uncertain_external"&&task.errorKind!="uncertain_write"&&task.errorKind!="budget"&&!task.calls.Any(c=>c.tool=="mcp_call"&&c.status=="running")&&(task.requests<task.options.requestLimit||task.calls.Any(c=>c.status=="pending"));}
         static bool CanRespond(AgentTaskState task){
             int continued=task.events.Where(e=>e.kind=="task.continued").Select(e=>e.sequence).DefaultIfEmpty(0).Max();
             bool progressStopped=task.status=="partial"&&task.options.businessVersion>=1&&task.events.Any(e=>e.sequence>continued&&e.kind=="task.note"&&AgentTaskState.Get<string>(e.data,"category")=="progress"&&AgentTaskState.Get<string>(e.data,"action")=="stop");
-            return (task.status=="needs_input"||progressStopped)&&task.requests<task.options.requestLimit&&!task.cancelRequested&&!task.calls.Any(c=>c.status=="running"||c.status=="pending"||c.errorKind=="uncertain_external"||c.errorKind=="uncertain_write");
+            return ResearchRuntime(task)&&(task.status=="needs_input"||progressStopped)&&task.requests<task.options.requestLimit&&!task.cancelRequested&&!task.calls.Any(c=>c.status=="running"||c.status=="pending"||c.errorKind=="uncertain_external"||c.errorKind=="uncertain_write");
         }
         void CheckReview(AgentTaskState task){if(task.verification==null)return;var memory=task.events.LastOrDefault(e=>e.kind=="memory.recalled");if(memory!=null&&AgentTaskState.Get<string>(memory.data,"signature")!=MemorySignature(task)){(taskEngine!=null&&taskEngine.State==task?taskEngine:MakeEngine(task)).Emit("task.review_invalidated",new{reason="memory_changed"});return;}var evidence=new HashSet<string>(task.verification.checks.SelectMany(c=>c.evidence));if(task.calls.Any(c=>!AgentCognition.IsControl(c.tool)&&c.status=="done"&&(evidence.Contains(c.id)||AgentRules.WriteTools.Contains(c.tool)&&!AgentVideoProjectTools.IsCandidate(c.tool))&&!EvidenceCurrentFor(c,task)))(taskEngine!=null&&taskEngine.State==task?taskEngine:MakeEngine(task)).Emit("task.review_invalidated",new{reason="source_changed"});}
         object TaskSnapshot(AgentTaskState t){return taskEngine!=null&&taskEngine.State==t?taskEngine.ReadSnapshot(()=>ProjectSnapshot(t)):ProjectSnapshot(t);}
@@ -203,10 +203,7 @@ return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??
             if(action=="agentTaskPresence")return TaskPresence(id,a.ContainsKey("foreground")&&Convert.ToBoolean(a["foreground"]));
             if(action=="agentTaskCompact"){
                 if(taskEngine==null||taskEngine.State.id!=id||!taskEngine.IsRunning)throw new InvalidOperationException("任务运行中才能手动压缩。");
-                if(ResearchRuntime(taskEngine.State))throw new InvalidOperationException("研究内核按上下文长度自动压缩，当前不支持手动压缩。");
-                string instructions=StringArg(a,"instructions");if(instructions.Length>400)throw new InvalidDataException("任务设置无效。");
-                taskEngine.Emit("context.compact_requested",new{instructions=instructions});
-                return TaskSnapshot(taskEngine.State);
+                throw new InvalidOperationException("研究内核按上下文长度自动压缩，当前不支持手动压缩。");
             }
             if(action=="agentTaskList")return TaskJournal.List().Where(row=>String.IsNullOrEmpty(row.parentTaskId)).OrderByDescending(t=>t.updated,StringComparer.Ordinal).ToList();
             if(action=="agentTaskRead")return TaskSnapshot(LoadTask(id));
@@ -225,11 +222,12 @@ return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??
                 o.vision=translations.VisionEnabled;o.searchEndpoint=translations.SearchEndpoint;
                 o.kernelVersion=3;o.workspaceVersion=0;o.artifactReviewVersion=3;o.businessVersion=0;o.businessEnvironment=null;
                 o.requirementsVersion=0;o.requirementUpdates=new List<Dictionary<string,object>>();
-                if(String.IsNullOrEmpty(o.runtime)||o.runtime=="auto")o.runtime=Environment.GetEnvironmentVariable("KOK_AGENT_RUNTIME")=="native"||o.protocol=="json"?"native":"research";
-                if(!new[]{"native","research","deepagents"}.Contains(o.runtime))throw new InvalidDataException("任务运行时无效。");
-                if(ResearchRuntime(new AgentTaskState{options=o})&&!AgentResearchKernel.Available(appDir))throw new InvalidDataException("研究内核运行组件缺失，请完整解压新版安装包。");
+                if(!String.IsNullOrEmpty(o.runtime)&&!new[]{"auto","native","research","deepagents"}.Contains(o.runtime))throw new InvalidDataException("任务运行时无效。");
+                o.runtime="research";
+                if(!AgentResearchKernel.Available(appDir))throw new InvalidDataException("研究内核运行组件缺失，请完整解压新版安装包。");
                 if(o.contextTokens<8000||o.contextTokens>128000||o.allowedTools!=null&&(o.allowedTools.Count>100||o.allowedTools.Any(n=>!AgentRules.Tools.Any(t=>t.Name==n))))throw new InvalidDataException("任务工具或上下文设置无效。");
                 if(!AgentJournal.ValidId(o.sessionId)||String.IsNullOrWhiteSpace(o.goal)||o.goal.Length>2000||o.instruction==null||o.instruction.Length>800||o.requestLimit<1||o.requestLimit>AgentRules.MaxRounds||!new[]{6000,14000,24000,48000,64000}.Contains(o.budget)||!new[]{"assist","discuss"}.Contains(o.intent)||!new[]{"auto","json","tools"}.Contains(o.protocol))throw new InvalidDataException("任务设置无效。");
+                o.protocol="tools";
                 AgentService.ValidateCompactionOptions(o);
                 if(o.skillsIndex!=null&&o.skillsIndex.Length>20000)throw new InvalidDataException("任务设置无效。");
                 o.costLimit=AgentNumber(a,"costLimit",0,10000);o.inputRate=AgentNumber(a,"inputRate",0,10000);o.outputRate=AgentNumber(a,"outputRate",0,10000);if(o.costLimit>0&&(o.inputRate<=0||o.outputRate<=0))throw new InvalidDataException("请填写输入与输出单价后启用费用上限。");
@@ -265,12 +263,10 @@ return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??
                 // marked so a later task.adjusted can re-derive both delivery and tools (#12/#13).
                 o.delivery=new AgentDeliveryRequirement();
                 PrepareContinuation(o);
-                if(ResearchRuntime(new AgentTaskState{options=o})){
-                    o.requirementsVersion=1;
-                    AgentBusinessCore.Prepare(o,normalLibrary,appDir);var plan=AgentBusinessCore.Plan(o,null);
-                    o.continuationTaskId=plan.context.taskId;o.continuationGoal=plan.context.goal;o.continuationDomain=plan.context.domain;o.continuationFiles=plan.context.files;
-                    if(plan.coding&&AgentExecution.Configured(normalLibrary))o.workspaceVersion=1;
-                }else if(AgentExecution.Configured(normalLibrary)&&AgentWorkspaceTools.Coding(AgentContinuation.Actions(o))&&!(o.scope.mode=="selected"&&o.scope.ids!=null&&o.scope.ids.Count>0))o.workspaceVersion=1;
+                o.requirementsVersion=1;
+                AgentBusinessCore.Prepare(o,normalLibrary,appDir);var plan=AgentBusinessCore.Plan(o,null);
+                o.continuationTaskId=plan.context.taskId;o.continuationGoal=plan.context.goal;o.continuationDomain=plan.context.domain;o.continuationFiles=plan.context.files;
+                if(plan.coding&&AgentExecution.Configured(normalLibrary))o.workspaceVersion=1;
                 PrepareDelivery(o);
                 if(o.allowedTools==null){o.allowedTools=AgentToolProfiles.ForTask(o,normalLibrary);o.allowedToolsAuto=true;}
                 SessionStore.Ensure(o.sessionId,SessionTitleFrom(o.goal));

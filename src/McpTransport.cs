@@ -34,7 +34,7 @@ namespace kok {
     var sandboxArgs=new List<string>(args??new List<string>());
     if(Path.GetFileName(executable).Equals("node.exe",StringComparison.OrdinalIgnoreCase)&&!sandboxArgs.Any(a=>String.Equals(a,"--preserve-symlinks-main",StringComparison.OrdinalIgnoreCase))){sandboxArgs.Insert(0,"--preserve-symlinks-main");sandboxArgs.Insert(1,"--preserve-symlinks");}
     sandboxSpec=OsSandbox.WriteSpec(Path.GetFullPath(executable),sandboxArgs,start.WorkingDirectory);
-    var helper=new ProcessStartInfo{FileName=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"kok.exe"),Arguments="--sandbox-exec "+Quote(sandboxSpec),WorkingDirectory=start.WorkingDirectory,UseShellExecute=false,CreateNoWindow=true};
+    var helper=new ProcessStartInfo{FileName=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"kok-agent.exe"),Arguments="--sandbox-exec "+Quote(sandboxSpec),WorkingDirectory=start.WorkingDirectory,UseShellExecute=false,CreateNoWindow=true};
     helper.EnvironmentVariables.Clear();foreach(System.Collections.DictionaryEntry pair in start.EnvironmentVariables)helper.EnvironmentVariables[Convert.ToString(pair.Key)]=Convert.ToString(pair.Value);
     start=helper;
    }

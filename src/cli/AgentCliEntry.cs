@@ -1,15 +1,16 @@
 using System;
 
 namespace kok {
-    // Console-subsystem launcher for the headless Agent CLI. A /target:winexe host is not
-    // waited on by cmd/PowerShell, so scripts and CI should call kok-agent.exe to get a
-    // real process exit code and a stable stdout/stderr stream. It forwards to the same
-    // AgentHeadless entry point used by `kok.exe agent ...`.
+    // Console entry point for Electron's native helper and the headless Agent CLI.
     public static class AgentCliEntry {
         [STAThread]
         public static int Main(string[] args) {
             if(args==null||args.Length==0)return AgentHeadless.Run(new[]{"agent","--help"});
             if(args[0]=="--bridge")return ShellBridge.Run(args);
+            if(args.Length==2&&args[0]=="--render-ppt-job")return PresentationRenderer.RunWorker(args[1]);
+            if(args.Length>=2&&args[0]=="--sandbox-exec")return OsSandbox.RunHelper(args[1]);
+            if(Array.IndexOf(args,"--mcp")>=0){McpAccessHost.Run(args);return 0;}
+            if(args[0]=="agent")return AgentHeadless.Run(args);
             var full=new string[args.Length+1];
             full[0]="agent";
             Array.Copy(args,0,full,1,args.Length);

@@ -2,7 +2,10 @@ param(
     [string[]]$Suites = @('ui', 'works-navigation', 'agent-home-layout', 'agent-reviews', 'agent-evidence', 'agent-vision', 'agent-browser', 'spreadsheet', 'spreadsheet-links', 'image-projects', 'image-agent'),
     [string]$AuditDirectory,
     [string]$MediaToolsDirectory,
-    [string]$Executable
+    [string]$Executable,
+    [string]$LegacyProjectHelper,
+    [string]$LargeMediaFile,
+    [string]$RealFilesFolder
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
@@ -25,9 +28,20 @@ foreach ($suite in $Suites) {
     if ($suite -eq 'agent-home-layout' -or $suite -eq 'works-navigation') { $preferences.Remove('startPage') }
     $database = @{ version = 1; items = @(); settings = $preferences; collections = @(); fonts = @(); watchFolders = @(); ignoredAutoPaths = @() }
     [IO.File]::WriteAllText((Join-Path $profile 'library.json'), ($database | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+    if ($suite -eq 'agent-legacy-project') {
+        if (!$LegacyProjectHelper) { throw 'Pass -LegacyProjectHelper with the kok-agent.exe from an earlier build.' }
+        $legacyHelper = (Resolve-Path -LiteralPath $LegacyProjectHelper).Path
+        if ($legacyHelper -eq $bridgeExe) { throw 'The old project must be created by an earlier helper.' }
+        & node (Join-Path $projectRoot 'tests\agent-legacy-project.cjs') --seed $profile $legacyHelper
+        if ($LASTEXITCODE -ne 0) { throw 'Legacy project preparation failed.' }
+    }
     if ($suite -in @('agent-weekly-report-skill', 'agent-weekly-report-template')) {
         & node (Join-Path $projectRoot ('tests\' + $suite + '.cjs')) --prepare $profile
         if ($LASTEXITCODE -ne 0) { throw 'Weekly report skill fixture preparation failed.' }
+    }
+    if ($suite -in @('agent-live-quality', 'agent-live-samples')) {
+        if ($env:KOK_LIVE_AI -ne '1' -or !$env:KOK_LIVE_CONFIG) { throw 'Explicit live evaluation source configuration is required.' }
+        Copy-Item -LiteralPath $env:KOK_LIVE_CONFIG -Destination (Join-Path $profile 'ai-settings.json')
     }
     if ($suite -eq 'video-projects') {
         $mediaFolder = if ($MediaToolsDirectory) { [IO.Path]::GetFullPath($MediaToolsDirectory) } else {
@@ -40,12 +54,10 @@ foreach ($suite in $Suites) {
         [IO.File]::WriteAllText((Join-Path $profile 'downloads.json'), (@{ffmpegFolder=$mediaFolder} | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
     }
 
-    $previousAgentRuntime = $env:KOK_AGENT_RUNTIME
     $previousCdpEndpoint = $env:KOK_TEST_CDP_ENDPOINT
     $previousFixtureRuntime = $env:KOK_TEST_RUNTIME
     $previousWebFixture = $env:KOK_TEST_ALLOW_LOOPBACK_WEB
     if ($suite -eq 'agent-web') { $env:KOK_TEST_ALLOW_LOOPBACK_WEB = '1' }
-    $env:KOK_AGENT_RUNTIME = if ($suite -in @('agent-research', 'agent-foundation', 'agent-coding', 'agent-browser', 'agent-web', 'agent-reviews', 'agent-evidence', 'agent-vision', 'agent-requirements', 'agent-requirement-change', 'agent-project-sources', 'spreadsheet', 'spreadsheet-links', 'image-agent', 'video-projects')) { 'research' } else { 'native' }
     $chromiumProfile = Join-Path $profile 'chromium'
     $portFile = Join-Path $chromiumProfile 'DevToolsActivePort'
     $arguments = @('--remote-debugging-port=0', ('--user-data-dir="' + $chromiumProfile + '"'))
@@ -71,13 +83,21 @@ foreach ($suite in $Suites) {
         if (-not $ready) { throw "Electron window did not expose app.kok.local for suite: $suite" }
         Push-Location $projectRoot
         try {
-            & node ('tests/' + $suite + '.cjs')
+            $fixtureArgs = @()
+            if ($suite -eq 'large-media') {
+                if (!$LargeMediaFile) { throw 'Large-media checks require -LargeMediaFile.' }
+                $fixtureArgs = @($LargeMediaFile)
+            }
+            if ($suite -eq 'real-files') {
+                if (!$RealFilesFolder) { throw 'Real-file checks require -RealFilesFolder.' }
+                $fixtureArgs = @($RealFilesFolder)
+            }
+            & node ('tests/' + $suite + '.cjs') @fixtureArgs
             $code = $LASTEXITCODE
         } finally { Pop-Location }
         if ($code -ne 0) { throw "Electron suite failed: $suite" }
         Write-Output ("ELECTRON SUITE PASS: " + $suite)
     } finally {
-        $env:KOK_AGENT_RUNTIME = $previousAgentRuntime
         $env:KOK_TEST_CDP_ENDPOINT = $previousCdpEndpoint
         $env:KOK_TEST_RUNTIME = $previousFixtureRuntime
         $env:KOK_TEST_ALLOW_LOOPBACK_WEB = $previousWebFixture

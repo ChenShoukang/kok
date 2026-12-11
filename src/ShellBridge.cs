@@ -8,9 +8,7 @@ using System.Collections.Generic;
 using System.Windows.Forms;
 
 namespace kok {
-    // Headless JSONL stdio bridge for the Electron shell (strangler-fig migration).
-    // Hosts MainWindow's library, modules, jobs and AgentService on an STA WinForms loop
-    // without loading WebView2, forwarding every ModuleRegistry action over stdin/stdout.
+    // Headless JSONL bridge for Electron. The STA loop owns native dialogs and module actions.
     public static class ShellBridge {
         public static int Run(string[] args) {
             try { Console.InputEncoding = new UTF8Encoding(false); } catch { }
@@ -20,7 +18,7 @@ namespace kok {
             Application.SetCompatibleTextRenderingDefault(false);
             try {
                 ShellAgentTools.Configure(Environment.GetEnvironmentVariable("KOK_SHELL_AGENT_TOOLS"));
-                using (var host = new MainWindow(args, bridgeMode: true)) {
+                using (var host = new MainWindow(args)) {
                     host.RunBridgeLoop();
                 }
                 return 0;
@@ -36,7 +34,6 @@ namespace kok {
     }
 
     public partial class MainWindow {
-        readonly bool bridgeMode;
         readonly object bridgeOutGate = new object();
         TextWriter bridgeOut;
         ShellAgentTools shellTools;
@@ -182,8 +179,6 @@ namespace kok {
                     library.RequireAiMode();
                 }
                 var context = CreateModuleContext(this);
-                context.Ports = Ports(this, null, null);
-                context.Legacy = (name, args) => ExecuteLegacy(name, args, this, null, null);
                 object result = await ModuleRegistry.Builtins.Dispatch(context, action, a);
                 BridgeWrite(new { requestId = requestId, result = result });
                 if (action == "settings" || action == "setAppMode") Notify("previewPreferencesChanged", new { policyChanged = action == "setAppMode" });

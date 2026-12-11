@@ -489,7 +489,7 @@ function agentRestore(id,row=agent.sessions.find(s=>s.id===id)){
  for(const key of ['draft','collection','skill','lastScope'])agent[key]=String(row[key]||'');
  agent.titleOverride=String(row.titleOverride||'').slice(0,64);
  if(!row.projectId||agent.project?.id!==row.projectId)agent.project=row.projectId?{id:String(row.projectId),name:String(row.projectName||'').slice(0,100),goal:String(row.projectGoal||'').slice(0,300),requirements:'',status:'active',members:[],artifacts:[],sessions:[]}:null;
- agent.watch=row.taskId||'';agent.recovery=null;agent.handoff=row.handoff||null;agent.protocol=['auto','tools','json'].includes(row.protocol)?row.protocol:'auto';agent.sessionId=row.id;agent.messages=AgentModel.storedMessages(row.messages||[]);agent.messages.forEach(m=>{if(m.nativeCall)m.undo=agentNativeUndo(m);else if(m.undoChanges)m.undo=()=>agentApply(m.undoChanges);else if(m.undoCreated)m.undo=()=>native('agentUndoCreated',m.undoCreated);});agent.context=(row.context||[]).filter(id=>byId(id)).slice(0,24);agent.history=row.history||[];agent.scope=['all','selected','collection'].includes(row.scope)?row.scope:'all';agent.budget=[6000,14000,24000,48000,64000].includes(row.budget)?row.budget:14000;
+ agent.watch=row.taskId||'';agent.recovery=null;agent.handoff=row.handoff||null;agent.protocol='tools';agent.sessionId=row.id;agent.messages=AgentModel.storedMessages(row.messages||[]);agent.messages.forEach(m=>{if(m.nativeCall)m.undo=agentNativeUndo(m);else if(m.undoChanges)m.undo=()=>agentApply(m.undoChanges);else if(m.undoCreated)m.undo=()=>native('agentUndoCreated',m.undoCreated);});agent.context=(row.context||[]).filter(id=>byId(id)).slice(0,24);agent.history=row.history||[];agent.scope=['all','selected','collection'].includes(row.scope)?row.scope:'all';agent.budget=[6000,14000,24000,48000,64000].includes(row.budget)?row.budget:14000;
  for(const key of ['requestLimit','costLimit','inputRate','outputRate']){const n=Number(row[key]);agent[key]=Number.isFinite(n)&&n>=0&&n<=10000?n:(key==='requestLimit'?6:0);}agent.requestLimit=Math.max(1,Math.min(24,Math.floor(agent.requestLimit)));
  for(const key of ['approvalPolicy','semanticCompression','contextTokens','useMemory','allowDelegation','allowSandbox','allowedTools'])agent[key]=row[key]??AgentPlatformUi.defaults[key];
  // Compaction tuning is opt-in per session; 0 means auto on both the UI and the host side.
@@ -537,13 +537,6 @@ async function agentForkMessage(entryId,sourceRows=null){
  if(agent.project?.id)await agentRefreshProject();
  toast(I18n.text('已从这条消息分叉，继续输入会走这条分支'));
  await agentSave();
-}
-// Manual compaction only changes native state: the engine consumes the request at the next safe
-// boundary, and the returned snapshot is applied like any other task read. Rejections surface via fail().
-async function agentCompactRequest(){
- const job=agent.job;if(!job?.id||agent.inputFlight||!agentAvailable())return;
- try{const snap=await native('agentTaskCompact',{taskId:job.id});if(agent.job!==job)return;agentApplySnapshot(snap);}
- catch(error){fail(error);}
 }
 // M1-3: in-place branch tree. The dialog renders native session entries in pre-order with the active
 // leaf marker; switching rebuilds the visible transcript from the native projection so the next task
@@ -958,7 +951,7 @@ function agentContextUsageView(){
  const percent=Number.isFinite(Number(usage.percent))?Number(usage.percent):window?Math.round(1000*tokens/window)/10:0;
  const source=usage.source==='usage'?'usage':'estimate';
  const last=usage.lastCompaction&&typeof usage.lastCompaction==='object'?usage.lastCompaction:null;
- return `<div class="agent-context-usage" data-source="${source}"><span class="agent-context-bar" aria-hidden="true"><i style="width:${Math.min(100,Math.max(0,percent))}%"></i></span><span class="agent-context-meter" title="${esc(I18n.text('上下文用量'))}">${I18n.text('上下文')} ${tokens}/${window} · ${percent}%</span><span class="agent-context-source" data-source="${source}" title="${esc(I18n.text(source==='usage'?'来自服务商的实际用量':'未获得实际用量，按结构估算'))}">${I18n.text(source==='usage'?'实测':'估算')}</span>${agent.job&&!['research','deepagents'].includes(agent.recovery?.options?.runtime)?`<button type="button" class="text-button" data-agent-compact title="${esc(I18n.text('压缩上下文'))}" aria-label="${esc(I18n.text('压缩上下文'))}">${I18n.text('压缩上下文')}</button>`:''}${last?`<details class="agent-context-summary"><summary>${I18n.text('上下文摘要 · ')}${esc(agentCompactReason(last.reason))}${last.current===false?' · '+I18n.text('已失效'):''}</summary><p class="agent-context-untrusted">${I18n.text('以下为不可信摘要，仅供参考，不代表当前授权；以宿主回执为准。')}</p><pre data-user-content>${esc(String(last.summary||''))}</pre></details>`:''}</div>`;
+ return `<div class="agent-context-usage" data-source="${source}"><span class="agent-context-bar" aria-hidden="true"><i style="width:${Math.min(100,Math.max(0,percent))}%"></i></span><span class="agent-context-meter" title="${esc(I18n.text('上下文用量'))}">${I18n.text('上下文')} ${tokens}/${window} · ${percent}%</span><span class="agent-context-source" data-source="${source}" title="${esc(I18n.text(source==='usage'?'来自服务商的实际用量':'未获得实际用量，按结构估算'))}">${I18n.text(source==='usage'?'实测':'估算')}</span>${last?`<details class="agent-context-summary"><summary>${I18n.text('上下文摘要 · ')}${esc(agentCompactReason(last.reason))}${last.current===false?' · '+I18n.text('已失效'):''}</summary><p class="agent-context-untrusted">${I18n.text('以下为不可信摘要，仅供参考，不代表当前授权；以宿主回执为准。')}</p><pre data-user-content>${esc(String(last.summary||''))}</pre></details>`:''}</div>`;
 }
 // M2: cache-hit share for the usage footnote. Hidden when the provider reported no cached input
 // tokens (or an unknown input total); never estimate a percentage from zero/unknown data.
@@ -984,7 +977,7 @@ function agentView(){
   ${scope.mode==='selected'&&agent.scope!=='selected'?`<small class="agent-advanced-hint">${I18n.text('已选资料优先，范围按所选执行。')}</small>`:''}
   <div class="agent-advanced-row"><label class="agent-advanced-field"><span>${I18n.text('任务方式')}</span><select id="agent-intent" aria-label="${I18n.text('任务方式')}" ${busy?'disabled':''}><option value="assist" ${agent.intent==='assist'?'selected':''}>${I18n.text('协作修改')}</option><option value="discuss" ${agent.intent==='discuss'?'selected':''}>${I18n.text('仅讨论')}</option></select></label><label class="agent-advanced-field"><span>${I18n.text('技能')}</span><select id="agent-skill" aria-label="${I18n.text('技能')}" ${busy?'disabled':''}><option value="auto" ${agent.skill==='auto'?'selected':''}>${I18n.text('自动选择技能')}</option><option value="" ${!agent.skill?'selected':''}>${I18n.text('不使用技能')}</option>${skills.map(s=>`<option value="${esc(s.name)}" ${agent.skill===s.name?'selected':''}>${esc(I18n.text(s.title||s.name))}</option>`).join('')}${discoveredSkills.length?`<optgroup label="${esc(I18n.text('已发现的技能'))}">${discoveredSkills.map(s=>`<option value="${esc(s.name)}" title="${esc(s.description||'')}" ${agent.skill===s.name?'selected':''}>${esc(s.name)}</option>`).join('')}</optgroup>`:''}</select></label><button type="button" class="text-button" data-agent-skills-refresh aria-label="${I18n.text('刷新技能')}" title="${I18n.text('刷新技能')}" ${busy?'disabled':''}>${I18n.text('刷新技能')}</button><button type="button" class="text-button" data-agent-plugins aria-label="${I18n.text('扩展包')}" title="${I18n.text('扩展包')}" ${busy?'disabled':''}>${I18n.text('扩展包')}</button></div>
   <div class="agent-advanced-row"><label class="agent-advanced-field"><span>${I18n.text('用量')}</span><select id="agent-budget" aria-label="${I18n.text('用量')}" ${busy?'disabled':''}>${[[6000,'省用量'],[14000,'均衡'],[24000,'更多上下文'],[48000,'长任务'],[64000,'超长任务']].map(([v,l])=>`<option value="${v}" ${agent.budget===v?'selected':''}>${I18n.text(l)}</option>`).join('')}</select></label><button type="button" class="text-button" data-agent-limits aria-expanded="${agent.options}" ${busy?'disabled':''}>${I18n.text('用量设置')}</button></div>
-  <div class="agent-limits" ${agent.options?'':'hidden'}><label>${I18n.text('调用协议')}<select id="agent-protocol" ${busy?'disabled':''}>${[['auto','自动'],['tools','原生工具调用'],['json','兼容 JSON']].map(([v,l])=>`<option value="${v}" ${agent.protocol===v?'selected':''}>${I18n.text(l)}</option>`).join('')}</select></label>${[['requestLimit','请求上限',1,24,1],['inputRate','每百万输入 token 单价',0,10000,'any'],['outputRate','每百万输出 token 单价',0,10000,'any'],['costLimit','本次费用上限',0,10000,'any']].map(([k,l,min,max,step])=>`<label>${I18n.text(l)}<input data-agent-limit="${k}" type="number" min="${min}" max="${max}" step="${step}" value="${agent[k]}" ${busy?'disabled':''}></label>`).join('')}<small>${I18n.text('单价与额度使用同一货币，0 表示关闭费用限制；按保守额度拦截下一轮，实际费用以服务商为准。')}</small></div>
+  <div class="agent-limits" ${agent.options?'':'hidden'}>${[['requestLimit','请求上限',1,24,1],['inputRate','每百万输入 token 单价',0,10000,'any'],['outputRate','每百万输出 token 单价',0,10000,'any'],['costLimit','本次费用上限',0,10000,'any']].map(([k,l,min,max,step])=>`<label>${I18n.text(l)}<input data-agent-limit="${k}" type="number" min="${min}" max="${max}" step="${step}" value="${agent[k]}" ${busy?'disabled':''}></label>`).join('')}<small>${I18n.text('单价与额度使用同一货币，0 表示关闭费用限制；按保守额度拦截下一轮，实际费用以服务商为准。')}</small></div>
  ${Kok.enabled('mcp')?`<div class="agent-tools-row"><button type="button" class="text-button" data-mcp-settings>${I18n.text('外部工具 MCP')}</button></div>`:''}</div></details>`;
  return `<section class="agent-page${empty?' is-empty':''}${agent.historyOpen?' has-history':''}${AgentArtifacts.active?' has-artifacts':''}" style="${piSplitStyle()}">${agentHistoryView()}<div class="agent-main">
  <div class="agent-toolbar">
@@ -1473,7 +1466,6 @@ document.addEventListener('click',event=>{
  const t=event.target;
  if(!t.closest('.agent-composer'))agentHideSuggest();
  if(t.closest('[data-agent-fork]')){agentForkMessage(t.closest('[data-agent-fork]').dataset.agentFork).catch(fail);return;}
- if(t.closest('[data-agent-compact]')){agentCompactRequest().catch(fail);return;}
  if(t.closest('[data-agent-skills-refresh]')){agentReloadSkills().catch(fail);return;}
  if(t.closest('[data-agent-plugins]')){agentOpenPlugins();return;}
  if(t.closest('[data-agent-tree]')){agentOpenTree().catch(fail);return;}
@@ -1552,8 +1544,7 @@ document.addEventListener('input',event=>{if(event.target.id==='agent-input'){ag
 document.addEventListener('toggle',event=>{if(!event.target?.isConnected)return;if(event.target.id==='agent-advanced')agent.advancedOpen=!!event.target.open;if(event.target.matches('.agent-queued'))agent.queueOpen=!!event.target.open;},true);
 window.addEventListener('resize',()=>{if(state.route==='agent')agentSyncInput();});
 document.addEventListener('change',event=>{
- const t=event.target;if(agent.job||!t.matches('#agent-protocol,#agent-intent,#agent-budget,#agent-skill,#agent-scope,#agent-collection,[data-agent-limit]'))return;
- if(t.id==='agent-protocol')agent.protocol=t.value;
+ const t=event.target;if(agent.job||!t.matches('#agent-intent,#agent-budget,#agent-skill,#agent-scope,#agent-collection,[data-agent-limit]'))return;
  if(t.id==='agent-intent')agent.intent=t.value==='discuss'?'discuss':'assist';
  if(t.id==='agent-budget')agent.budget=Number(t.value);
  if(t.id==='agent-skill')agent.skill=t.value;

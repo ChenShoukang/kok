@@ -289,8 +289,8 @@ namespace kok {
                 token.ThrowIfCancellationRequested();ValidateTask(t);int wait=AgentRetry.Delay(failure,attempt);RequestEvent(engine,"request.retry_scheduled",new{requestId,attempt=attempt+2,delayMs=wait,kind=failure.kind,httpStatus=failure.httpStatus});engine.Emit("task.phase",new{phase="等待重试"});await Task.Delay(wait,token);ValidateTask(t);engine.Emit("task.phase",new{phase="生成方案"});
             }
         }
-        async Task<AgentModelTurn> RunTaskModel(AgentTaskEngine engine,CancellationToken token){
-            return ResearchRuntime(engine.State)?await RunResearchModel(engine,token):await RunLegacyTaskModel(engine,token);
+        Task<AgentModelTurn> RunTaskModel(AgentTaskEngine engine,CancellationToken token){
+            return RunResearchModel(engine,token);
         }
         void ValidateMcpTurn(AgentModelTurn turn,AgentTaskState task){
             var problems=new string[turn.reply.actions.Count];

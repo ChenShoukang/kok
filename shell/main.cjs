@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const { app, BrowserWindow, dialog, ipcMain, net, protocol, session, utilityProcess } = require('electron');
 const { BridgeClient } = require('./bridge-client.cjs');
 const { spreadsheetRead } = require('./executors.cjs');
@@ -289,6 +291,13 @@ ipcMain.on('kok:postMessage', async (event, payload) => {
       return;
     }
     let result = await bridge.call(action, args);
+    if (action === 'openRestoredKnowledge') {
+      const launchArgs = app.isPackaged ? [] : [__dirname];
+      const child = spawn(process.execPath, [...launchArgs, '--data-dir', result.dataDir], { detached: true, stdio: 'ignore', windowsHide: true });
+      await once(child, 'spawn');
+      child.unref();
+      result = { opened: true };
+    }
     if (action === 'diagnostics' && result && typeof result === 'object') {
       const win = BrowserWindow.fromWebContents(event.sender);
       result = {

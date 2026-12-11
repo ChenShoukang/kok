@@ -11,7 +11,7 @@ kok 是 Windows 桌面应用，解压已发布的 ZIP 即可运行，不需要�
 | 桌面内核 | 公开版 v0.16.2 使用系统 WebView2。v0.17.0 本地候选附 Electron |
 | 可选组件 | FFmpeg / FFprobe（音视频导出）、本地语音识别引擎、系统 OCR（扫描件文字） |
 
-v0.16.x 旧包和依赖 WebView2 的功能使用 Microsoft 的 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+v0.16.x 旧包使用 Microsoft 的 WebView2 Runtime。v0.17.0 开发版使用随包的 Electron。[WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
 
 ## 下载并运行
 

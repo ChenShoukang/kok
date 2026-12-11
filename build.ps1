@@ -24,15 +24,6 @@ if (-not (Test-Path (Join-Path $root 'ui\vendor\pdfjs\pdf.mjs')) -or -not(Test-P
     & node (Join-Path $root 'tools\vendor.cjs')
     if ($LASTEXITCODE -ne 0) { throw 'PDF.js asset preparation failed.' }
 }
-$version = '1.0.4314.35'
-$sdk = Join-Path $root 'tools\webview2'
-if (-not (Test-Path (Join-Path $sdk 'lib\net462\Microsoft.Web.WebView2.Core.dll'))) {
-    $archive = Join-Path $root 'tools\webview2.zip'
-    New-Item -ItemType Directory -Force (Join-Path $root 'tools') | Out-Null
-    Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg" -OutFile $archive
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '90778DEB1B77E36292828B4B5833C9255C27533F40E0DDD55891AE718944EDC4') { throw 'WebView2 SDK checksum mismatch.' }
-    Expand-Archive -LiteralPath $archive -DestinationPath $sdk -Force
-}
 if (-not (Test-Path (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll'))) { throw '.NET Framework 4.8 x64 is required to build kok.' }
 # Roslyn from NuGet runs on .NET Framework 4.7.2+ and still emits net48 assemblies; the in-box csc.exe stops at C# 5.
 $roslynVersion = '5.9.0'
@@ -46,15 +37,13 @@ if (-not (Test-Path $compiler)) {
 }
 $out = Join-Path $root 'dist\kok'
 New-Item -ItemType Directory -Force $out | Out-Null
-$core = Join-Path $sdk 'lib\net462\Microsoft.Web.WebView2.Core.dll'
-$forms = Join-Path $sdk 'lib\net462\Microsoft.Web.WebView2.WinForms.dll'
 & (Join-Path $root 'tools\prepare-media.ps1')
 & (Join-Path $root 'tools\prepare-agent.ps1')
 & (Join-Path $root 'tools\prepare-research-runtime.ps1')
 & (Join-Path $root 'tools\prepare-pdfium.ps1')
 $tagLibrary=Join-Path $root 'tools\media-source\TagLibSharp.dll'
 $agentLibraries=@((Get-Content -LiteralPath (Join-Path $root 'tools\agent-dependencies.json') -Raw | ConvertFrom-Json) | ForEach-Object {Join-Path $root ('tools\agent-source\lib\'+$_.id+'.dll')})
-$references = @('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Web.Extensions.dll','System.Xml.dll','System.Xml.Linq.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Net.Http.dll','System.Security.dll',$core,$forms)
+$references = @('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Web.Extensions.dll','System.Xml.dll','System.Xml.Linq.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Net.Http.dll','System.Security.dll')
 $wpf = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\WPF'
 $references += (Join-Path $wpf 'UIAutomationClient.dll'),(Join-Path $wpf 'UIAutomationTypes.dll')
 $facade=Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL\netstandard\v4.0_2.0.0.0__cc7b13ffcd2ddd51\netstandard.dll'
@@ -62,22 +51,21 @@ if(-not(Test-Path -LiteralPath $facade)){throw '.NET Framework 4.8 netstandard s
 $references += $facade
 $references += $agentLibraries
 $references += $tagLibrary
-$arguments = @('/nologo','/langversion:latest','/nullable:disable','/target:winexe','/platform:x64','/optimize+','/utf8output',('/out:' + (Join-Path $out 'kok.exe')))
+$arguments = @('/nologo','/langversion:latest','/nullable:disable','/target:exe','/platform:x64','/optimize+','/utf8output',('/out:' + (Join-Path $out 'kok-agent.exe')))
 if (Test-Path (Join-Path $root 'ui\kok.ico')) { $arguments += '/win32icon:' + (Join-Path $root 'ui\kok.ico') }
 foreach ($reference in $references) { $arguments += '/reference:' + $reference }
 $arguments += Get-ChildItem (Join-Path $root 'src\*.cs') | ForEach-Object { $_.FullName }
+$arguments += Join-Path $root 'src\cli\AgentCliEntry.cs'
 & $compiler $arguments
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
-# Console-subsystem CLI launcher so scripts/CI get real exit codes and a stable stdout stream.
-$cliArguments = @('/nologo','/langversion:latest','/nullable:disable','/target:exe','/platform:x64','/optimize+','/utf8output',('/out:' + (Join-Path $out 'kok-agent.exe')),('/reference:' + (Join-Path $out 'kok.exe')))
-& $compiler $cliArguments (Join-Path $root 'src\cli\AgentCliEntry.cs')
-if ($LASTEXITCODE -ne 0) { throw 'CLI compilation failed.' }
-Copy-Item $core,$forms -Destination $out -Force
+foreach ($name in @('kok.exe','kok.exe.config','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WEBVIEW2-LICENSE.txt','WEBVIEW2-NOTICE.txt')) {
+    $obsolete = Join-Path $out $name
+    if (Test-Path -LiteralPath $obsolete -PathType Leaf) { Remove-Item -LiteralPath $obsolete -Force }
+}
 Copy-Item $tagLibrary -Destination $out -Force
 Copy-Item -LiteralPath (Join-Path $root 'tools\sqlite\sqlite3.dll') -Destination $out -Force
 Copy-Item -LiteralPath (Join-Path $root 'tools\pdfium-source\pdfium.dll') -Destination $out -Force
 Copy-Item $agentLibraries -Destination $out -Force
-Copy-Item (Join-Path $sdk 'runtimes\win-x64\native\WebView2Loader.dll') -Destination $out -Force
 & (Join-Path $root 'tools\copy-runtime-ui.ps1') -Destination (Join-Path $out 'ui')
 # Remove only known, byte-identical original TTFs left by older local builds.
 foreach($font in (Get-Content -LiteralPath (Join-Path $fontRoot 'manifest.json') -Raw | ConvertFrom-Json).files){
@@ -88,13 +76,11 @@ foreach($font in (Get-Content -LiteralPath (Join-Path $fontRoot 'manifest.json')
 }
 if (Test-Path (Join-Path $root 'samples')) { Copy-Item (Join-Path $root 'samples') -Destination $out -Recurse -Force }
 if (Test-Path (Join-Path $root 'docs')) { Copy-Item (Join-Path $root 'docs') -Destination $out -Recurse -Force }
-Copy-Item (Join-Path $root 'src\kok.exe.config') -Destination (Join-Path $out 'kok.exe.config') -Force
+Copy-Item (Join-Path $root 'src\kok-agent.exe.config') -Destination (Join-Path $out 'kok-agent.exe.config') -Force
 foreach ($name in @('README.md','README.en.md','ROADMAP.md','ROADMAP.en.md','CHANGELOG.md','CHANGELOG.en.md','SECURITY.md','SECURITY.en.md','LICENSE','THIRD_PARTY_NOTICES.md','SUPPORT.md','CODE_OF_CONDUCT.md','CONTRIBUTING.md')) { if (Test-Path (Join-Path $root $name)) { Copy-Item (Join-Path $root $name) -Destination $out -Force } }
-if (Test-Path (Join-Path $sdk 'LICENSE.txt')) { Copy-Item (Join-Path $sdk 'LICENSE.txt') -Destination (Join-Path $out 'WEBVIEW2-LICENSE.txt') -Force }
-if (Test-Path (Join-Path $sdk 'NOTICE.txt')) { Copy-Item (Join-Path $sdk 'NOTICE.txt') -Destination (Join-Path $out 'WEBVIEW2-NOTICE.txt') -Force }
 if ($Test) {
     $testExe = Join-Path $out 'kok.Tests.exe'
-    $testArgs = @('/nologo','/target:exe','/platform:x64','/utf8output',('/out:'+$testExe),('/reference:'+(Join-Path $out 'kok.exe')))
+    $testArgs = @('/nologo','/target:exe','/platform:x64','/utf8output',('/out:'+$testExe),('/reference:'+(Join-Path $out 'kok-agent.exe')))
     foreach ($reference in $references) { $testArgs += '/reference:' + $reference }
     $testArgs += Join-Path $root 'tests\NativeTests.cs'
     $testArgs += Join-Path $root 'tests\TranslationTests.cs'
@@ -115,10 +101,6 @@ if ($Test) {
     $testArgs += Join-Path $root 'tests\AgentScheduleTests.cs'
     $testArgs += Join-Path $root 'tests\AgentMemoryTests.cs'
     $testArgs += Join-Path $root 'tests\OsSandboxTests.cs'
-    $testArgs += Join-Path $root 'tests\AgentOrchestrationTests.cs'
-    $testArgs += Join-Path $root 'tests\AgentKernelTests.cs'
-    $testArgs += Join-Path $root 'tests\AgentHeadlessTests.cs'
-    $testArgs += Join-Path $root 'tests\AgentPlatformTests.cs'
     $testArgs += Join-Path $root 'tests\AgentReliability090Tests.cs'
     $testArgs += Join-Path $root 'tests\AgentScopeV012Tests.cs'
     $testArgs += Join-Path $root 'tests\AgentReadingV012Tests.cs'
@@ -147,8 +129,8 @@ if ($Test) {
     $testArgs += Join-Path $root 'tests\SessionPersistenceTests.cs'
     & $compiler $testArgs
     if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
-    Copy-Item (Join-Path $root 'src\kok.exe.config') -Destination ($testExe+'.config') -Force
+    Copy-Item (Join-Path $root 'src\kok-agent.exe.config') -Destination ($testExe+'.config') -Force
     & $testExe
     if ($LASTEXITCODE -ne 0) { throw 'Native tests failed.' }
 }
-Write-Output "Built: $out\kok.exe"
+Write-Output "Built: $out\kok-agent.exe"

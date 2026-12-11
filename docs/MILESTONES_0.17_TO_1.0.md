@@ -26,7 +26,7 @@
   - [x] Electron 45.5.0 承载现有 `ui/` + `preload` 兼容桥（`window.kokWebview` shim）+ headless C# JSON-RPC 后台进程（`kok-agent.exe --bridge`）
   - [x] Agent 研究内核迁入 Electron 常驻 `utilityProcess`（`runtime/research/src/daemon.ts` -> `daemon.mjs`，环回 TCP + 随机令牌，免去按任务冷启动 Node）
   - [x] 补齐退出前会话落盘（`bridge.saveSession`）、视频无边框全屏切换、一键开发/测试脚本（`npm run dev:electron` / `npm run test:electron`）
-  - [x] 资料库、阅读（EPUB/DOCX/PDF）、音视频播放（含 HTTP 206 分段流）、翻译与 Agent 报告/PPT 任务在 Electron 新壳通过 8 组桌面端回归；旧 WebView2 入口仍保持完整可用作为回退
+  - [x] 资料库、阅读（EPUB/DOCX/PDF）、音视频播放（含 HTTP 206 分段流）、翻译与 Agent 报告/PPT 任务在 Electron 新壳通过 8 组桌面端回归。当时的 WebView2 回退入口已在 M7 退役。
 - [x] **M2 · v0.17.0 表格与数据**
   - [x] TS 执行器读写 XLSX/CSV，使用 IronCalc 重算，本地查看器支持切换工作表和按值或公式筛选
   - [x] 表格 Agent 工具接入逐次审批、文件版本与撤销，迁移 `AgentCalculator`
@@ -87,7 +87,8 @@
     - [x] 从项目内成果的来源记录追踪间接影响，显示经过的上游成果。修订上游后，仍可逐份确认修改引用其旧版的成果。[桌面回归](../tests/agent-project-sources.cjs)
   - [x] 保存、查看、编辑及清除个人交付偏好，项目详情标出继承来源。桌面回归核对另一个项目继承该偏好、项目约定覆盖与清除后的状态。[桌面回归](../tests/agent-workflow.cjs)
   - [ ] 统一已验证领域的项目、变更预览与成果入口
-  - [ ] 迁完剩余 `Agent*.cs`，删除 `AgentLegacyRuntime`、`LegacyBridge` 与旧 WebView2 入口
+  - [x] 退役旧 C# 模型循环和 WebView2 桌面入口。新任务统一由 Deep Agents 和 LangGraph 执行。用上一版 C# Agent 创建的一个项目验收，Electron 重开原会话、在同一项目续做并逐项确认两处修改。[桌面回归](../tests/agent-legacy-project.cjs)
+  - [ ] 继续将任务状态和审批编排从 Windows 助手迁到 TypeScript
 - [ ] **M8 · v1.0 正式版准备**
   - [ ] 旧版 SQLite、加密日志与 DPAPI 凭据迁移至 Electron `safeStorage`
   - [ ] 全领域 40 题单轮真实评测与原始结果报告

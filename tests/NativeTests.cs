@@ -12,8 +12,6 @@ class Tests {
     static void Entry(ZipArchive zip,string path,string content) { using(var writer=new StreamWriter(zip.CreateEntry(path).Open(),new UTF8Encoding(false))) writer.Write(content); }
     static int Main(string[] args) {
         if(args.Length>0&&args[0]=="--command-job-fixture"){System.Threading.Thread.Sleep(Int32.Parse(args[1]));if(args.Length>3)File.WriteAllText(args[3],"fixture-artifact");Console.WriteLine("job-fixture-ok");return Int32.Parse(args[2]);}
-        string previousRuntime=Environment.GetEnvironmentVariable("KOK_AGENT_RUNTIME");
-        Environment.SetEnvironmentVariable("KOK_AGENT_RUNTIME","native"); // Existing fixtures exercise the compatibility runtime; research fixtures opt in explicitly.
         string temp=Path.Combine(Path.GetTempPath(),"kok-tests-"+Guid.NewGuid().ToString("N")); Directory.CreateDirectory(temp);
         try {
             string text=Path.Combine(temp,"中文书名.txt"); File.WriteAllText(text,"第一章\n\n你好，世界。",new UTF8Encoding(true));
@@ -47,15 +45,7 @@ class Tests {
             var book=Library.ReadBook(new kok.Entry{path=epub,name="test"});
             Check(book.title=="小书"&&book.chapters.Count==2&&book.chapters[0].title=="第一章","EPUB follows spine reading order");
             Check(!book.chapters[0].text.Contains("BAD_SCRIPT")&&!book.chapters[0].text.Contains("evil.invalid"),"EPUB is text-only and excludes scripts and remote resources");
-            long s,e;
-            Check(MainWindow.TryRange("bytes=10-19",100,out s,out e)&&s==10&&e==19,"closed byte range");
-            Check(MainWindow.TryRange("bytes=90-",100,out s,out e)&&s==90&&e==99,"open byte range");
-            Check(MainWindow.TryRange("bytes=-20",100,out s,out e)&&s==80&&e==99,"suffix byte range");
-            Check(MainWindow.TryRange("bytes=90-999",100,out s,out e)&&e==99,"range clips to file size");
-            Check(MainWindow.TryRange("bytes=5368709243-",8310418589L,out s,out e)&&s==5368709243L&&e==8310418588L,"movie byte ranges retain 64-bit offsets beyond 4 GiB");
-            Check(!MainWindow.TryRange("bytes=100-",100,out s,out e)&&!MainWindow.TryRange("bytes=20-10",100,out s,out e)&&!MainWindow.TryRange("bytes=0-1,4-5",100,out s,out e)&&!MainWindow.TryRange("bytes=0-",0,out s,out e),"invalid ranges rejected");
             RuntimeLog.Configure(Path.Combine(temp,"diagnostics"));RuntimeLog.Write("test-error",new InvalidOperationException("PRIVATE_SECRET_NOT_FOR_LOGGING"));string diagnostics=File.ReadAllText(RuntimeLog.FilePath);Check(diagnostics.Contains("InvalidOperationException")&&!diagnostics.Contains("PRIVATE_SECRET_NOT_FOR_LOGGING"),"diagnostic errors include type and exclude exception messages that could contain secrets");
-            using(var stream=new SliceStream(new MemoryStream(new byte[]{0,1,2,3,4,5}),2,3)) { var bytes=new byte[10]; Check(stream.Read(bytes,0,10)==3&&bytes.Take(3).SequenceEqual(new byte[]{2,3,4})&&stream.Read(bytes,0,1)==0,"stream view does not read past range"); stream.Seek(-1,SeekOrigin.End); Check(stream.ReadByte()==4,"range stream supports seek"); }
             lib.Import(new[]{docx},null);var editable=lib.Db.items.First(x=>x.path==docx);
             var marks=new[]{new Annotation{id="mark1",style="highlight",text="Hello",note="我的想法",chapter=0,start=0,end=5,page=0}};
             lib.Update(editable.id,new Dictionary<string,object>{{"annotations",marks},{"chapterTexts",new Dictionary<string,string>{{"0","Hello 文档：新增文字"}}},{"collection","工作资料"}});
@@ -115,10 +105,6 @@ class Tests {
             AgentScheduleTests.Run(Path.Combine(temp,"agent-schedules"),Check);
             AgentMemoryTests.Run(Path.Combine(temp,"agent-memory"),Check);
             OsSandboxTests.Run(Path.Combine(temp,"os-sandbox"),Check);
-            AgentOrchestrationTests.Run(Path.Combine(temp,"agent-orchestration"),Check);
-            AgentKernelTests.Run(Path.Combine(temp,"agent-kernel"),Check);
-            AgentHeadlessTests.Run(Path.Combine(temp,"agent-headless"),Check);
-            AgentPlatformTests.Run(Path.Combine(temp,"agent-platform"),Check);
             AgentReliability090Tests.Run(Path.Combine(temp,"agent-090"),Check);
             AgentScopeV012Tests.Run(Path.Combine(temp,"agent-scope-v012"),Check);
             AgentReadingV012Tests.Run(Path.Combine(temp,"agent-reading-v012"),Check);
@@ -148,6 +134,6 @@ class Tests {
             Check(rejected&&File.ReadAllText(lib.StoragePath)=="bad sqlite","corrupt database preserved and reported");
             Console.WriteLine(count+" tests passed.");return 0;
         } catch(Exception ex) { Console.Error.WriteLine(ex);return 1; }
-        finally { Environment.SetEnvironmentVariable("KOK_AGENT_RUNTIME",previousRuntime);Directory.Delete(temp,true); }
+        finally { Directory.Delete(temp,true); }
     }
 }
