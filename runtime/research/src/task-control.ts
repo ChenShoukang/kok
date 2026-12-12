@@ -10,6 +10,7 @@ const lifecycle = z.object({
 const call = z.object({
   id: text, tool: text, status: text, error: text.nullish(), errorKind: text.nullish(), retryable: z.boolean(),
   steering: z.number().int(), attempt: z.number().int().optional(),
+  repairFor: text.nullish(), canReadFromStart: z.boolean().optional(), shell: z.boolean().optional(),
   readOnly: z.boolean().optional(), serial: z.boolean().optional(), approvedRequirement: z.boolean().optional(),
   approval: z.enum(['normal', 'requirements', 'spreadsheet', 'image', 'video', 'external']).optional(),
   targets: z.array(text).optional(), targetsInScope: z.boolean().optional(),
@@ -84,6 +85,15 @@ const uncertainWrite = () => fail('uncertain_write', '上次写入结果尚未�
 const externalPending = (calls: Call[]) => calls.some(call => call.tool === 'mcp_call' && call.status === 'running');
 const uncertain = (calls: Call[]) => calls.find(call => call.status === 'failed' && ['uncertain_external', 'uncertain_write'].includes(call.errorKind ?? ''));
 
+const external = new Set(['mcp_call','delegate_task','delegate_parallel','run_code','start_command_job','render_presentation','web_search','fetch_url']);
+function approvalGroup(call: Call) {
+  if (call.tool === 'propose_task_spec') return 'requirements';
+  if (['create_spreadsheet','edit_spreadsheet','recalculate_sheet'].includes(call.tool)) return 'spreadsheet';
+  if (call.tool === 'edit_image_project') return 'image';
+  if (['read_video_project','edit_video_subtitle','transcribe_video_project','apply_video_subtitles','translate_video_subtitles','export_video_project'].includes(call.tool)) return 'video';
+  if (call.shell || external.has(call.tool)) return 'external';
+  return call.approval ?? 'normal';
+}
 function approval(command: Extract<Input, { operation: 'approval' }>) {
   const { call, review, batch, grant, automatic } = command;
   if (!command.active || !call || call.status !== 'pending') {
@@ -97,7 +107,7 @@ function approval(command: Extract<Input, { operation: 'approval' }>) {
   if (batch || grant || automatic) {
     if (review.project) return fail('approval', '项目中的修改需要逐项确认。');
     if (review.planned || review.approvalPolicy === 'each') return fail('approval', '请逐项确认修改。');
-    switch (call.approval) {
+    switch (approvalGroup(call)) {
       case 'requirements': return fail('approval', '需求变更需要单独确认。');
       case 'spreadsheet': return fail('approval', '表格修改需要单独确认。');
       case 'image': return fail('approval', '海报修改需要单独确认。');
@@ -110,7 +120,7 @@ function approval(command: Extract<Input, { operation: 'approval' }>) {
   }
   const permit = automatic ? matchingGrant(review, call) : undefined;
   if (automatic && !permit) return { action: 'wait' };
-  const approval = call.approval === 'requirements' ? 'individual_requirements' :
+  const approval = approvalGroup(call) === 'requirements' ? 'individual_requirements' :
     automatic ? 'task_grant' : batch ? 'batch' : 'individual';
   return { action: 'apply', approval, grantId: permit?.id, targets: grant ? call.targets : undefined };
 }
@@ -145,6 +155,13 @@ function next(command: Extract<Input, { operation: 'next' }>) {
     return automatic ? { action: 'approve', id: automatic.id } : { action: 'wait', waitingForUser: true };
   }
   if (!command.forced && command.steer) return { action: 'steer', id: command.steer };
+  // One same-source fallback per user instruction. Never route around policy or replay a write.
+  const last = calls.at(-1);
+  if (last?.canReadFromStart && last.tool === 'read_document' && last.readOnly && last.status === 'failed' &&
+      last.errorKind === 'validation' && last.steering === review.steering && !command.steer && !command.completion &&
+      command.requests < command.requestLimit && !calls.some(c=>c.steering===review.steering &&
+        (c.repairFor || c.status==='skipped' || c.status==='undone' || c.status==='failed' && c!==last)))
+    return { action:'repair_read', id:last.id };
   if (!command.forced && command.completion) {
     return command.follow ? { action: 'follow', id: command.follow } : { action: 'finish', outcome: command.completion };
   }

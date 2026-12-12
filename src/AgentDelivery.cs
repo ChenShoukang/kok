@@ -32,12 +32,6 @@ namespace kok {
     }
 
     internal static class AgentDeliveryRules {
-        internal static readonly string[] ArtifactTools={"create_document","create_presentation","copy_presentation"};
-        internal static readonly string[] EditTools={"replace_document_text","edit_presentation"};
-        internal static readonly string[] ReadBackTools={"read_items","read_document","read_presentation"};
-
-        const RegexOptions Opt=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant;
-
         // Derive the host-verifiable requirement from the CURRENT task contract (review #1-#4, #6, #9, #10).
         internal static AgentDeliveryRequirement Derive(AgentTaskOptions o){return Derive(o,null);}
         internal static AgentDeliveryRequirement Derive(AgentTaskOptions o,IEnumerable<string> adjustments){
@@ -90,18 +84,6 @@ namespace kok {
             }
         }
 
-        // Kept for callers that only need the page count; the ordered parsing lives in AgentTaskIntent.
-        internal static int RequestedPages(string text){return AgentTaskIntent.RequestedPages(text);}
-
-        internal static string UnitName(AgentMeasureUnit unit){
-            switch(unit){
-                case AgentMeasureUnit.Characters:return "字符";
-                case AgentMeasureUnit.Words:return "英文单词";
-                case AgentMeasureUnit.Hanzi:return "汉字";
-                default:return "汉字";
-            }
-        }
-
         // Body length in Chinese characters after removing Markdown markers (legacy meter, unit=Hanzi).
         internal static int MeasuredChars(string text){return MeasuredLength(text,AgentMeasureUnit.Hanzi);}
 
@@ -145,15 +127,6 @@ namespace kok {
             return value;
         }
 
-        internal static string RangeText(AgentDeliveryRequirement requirement){
-            if(requirement==null)return "";
-            string unit=UnitName(requirement.lengthUnit);
-            if(requirement.minChars>0&&requirement.maxChars>0)return requirement.minChars+"-"+requirement.maxChars+" 个"+unit;
-            if(requirement.minChars>0)return "不少于 "+requirement.minChars+" 个"+unit;
-            if(requirement.maxChars>0)return "不超过 "+requirement.maxChars+" 个"+unit;
-            return "";
-        }
-
         internal static object GuidanceContext(AgentTaskOptions o){
             return new{o.videoExportFormat,o.videoTranslationLanguage,o.videoSubtitleGeneration,
                 videoProject=AgentVideoProjectTools.Target(o)!="",imageProject=AgentImageProjectTools.Target(o)!="",
@@ -171,20 +144,6 @@ namespace kok {
                 o.legacyGuidance=AgentBusinessCore.Invoke<string>("delivery_guidance",input);
                 o.legacyGuidanceKey=key;return o.legacyGuidance;
             }
-        }
-
-        internal static string ArtifactToolHint(AgentDeliveryRequirement requirement){
-            if(requirement==null)return "create_document";
-            if(requirement.requiresDocumentArtifact&&requirement.requiresPresentationArtifact)return "create_document/create_presentation";
-            if(requirement.requiresPresentationArtifact)return "create_presentation";
-            return requirement.artifactIsPresentation?"create_presentation":"create_document";
-        }
-        internal static string ArtifactTypeText(AgentDeliveryRequirement requirement){
-            if(requirement==null)return "成果";
-            if(requirement.requiresDocumentArtifact&&requirement.requiresPresentationArtifact)return "文档与演示文稿";
-            if(requirement.requiresPresentationArtifact)return "演示文稿";
-            if(requirement.requiresDocumentArtifact)return "文档";
-            return requirement.artifactIsPresentation?"演示文稿":"文档";
         }
     }
 

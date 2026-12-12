@@ -34,6 +34,7 @@ namespace kok {
     }
     public class AgentHandoff {public string taskId,eventId,note;public List<string> callIds=new List<string>(),ids=new List<string>();}
     public class AgentCall {
+        public string repairFor;
         public string childTaskId;public string id,providerId,turnId,tool,why,status="queued",error="",errorKind="",resultEventId,stamp,externalStamp;
         public Dictionary<string,object> args=new Dictionary<string,object>(),result;
         public List<AgentChange> changes;public string beforeText,afterText,documentSignature,documentBeforeStamp,bindingSignature,projectSignature;
@@ -42,6 +43,7 @@ namespace kok {
     public class AgentDialogue {public string id,role,text,turnId,requestId;public int sequence;public bool meta,interrupted;public List<string> sourceIds=new List<string>();}
     public class AgentInput {public string id,text,mode,status="queued",created,turnId;}
     public class AgentTaskState {
+        public bool automaticPlan;
         public string id,status="created",error="",errorKind="",phase="",protocol="json";public bool retryable,needsModel=true,modelDone,estimated,cancelRequested,lastUsageEstimated,contextRecovered,compactRequested;public string compactInstructions="";
         public AgentTaskOptions options;public int sequence,requests,round,inputTokens,outputTokens,cachedTokens,repairs,steerVersion,replySteering,lastUsageSequence,lastUsageInputTokens,lastUsageOutputTokens;
         public int RequirementRevision {get{return options==null||options.requirementUpdates==null?0:options.requirementUpdates.Count;}}
@@ -178,7 +180,7 @@ namespace kok {
                 case "task.created":options=Get<AgentTaskOptions>(d,"options");protocol=Get<string>(d,"protocol");dialogue.Add(new AgentDialogue{id=e.id,role="user",text=options.goal,sequence=e.sequence});break;
                 case "task.running":if(legacy){status="running";error="";errorKind="";retryable=false;}break;
                 case "task.phase":if(legacy)phase=Get<string>(d,"phase");break;
-                case "task.plan":plan=Get<List<AgentPlanStep>>(d,"steps");planSteering=Get<int>(d,"steering");planInvalidation="";verification=null;break;
+                case "task.plan":plan=Get<List<AgentPlanStep>>(d,"steps");automaticPlan=Get<bool>(d,"automatic");planSteering=Get<int>(d,"steering");planInvalidation="";verification=null;break;
                 case "task.verified":verification=Get<AgentVerification>(d,"verification");reviewInvalidation="";break;
                 case "task.review_invalidated":InvalidateReview(Get<string>(d,"reason"),legacy);break;
                 case "context.compacted":checkpoint=Get<AgentContextCheckpoint>(d,"checkpoint");compactRequested=false;compactInstructions="";break;

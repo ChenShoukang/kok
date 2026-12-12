@@ -31,10 +31,6 @@ namespace kok {
             "task.cancel_requested","task.cancelled","task.completed","task.continued","task.adjusted",
             "task.requirements_updated","task.review_invalidated","tool.undone"
         });
-        static readonly HashSet<string> ExternalApprovals=new HashSet<string>(new[]{
-            "mcp_call","delegate_task","delegate_parallel","run_code","start_command_job","render_presentation","web_search","fetch_url"
-        });
-
         static AgentExecutionState Lifecycle(AgentTaskState task){
             return new AgentExecutionState{status=task.status,phase=task.phase??"",error=task.error??"",errorKind=task.errorKind??"",
                 retryable=task.retryable,cancelRequested=task.cancelRequested};
@@ -57,22 +53,17 @@ namespace kok {
                 child=!String.IsNullOrEmpty(task.options.parentTaskId),foreground,steering=task.steerVersion,grants=task.grants};
         }
 
-        static string ApprovalGroup(string tool){
-            if(tool=="propose_task_spec")return "requirements";
-            if(SpreadsheetTools.IsWrite(tool))return "spreadsheet";
-            if(tool==AgentImageProjectTools.Edit)return "image";
-            if(AgentVideoProjectTools.IsTool(tool))return "video";
-            return ShellAgentTools.Contains(tool)||ExternalApprovals.Contains(tool)?"external":"normal";
-        }
-
         static object Call(AgentTaskState task,AgentCall call,bool includeReview=false,bool recover=false){
             if(call==null)return null;
             var targets=includeReview?AgentApproval.Targets(call):new List<string>();
             return new{id=call.id??"",tool=call.tool??"",status=call.status??"",call.error,call.errorKind,call.retryable,call.steering,call.attempt,
                 readOnly=AgentRules.ReadTools.Contains(call.tool),
+                call.repairFor,canReadFromStart=call.status=="failed"&&call.tool=="read_document"&&call.attempt==1&&call.error=="文档原文偏移超出范围。"&&
+                    AgentTaskState.Get<int>(call.args,"offset")>0&&task.InScope(ModuleContext.Text(call.args,"id"))&&
+                    task.options.allowedTools!=null&&task.options.allowedTools.Contains("read_items"),
                 serial=call.status=="queued"&&AgentRules.Tools.Any(tool=>tool.Name==call.tool&&tool.Mode=="serial"),
                 approvedRequirement=recover&&call.status=="running"&&call.tool=="propose_task_spec"&&AgentRequirementUpdates.IndividuallyApproved(task,call),
-                approval=includeReview?ApprovalGroup(call.tool):"normal",targets,targetsInScope=targets.All(task.InScope)};
+                shell=includeReview&&ShellAgentTools.Contains(call.tool),targets,targetsInScope=targets.All(task.InScope)};
         }
 
         internal static AgentTaskStep Approval(AgentTaskState task,AgentCall call,bool active,bool approve,bool batch,bool grant,bool automatic,bool foreground){

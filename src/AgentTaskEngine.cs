@@ -176,6 +176,12 @@ namespace kok {
                             }
                             continue;
                         case "retry_read":Emit("tool.retry",new{callId=step.id});continue;
+                        case "repair_read":{
+                            var failed=State.calls.First(c=>c.id==step.id);
+                            var action=new AgentAction{tool="read_items",args=new Dictionary<string,object>{{"ids",new[]{ModuleContext.Text(failed.args,"id")}}},why="原文读取范围无效，从同一份资料的开头重新读取。"};
+                            var back=prepare(State,action,failed.turnId,null);
+                            back.hostGenerated=true;back.repairFor=failed.id;Emit("tool.proposed",new{call=back});continue;
+                        }
                         case "approve":await Decide(step.id,true,automatic:true);continue;
                         case "wait":await Wait(pending);continue;
                         case "steer":if(ConsumeInput(State,"steer",step.id))forcedRequest=true;continue;

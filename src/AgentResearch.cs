@@ -32,7 +32,7 @@ namespace kok {
         internal static bool ResearchRuntime(AgentTaskState state){return state!=null&&state.options!=null&&(state.options.runtime=="research"||state.options.runtime=="deepagents");}
         object ResearchToolResult(AgentTaskState task,AgentCall call){
             string id=call.result!=null&&call.result.ContainsKey("id")?Convert.ToString(call.result["id"]):"";
-            var reads=task.calls.Where(c=>c.hostGenerated&&c.status=="done"&&c.sequence>call.sequence&&c.sources!=null&&c.sources.ContainsKey(id)&&EvidenceCurrentFor(c,task)).Select(c=>new{kok_call_id=c.id,result=c.result}).ToArray();
+            var reads=task.calls.Where(c=>c.hostGenerated&&c.status=="done"&&c.sequence>call.sequence&&(c.repairFor==call.id||c.sources.ContainsKey(id))&&EvidenceCurrentFor(c,task)).Select(c=>new{kok_call_id=c.id,c.tool,result=c.result}).ToArray();
             var result=AgentVideoProjectTools.IsCandidate(call.tool)&&call.result!=null
                 ?call.result.Where(pair=>pair.Key!="recognizedTrack"&&pair.Key!="translatedTrack").ToDictionary(pair=>pair.Key,pair=>pair.Value):call.result;
             return new{kok_call_id=call.id,call.tool,status=call.status,result,error=call.error,errorKind=call.errorKind,hostReadBacks=reads};
@@ -76,10 +76,12 @@ namespace kok {
                 input["deferredTools"]=AgentBusinessCore.Plan(o,task.adjustments).deferred.Except(loaded).ToArray();
             }
             if(checkpoint!=null)input["resumeTools"]=(AgentTaskState.Get<List<AgentResearchCall>>(checkpoint,"calls")??new List<AgentResearchCall>()).Select(c=>AgentRules.Tools.FirstOrDefault(t=>t.Name==c.name)).Where(t=>t!=null&&t.Name!="finish_task").Select(t=>t.Schema()).ToArray();
-            if(task.plan.Count>0)input["executionPlan"]=new {
+            if(task.plan.Count>0||o.businessVersion>=1&&(spec.targetedEdit||spec.fullRead||spec.deliverables.Count>1))input["executionPlan"]=new {
+                automatic=task.plan.Count==0||task.automaticPlan,
                 current=task.PlanCurrent, steps=task.plan,
                 receipts=task.calls.Where(c=>!AgentCognition.IsControl(c.tool)&&c.status=="done"&&engine.Executed(c))
-                    .Reverse().Take(24).Select(c=>new { kok_call_id=c.id,c.tool,c.hostGenerated }).Reverse().ToArray()
+                    .Reverse().Take(24).Select(c=>new { kok_call_id=c.id,c.tool,c.hostGenerated,current=EvidenceCurrentFor(c,task),
+                        outputId=AgentTaskState.ArtifactId(c)??AgentTaskState.EditTargetId(c),sources=c.sources.Keys.ToArray() }).Reverse().ToArray()
             };
             var messages=new List<object>();var resume=new Dictionary<string,object>();
             int previousSteering=checkpoint==null?0:AgentTaskState.Get<int>(checkpoint,"steering");
@@ -123,7 +125,8 @@ namespace kok {
                 }
             },message=>{
                 string type=AgentTaskState.Get<string>(message,"type");
-                if(type=="progress")engine.Emit("task.note",new{category="progress",action=ModuleContext.Text(message,"action"),repeats=AgentTaskState.Get<int>(message,"repeats")});
+                if(type=="auto_plan")engine.Emit("task.plan",new{automatic=true,steering=task.steerVersion,steps=message["steps"]});
+                else if(type=="progress")engine.Emit("task.note",new{category="progress",action=ModuleContext.Text(message,"action"),repeats=AgentTaskState.Get<int>(message,"repeats")});
                 else if(type=="discovery"){
                     var names=AgentTaskState.Get<string[]>(message,"names")??new string[0];
                     engine.Emit("task.note",new{category="discovery",steering=task.steerVersion,names,text=names.Length==0?"未找到匹配的可用工具。":"找到工具 · "+String.Join(" / ",names)});

@@ -58,7 +58,7 @@ export function skillImprovement(task){
  const tools=completedTools(task);
  const reads=new Map(task.messages.filter(m=>m.role==='tool').map(m=>[m.id,m.args]));
  if(task.calls.some((c,index)=>c.status==='failed'&&c.resolved&&c.tool==='read_document'&&
-   task.calls.slice(index+1).some(r=>r.tool==='read_items'&&!r.hostGenerated&&r.status==='done'&&reads.get(r.id)?.ids?.includes(reads.get(c.id)?.id))))
+   task.calls.slice(index+1).some(r=>r.tool==='read_items'&&(!r.hostGenerated||r.repairFor===c.id)&&r.status==='done'&&reads.get(r.id)?.ids?.includes(reads.get(c.id)?.id))))
   steps.push(tr('原文读取失败时，核对偏移量，再用 read_items 读取同一份资料；修改前重新核对原文。','If exact reading fails, check the offset and use read_items on the same source. Verify the original before editing.'));
  for(const tool of tools){
   if(!operations[tool]||tool==='read_items'&&steps.length&&steps[0].includes('read_items'))continue;

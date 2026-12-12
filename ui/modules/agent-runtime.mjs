@@ -61,6 +61,10 @@ function agentSourceButtons(ids){return [...new Set(ids||[])].filter(id=>/^[a-f0
 function agentForkable(m){return !agent.job&&agentAvailable()&&!!m&&['user','agent'].includes(m.role)&&!m.local&&!m.meta&&!m.interrupted&&!!String(m.text||'').trim()&&/^[a-f0-9]{32}$/.test(String(m.id||''));}
 function agentForkButton(m){return agentForkable(m)?`<button type="button" class="text-button" data-agent-fork="${esc(m.id)}" title="${esc(I18n.text('从此处分叉'))}" aria-label="${esc(I18n.text('从此处分叉'))}">${I18n.text('从此处分叉')}</button>`:'';}
 function agentAnswer(m){
+ if(m.meta&&m.text?.startsWith('找到工具 · ')){
+  const names=m.text.slice('找到工具 · '.length).split(' / ');
+  return `<div class="kok-search-note"><code aria-hidden="true">[+]</code> ${I18n.language==='en'?'Tools found':'找到工具'} ${names.map(name=>`<span title="${esc(name)}">${esc(I18n.text(AGENT_TOOLS[name]?.label||name))}</span>`).join('')}</div>`;
+ }
  const actions=m.meta?'':`<div class="agent-answer-actions"><button type="button" class="text-button" data-agent-copy="${m.id}">${I18n.text('复制')}</button>${m.savedId&&byId(m.savedId)?`<button type="button" class="text-button" data-agent-open-item="${m.savedId}">${I18n.text('打开已保存')}</button>`:`<button type="button" class="text-button" data-agent-save-answer="${m.id}" ${agent.job?'disabled':''}>${I18n.text('保存回答')}</button>`}${agentForkButton(m)}</div>`;
  const reply=`<div class="agent-msg agent-reply ${m.meta?'agent-meta':''}">${m.meta?'<span class="agent-led" aria-hidden="true"></span>':horizon}<div class="agent-answer"><div class="agent-rich-text" data-user-content>${agentRichText(m.text)}</div>${m.sourceIds?.length?`<div class="agent-sources" aria-label="${I18n.text('已读取来源')}"><small>${I18n.text('已读取来源')}</small>${agentSourceButtons(m.sourceIds)}</div>`:''}${m.interrupted?`<small class="agent-interrupted" role="status">${I18n.text('已中断 · 本轮操作未执行')}</small>`:''}${actions}</div></div>`;
  // Keep the host's filler turn and its actions accessible without presenting it as a final answer.
@@ -873,6 +877,7 @@ function agentMessage(m){
   return m.kind==='local'?agentLocalCard(m):agentResultCard(m);
  }
  const tool=AGENT_TOOLS[m.tool]||{icon:'info',label:m.tool},read=AGENT_READ.includes(m.tool);
+ if(m.status==='failed'&&m.resolved)return `<article class="kok-repair-note" data-agent-card="${esc(m.id)}"><details><summary><code aria-hidden="true">[+]</code><span>${esc(I18n.text(tool.label))}</span><b>${I18n.language==='en'?'Recovered':'已修复'}</b>${svg('chevron')}</summary><p data-user-content>${esc(m.error||'')}</p></details></article>`;
  if(m.status==='done'&&(m.tool==='search_projects'||m.tool==='inspect_project'))return projectResultCard(m,tool);
  const webSource=agentWebResult(m);
  // The fallback repeats the tool label without explaining the proposed action.
@@ -1026,7 +1031,7 @@ function agentView(){
    <button type="button" class="icon-button" data-agent-more aria-label="${I18n.text('更多')}" title="${I18n.text('更多')}" aria-haspopup="menu" aria-expanded="false">${svg('more')}</button>
   </div>
  </div>
- <div class="agent-meta-strip"><div class="agent-meta-row">${agentContextUsageView()}<div class="agent-recovery">${agentRecoveryBar()}</div></div>${AgentOperations.view(agent.recovery&&(!agent.job||agent.job.id===agent.recovery.id)?agent.recovery:null)}</div>
+ <div class="agent-meta-strip"><div class="agent-meta-row">${agentContextUsageView()}<div class="agent-recovery">${agentRecoveryBar()}</div></div>${AgentOperations.view(agent.recovery&&(!agent.job||agent.job.id===agent.recovery.id)?agent.recovery:null,AGENT_TOOLS)}</div>
  <div class="agent-start-heading${recent.showing?' has-recent':''}"${empty?'':' hidden'}>${empty?agentLandscape():''}${recent.showing?'':`<h1>${I18n.text('有什么想法？')}</h1>`}</div>
  ${recent.html}
  <div class="agent-stream" id="agent-stream" aria-live="polite" aria-busy="${busy}">${empty?'':agentEntries()}</div><div class="agent-review">${agentBatch()}</div>
@@ -1089,7 +1094,8 @@ function agentApplySnapshot(snap){
  if(!snap?.id||state.isPrivate||snap.sessionId!==agent.sessionId)return;agent.recovery=snap;const id=snap.id,job=agent.job&&agent.job.id===id?agent.job:null;
  // A task started inside a creative project restores the project chip even after a reload.
  if(snap.projectId&&!agent.project?.id)agentHydrateProject(snap.projectId).then(found=>{if(found)agentPaint({scroll:false});}).catch(()=>{});
- const rows=snap.messages.map(m=>{const old=agent.messages.find(x=>x.id===m.id&&x.taskId===id);const row={...m,taskId:id};if(old){if(old.selected!==undefined)row.selected=old.selected;if(old.savedId)row.savedId=old.savedId;}if(!snap.running&&['pending','queued','running'].includes(row.status))row.status='paused';if(m.role==='tool')row.undo=agentNativeUndo(m);if(m.role==='error')row.retryable=!!(snap.retryable&&snap.resumable);return row;});
+ const repaired=new Set((snap.calls||[]).filter(c=>c.resolved).map(c=>c.id));
+ const rows=snap.messages.map(m=>{const old=agent.messages.find(x=>x.id===m.id&&x.taskId===id);const row={...m,taskId:id,resolved:repaired.has(m.id)};if(old){if(old.selected!==undefined)row.selected=old.selected;if(old.savedId)row.savedId=old.savedId;}if(!snap.running&&['pending','queued','running'].includes(row.status))row.status='paused';if(m.role==='tool')row.undo=agentNativeUndo(m);if(m.role==='error')row.retryable=!!(snap.retryable&&snap.resumable);return row;});
  const first=agent.messages.findIndex(m=>m.taskId===id),rest=agent.messages.filter(m=>m.taskId!==id);
  agent.messages=first<0?[...rest,...rows]:[...rest.slice(0,first),...rows,...rest.slice(first)];
  if(!job&&snap.status==='review_required')agentSetPhase('核对已失效');
@@ -1537,6 +1543,20 @@ document.addEventListener('click',event=>{
  if(t.closest('[data-agent-fork]')){agentForkMessage(t.closest('[data-agent-fork]').dataset.agentFork).catch(fail);return;}
  if(t.closest('[data-agent-skills-refresh]')){agentReloadSkills().catch(fail);return;}
  if(t.closest('[data-agent-plugins]')){agentOpenPlugins();return;}
+ const jump=t.closest('[data-work-jump],[data-agent-review-target]');
+ if(jump){
+  const id=jump.dataset.workJump||jump.dataset.agentReviewTarget;
+  const card=document.querySelector('[data-agent-card="'+CSS.escape(id)+'"]')||document.querySelector('[data-entry="'+CSS.escape(id)+'"]');
+  if(!card)return;
+  const group=card.closest('details');
+  if(group)group.open=true;
+  const diff=card.querySelector('details.agent-diff');
+  if(diff)diff.open=true;
+  const section=jump.closest('details');
+  if(section)section.open=false;
+  card.tabIndex=-1;card.focus({preventScroll:true});card.scrollIntoView({block:'center',behavior:'instant'});
+  return;
+ }
  if(t.closest('[data-agent-tree]')){agentOpenTree().catch(fail);return;}
  if(t.closest('[data-agent-launch]')){event.preventDefault();openAgent({ids:typeof libraryDrag!=='undefined'?[...libraryDrag.selected]:[]});return;}
  if(t.closest('[data-agent-starter]')){const input=$('#agent-input');input.value=t.closest('[data-agent-starter]').dataset.agentStarter;agent.draft=input.value;agentSaveSoon();agentSyncInput();input.focus();return;}
@@ -1584,7 +1604,6 @@ document.addEventListener('click',event=>{
  if(t.closest('[data-agent-close-history]')){agentToggleHistory(false);return;}
  const resume=t.closest('[data-agent-resume]');if(resume){if(!agent.job){if(resume.dataset.agentResume===agent.sessionId)agentToggleHistory(false);else agentNew(resume.dataset.agentResume).catch(fail);}return;}
  const removeSession=t.closest('[data-agent-delete-session]');if(removeSession){agentDeleteSession(removeSession.dataset.agentDeleteSession).catch(fail);return;}
- const review=t.closest('[data-agent-review-target]');if(review){const card=$(`[data-agent-card="${CSS.escape(review.dataset.agentReviewTarget)}"]`);if(card){card.scrollIntoView({block:'center',behavior:reducedMotion()?'instant':'smooth'});card.querySelector('[data-agent-run]')?.focus({preventScroll:true});}return;}
  const editQueue=t.closest('[data-agent-edit-queued]');if(editQueue){agentEditQueued(Number(editQueue.dataset.agentEditQueued));return;}
  const removeQueue=t.closest('[data-agent-remove-queued]');if(removeQueue){agent.queue.splice(Number(removeQueue.dataset.agentRemoveQueued),1);agentPaint({scroll:false});return;}
  if(t.closest('[data-agent-next]')){if(!agent.job&&agent.queue.length)runAgent(agent.queue.shift()).catch(fail);return;}

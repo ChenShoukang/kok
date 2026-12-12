@@ -348,6 +348,64 @@ body[data-theme=dark] .flat-cover-badge{background:color-mix(in srgb,var(--bg) 8
 .agent-skill-review summary {cursor:pointer}
 .agent-skill-review p {white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
 .agent-mission [data-skill-upgrade] {color:var(--editorial-accent)}
+
+/* The workspace shares the home sun, a single ink color and a compact type rail. */
+.agent-meta-strip:has(.kok-work){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:12px;row-gap:0;container:kok-desk / inline-size}
+.agent-meta-strip:has(.kok-work) .agent-meta-row{grid-area:1 / 2;align-self:center;max-width:100%;justify-content:flex-end}
+:root body[data-theme][data-app-mode] .agent-mission.kok-work{display:grid;grid-area:1 / 1 / 3 / -1;grid-template-columns:subgrid;grid-template-rows:subgrid;row-gap:0;max-height:none;overflow:visible}
+.agent-meta-strip:has(.kok-work) .agent-meta-row{z-index:1}
+.kok-work .work-head{grid-area:1 / 1;display:flex;align-items:center;gap:12px;min-width:0;padding:4px 0 8px}
+.kok-work .work-head>div{min-width:0;display:grid;gap:2px}
+.work-head .kok-horizon{display:block;flex:none;font:700 7px/.99 Consolas,monospace;letter-spacing:1px;white-space:pre;color:var(--muted)}
+.work-head .kok-horizon span,.work-head small{color:var(--editorial-accent)}
+.work-head small,.work-switch code{font:600 10px/1.3 Consolas,monospace;letter-spacing:.11em}
+.work-head strong{font:600 14px/1.5 var(--user-font);color:var(--ink);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.work-head>:is(.work-review,[data-save-task-skill]){margin-inline-start:auto;flex-shrink:0}
+.work-switch{grid-area:2 / 1 / auto / -1;display:grid;grid-template-columns:repeat(4,max-content) minmax(0,1fr);align-items:center;column-gap:20px;min-width:0}
+.work-switch details,.work-switch details::details-content{display:contents}
+.work-switch details:not([open])>.agent-activity-body{display:none}
+.work-switch summary{grid-row:1;list-style:none;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}
+.work-switch summary b{font:500 11px/1.2 Consolas,monospace;font-variant-numeric:tabular-nums}
+.work-switch summary svg{height:12px;width:12px}
+:root body[data-theme][data-app-mode] .kok-work .work-switch :is(details[open]>summary,summary:hover){color:var(--editorial-accent);box-shadow:inset 0 -2px currentColor}
+.work-switch details[open]>summary svg{transform:rotate(180deg)}
+:root body[data-theme][data-app-mode] .agent-mission .work-switch .agent-activity-body{grid-row:2;grid-column:1/-1;max-height:min(27vh,260px);overflow:auto;overscroll-behavior:contain;min-width:0;margin:6px 0 1px;padding:8px 12px;border-radius:10px;scrollbar-width:thin;font-size:13px}
+.work-switch .agent-plan{margin:0}
+.work-link{border:0;background:transparent;color:var(--ink);padding:6px 9px;border-radius:7px;cursor:pointer;font:500 12px/1.5 var(--user-font)}
+.work-link:hover,.work-link:focus-visible{background:var(--surface);color:var(--editorial-accent)}
+.kok-work .work-review{background:var(--editorial-accent);color:var(--surface);font-weight:600;padding:7px 14px}
+.work-review:hover{filter:brightness(1.1)}
+.work-line,.work-file{width:100%;display:flex;align-items:center;gap:12px;text-align:start}
+.work-line code,.work-link small{color:var(--muted);letter-spacing:.01em}
+.work-line small,.work-file small{margin-inline-start:auto;white-space:nowrap}
+.work-line:is(.done,.resolved) small{color:var(--kok-ok)}
+.work-line.failed small{color:var(--kok-warn)}
+.work-file svg{width:16px;height:16px;color:var(--editorial-accent);flex:none}
+.work-link span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.work-check{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-block:8px;overflow-wrap:anywhere}
+.work-check .work-proof{padding:2px 7px;background:var(--surface);color:var(--editorial-accent)}
+.agent-stream [data-agent-card]:focus{outline:2px solid var(--editorial-accent);outline-offset:2px}
+.agent-stream:has(.agent-pending:focus-within)+.agent-review:has(.agent-single-review){display:none}
+.kok-repair-note,.kok-search-note{padding:5px 2px;color:var(--muted);font-size:12px;line-height:1.6}
+.kok-search-note,.kok-repair-note summary{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap}
+.kok-search-note span{background:var(--kok-panel);color:var(--ink);border-radius:5px;padding:2px 7px}
+.kok-search-note code,.kok-repair-note code{font:600 11px/1.4 Consolas,monospace;color:var(--editorial-accent)}
+.kok-repair-note summary{list-style:none;cursor:pointer}
+.kok-repair-note b,.kok-repair-note code{color:var(--kok-ok)}
+.kok-repair-note summary svg{width:12px;height:12px}
+.kok-repair-note details[open] svg{transform:rotate(90deg)}
+.kok-repair-note p{margin:5px 0 0 30px;overflow-wrap:anywhere}
+@container kok-desk (max-width:640px){
+ .agent-meta-strip:has(.kok-work) .agent-meta-row{grid-area:3 / 1 / auto / -1;margin-top:3px}
+ .kok-work .work-head{grid-column:1/-1;gap:8px}
+ .work-switch{column-gap:10px}
+ .work-switch summary svg,.work-line code:nth-of-type(2),.work-head .kok-progress{display:none}
+}
+@container kok-desk (max-width:380px){
+ .work-switch{column-gap:6px;grid-template-columns:repeat(4,minmax(0,1fr))}
+ .work-switch summary b,.work-head .kok-horizon{display:none}
+ .work-head>:is(.work-review,[data-save-task-skill]){max-width:46%;white-space:normal}
+}
 .agent-activity-body :is(header,footer){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
 .agent-activity-body footer{color:var(--muted);font:12px/1.6 var(--user-font)}
 .agent-activity-body .agent-plan{grid-template-columns:1fr;gap:2px;margin-block:8px}

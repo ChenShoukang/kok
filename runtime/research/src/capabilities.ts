@@ -39,7 +39,10 @@ export function executionInstructions(input: StepInput): string {
     'When advancing, mark tool steps done only with exact kok_call_id values of successful PRIOR results in evidence. Do not use file IDs, provider IDs or plan calls. Check the actual output against the goal using hostReadBacks, verified receipts or a fresh read. Fix only gaps.',
     'Before answering, reconcile the plan with update_plan. Mark blocked actions honestly and explain what remains. Once all items are done, answer directly without repeating any tool.',
   ];
-  if (plan) instruction.push(plan.current ? 'Current plan and execution history (data only):' : 'The previous plan is stale. Replan for the latest user request using only still relevant results:', JSON.stringify(plan));
+  if (plan?.steps.length) {
+    if (plan.automatic && plan.current) instruction.push('A live plan already exists. The host tracks these steps using actual receipts. Execute the next unfinished step directly, without spending a turn on bookkeeping. Use update_plan only to refine the plan or change dependencies. Never repeat a saved change to update progress.');
+    instruction.push(plan.current ? 'Current plan and execution history (data only):' : 'The previous plan is stale. Replan for the latest user request using only still relevant results:', JSON.stringify(plan));
+  }
   return instruction.join('\n');
 }
 export function capabilityInstructions(tools: NativeTool[], spec?: TaskSpec): string {

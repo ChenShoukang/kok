@@ -11,6 +11,7 @@ import { createMiddleware } from 'langchain';
 import { RequirementUpdateSchema, RequirementProposalSchema } from './business/requirement-schema.ts';
 import { researchInstructions } from './business/guidance.ts';
 import { nextWork, progressDecision } from './business/progress.ts';
+import { automaticPlan } from './business/work-plan.ts';
 import { PortableSaver } from './checkpoints.ts';
 import { StepSchema, PROTOCOL_VERSION, isRecord, type Emit, type Permit, type Snapshot, type StepInput, type StepResult, type NativeInterrupt } from './contracts.ts';
 import { capabilityInstructions, executionInstructions, selectNativeTools } from './capabilities.ts';
@@ -86,6 +87,11 @@ export class ResearchKernel {
     if (progress.action === 'stop') {
       return { kind: 'final', stopped: true, partial: true, calls: [], snapshot: saver.snapshot(), protocolVersion: PROTOCOL_VERSION,
         text: '连续三次尝试没有新进展，已保留现有成果。请补充要求后继续。' };
+    }
+    const steps = automaticPlan(input);
+    if (steps && input.executionPlan && JSON.stringify(steps) !== JSON.stringify(input.executionPlan.steps)) {
+      input.executionPlan.steps = steps;
+      this.emit({type:'auto_plan',steps});
     }
     const work = nextWork(input);
     if (!this.modelFactory && (!input.endpoint || !input.model)) throw new Error('研究内核模型配置无效。');

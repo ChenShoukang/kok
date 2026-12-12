@@ -33,14 +33,20 @@ async function verify() {
         },endpoint);
         await page.waitForFunction(id=>AgentUi.state.job?.id===id&&AgentUi.state.messages.some(m=>m.status==='pending'),taskId);
         assert.equal(prompts.length,0);
-        actions.push(['update_plan',{steps:[
-          {id:'inspect',title:'核对签到',kind:'tool',status:'done',evidence:[callId]},
-          {id:'edit',title:'更新安排',kind:'tool',status:'done',evidence:[callId]}
-        ]}]);
+        await page.locator('.work-review').click();
+        await page.waitForFunction(id=>document.activeElement?.dataset.agentCard===id,callId);
+        assert.ok(await page.locator('.agent-pending .agent-diff[open]').isVisible());
+        await page.screenshot({path:path.join(process.env.KOK_TEST_PROFILE,'workspace-review.png'),animations:'disabled'});
         await page.locator('[data-agent-run="'+callId+'"]').click();
         await page.waitForFunction(()=>!AgentUi.state.job);
         const finished=await page.evaluate(()=>AgentUi.state.recovery);
         assert.equal(finished.status,'completed');
+        assert.deepEqual(finished.plan.map(s=>s.id),['inputs','edit','verify']);
+        assert.ok(finished.plan.every(s=>s.status==='done'&&s.evidence.length));
+        await page.locator('[data-agent-disclosure="outputs"]>summary').click();
+        await page.locator('.work-file[data-pi-artifact]').click();
+        await page.locator('[data-agent-disclosure="activity"]>summary').click();
+        await page.screenshot({path:path.join(process.env.KOK_TEST_PROFILE,'workspace-done.png'),animations:'disabled'});
         assert.equal(finished.calls.filter(c=>c.tool==='replace_document_text').length,1);
         assert.ok(schemas[0].includes('read_spreadsheet'));
         const skill=()=>page.evaluate(async id=>(await native('agentMemoryList')).find(r=>r.record.id===id).record,skillId);
@@ -87,13 +93,10 @@ async function verify() {
           AgentUi.state.requestLimit=12;
         }, {id,earlier});
         prompts.length=schemas.length=0;
-        if (i) actions.push(['update_plan',{steps:[
-          {id:'inspect',title:'核对签到',kind:'tool',status:'in_progress',evidence:[]},
-          {id:'edit',title:'更新安排',kind:'tool',status:'pending',evidence:[]}
-        ]}],['read_document',{id,offset:5000,max_chars:2000}],null,['tool_search',{query:'read_items 表格'}],['read_items',{ids:[id]}]);
+        if (i) actions.push(['read_document',{id,offset:5000,max_chars:2000}],null,['tool_search',{query:'read_items 表格'}],['read_document',{id,max_chars:2000}]);
         else actions.push(['read_document',{id,max_chars:2000}]);
         actions.push(['replace_document_text',{id,old_text:'周六签到',new_text:'周日签到'}]);
-        await send(i?'帮我复核这次的签到安排，改到周日':'阅读并修改所选文档，把周六签到改成周日签到。');
+        await send(i?'帮我复核这次的签到安排，把文档里的签到日期改到周日，最后核对结果。':'阅读并修改所选文档，把周六签到改成周日签到。');
         await page.waitForFunction(() => AgentUi.state.messages.some(m=>m.status==='pending'||m.role==='error'));
         const snap=await page.evaluate(()=>AgentUi.state.recovery);
         const pending=snap.messages.find(m=>m.status==='pending');
@@ -106,7 +109,10 @@ async function verify() {
           assert.ok(prompts.some(p=>p.includes('change the approach')));
           assert.ok(prompts.some(p=>p.includes('Host execution checkpoint')));
           assert.ok(snap.calls.some(c=>c.tool==='read_document'&&c.status==='failed'));
-          assert.ok(snap.calls.some(c=>c.tool==='read_items'&&c.status==='done'));
+          assert.ok(snap.calls.some(c=>c.tool==='read_items'&&c.status==='done'&&c.hostGenerated&&c.repairFor));
+          assert.equal(snap.plan[1].status,'in_progress');
+          await page.locator('[data-agent-disclosure="tools"]>summary').click();
+          assert.ok(await page.locator('.work-line.resolved').isVisible());
           assert.match(prompts[0],/保留其余内容/);
           assert(!prompts[0].includes(ids[0]));
           assert.equal(await page.locator('[data-agent-grant]').count(),0);
