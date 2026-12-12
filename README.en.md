@@ -1,8 +1,8 @@
 # kok · A personal AI agent workspace
 
-**Open your project and pick up the next delivery.**
+**Describe your goal, follow the plan and approve changes individually.**
 
-kok is a local personal agent for Windows. Keep source files, project preferences and editable work together. When your data changes, reopen the project, review the differences and deliver the next edition. The library also keeps your progress and favorites for videos, music, documents and books.
+kok is a local personal agent for Windows. It selects tools, checks saved results and lets you resume interrupted tasks. Save your preferences and turn verified workflows into reusable skills. The library also keeps your progress and favorites for videos, music, documents and books.
 
 The top level is organized by what you are doing — Agent, My works and Library — while file types and tools live inside those areas. See [Agent home and interactions](docs/AGENT_HOME_UI.md) and [the product structure](docs/CREATION_PRODUCT_FLOW.md).
 

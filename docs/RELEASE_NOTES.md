@@ -1,6 +1,10 @@
 # kok v0.17.0 本地候选
 
-kok 是一个用本地资料持续交付的 Windows 个人 Agent。这一版从一份客户周报开始，保留源表、项目约定和上期成果，换表后可以核对差异并交付下一版。
+kok 是 Windows 上的个人 Agent。选中一份可编辑文档，试试“核对活动安排，把周六签到改成周日，保留其他内容，改完再检查”。在工作区查看计划、工具记录、核对依据和成果。使用在线模型前请检查服务配置及允许发送的资料范围。
+
+- **从一句话开始。** kok 在授权范围内选择工具，按执行回执更新进度。部分读取失败可自动换一种读法。每次实际修改前先审阅并逐项确认。重开任务后可继续处理待确认项，结果不明的写入不会自动重放。
+- **保留个人习惯。** 输入“记住：先给结论再列出依据”。核对通过的任务可以保存为可编辑技能。下次按名称调用，或在开启记忆后让 kok 根据要求匹配。技能改进由你审阅后保存。
+- **使用本地验证浏览器。** 可以检查本机网页、逐项确认页面操作并回读结果。此入口仅支持本地页面。
 
 - **接着做上期项目。** Agent 首页显示最近项目、当前来源和上次交付。客户周报可以用表格和会议纪要起草首期，下期换进 XLSX 或 CSV，先看 Word、PPT 数值和图表的变化，再生成新版。旧稿可以照常打开，本期改动可以整批撤销。
 - **沿用手里的 Office 文件。** 在 Word 正文或 PowerPoint 幻灯片放入 `{{sheet:Sheet1!B4}}`，选定源表后生成联动副本。换表时可以修正工作表和引用范围。首版模板入口更新文本标记，Agent 生成的演示另可关联可编辑图表。
@@ -13,6 +17,8 @@ kok 是一个用本地资料持续交付的 Windows 个人 Agent。这一版从�
 本地候选包附 SHA-256 校验。路线图各部分完成后一起公开发布。真实用户的两期交付和更广的 Office/WPS 模板兼容性仍在验证清单上。[安装与升级](help/getting-started/install.md) · [后续计划](LONG_TERM_PLAN_0.17_TO_1.0.md)
 
 ## English
+
+Describe a goal and review the plan, tool receipts, checks and saved files in one workspace. Approve changes individually. Reopen interrupted tasks to review pending actions. Uncertain writes are never replayed automatically. Save verified workflows as skills and review suggested improvements before saving. The verification browser supports local pages only. Check the provider and data scope before using a remote model.
 
 - Resume recent projects from Agent Home. Replace the workbook in a weekly report project, review the changes across Word and PowerPoint, keep earlier editions and undo the delivery as a batch.
 - Populate linked copies of existing DOCX and PPTX templates using markers like `{{sheet:Sheet1!B4}}`. Adjust worksheet names and ranges when the source changes. The template feature fills text markers. Agent-generated decks can also contain linked editable charts.

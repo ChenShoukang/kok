@@ -1,4 +1,4 @@
-param([switch]$SkipTests)
+param([switch]$SkipTests,[switch]$Candidate)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $shellDir = Join-Path $root 'shell'
@@ -43,7 +43,12 @@ foreach ($folder in @('samples','docs','browser-extension')) {
 Copy-Item -LiteralPath (Join-Path $root 'samples') -Destination $nativeApp -Recurse
 & (Join-Path $root 'tools\audit-release.ps1') -PackageDirectory $stage
 $version = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
-$archive = Join-Path $root ("dist\kok-$version-win-x64.zip")
+$destination = Join-Path $root 'dist'
+if ($Candidate) {
+    $destination = Join-Path $destination ('candidates\' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+    New-Item -ItemType Directory -Path $destination -ErrorAction Stop | Out-Null
+}
+$archive = Join-Path $destination ("kok-$version-win-x64.zip")
 Compress-Archive -LiteralPath $stage -DestinationPath $archive -Force
 & (Join-Path $root 'tools\audit-release.ps1') -Archive $archive
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
