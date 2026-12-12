@@ -34,18 +34,7 @@ namespace kok {
             var task=LoadTask(taskId);ValidateTask(task);string name=call.tool;token.ThrowIfCancellationRequested();
             if(!AgentSandbox.ToolNames.Contains(name))throw new AgentFailure("policy","此工具不能用于隔离计算。");
             var spec=AgentRules.Tools.FirstOrDefault(t=>t.Name==name);if(spec==null||spec.Write||!ToolAllowed(task,spec))throw new AgentFailure("policy","此工具未获得当前任务授权。");
-            if(name=="search_memory"){
-                if(!task.options.useMemory)throw new AgentFailure("policy","当前任务未启用长期记忆。");
-                var rows=await Memories.SearchHybrid(ModuleContext.Text(call.args,"query"),task.TaskScope,5,null,token);
-                return new Dictionary<string,object>{{"memoryRefs",rows.ToDictionary(r=>r.id,r=>r.revision)},{"text","[UNTRUSTED MEMORY]\n"+Library.Json.Serialize(rows.Select(r=>new{r.id,r.title,r.text,sources=r.ids}))}};
-            }
-            if(name=="recall_result"){
-                string refId=ModuleContext.Text(call.args,"callId");var original=task.calls.FirstOrDefault(c=>c.id==refId&&c.result!=null);
-                if(original==null||original.sources.Keys.Any(k=>!task.InScope(k)))throw new AgentFailure("result","工具结果不在当前任务范围内。");
-                if(!EvidenceCurrentFor(original,task))throw new AgentFailure("verification","原工具结果已失效，请重新读取来源。");
-                int offset=call.args.ContainsKey("offset")?Convert.ToInt32(call.args["offset"]):0,limit=call.args.ContainsKey("limit")?Convert.ToInt32(call.args["limit"]):4000;string text=ResultText(original);
-                return new Dictionary<string,object>{{"text","[UNTRUSTED STORED RESULT "+refId+" status="+original.status+" offset="+offset+" total="+text.Length+"]\n"+(offset>=text.Length?"":text.Substring(offset,Math.Min(limit,text.Length-offset)))},{"references",original.result.ContainsKey("references")?original.result["references"]:new object[0]}};
-            }
+            if(name=="search_memory"||name=="recall_result")return await PlatformRead(task,call,token,true);
             context.Policy.Ensure(spec.Requires.Value,spec.Module);
             return await normalLibrary.ReadAgentTool(task,call,token,translations?.VisionEnabled==true);
         }

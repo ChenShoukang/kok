@@ -68,7 +68,7 @@ namespace kok {
         static object Call(AgentTaskState task,AgentCall call,bool includeReview=false,bool recover=false){
             if(call==null)return null;
             var targets=includeReview?AgentApproval.Targets(call):new List<string>();
-            return new{id=call.id??"",tool=call.tool??"",status=call.status??"",call.error,call.errorKind,call.retryable,call.steering,
+            return new{id=call.id??"",tool=call.tool??"",status=call.status??"",call.error,call.errorKind,call.retryable,call.steering,call.attempt,
                 readOnly=AgentRules.ReadTools.Contains(call.tool),
                 serial=call.status=="queued"&&AgentRules.Tools.Any(tool=>tool.Name==call.tool&&tool.Mode=="serial"),
                 approvedRequirement=recover&&call.status=="running"&&call.tool=="propose_task_spec"&&AgentRequirementUpdates.IndividuallyApproved(task,call),

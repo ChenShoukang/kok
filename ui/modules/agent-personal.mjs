@@ -1,4 +1,5 @@
 import {memoryHeading} from './agent-marks.mjs';
+import {discoverSkill} from './agent-discovery.mjs';
 const tr=(zh,en)=>I18n.language==='en'?en:zh;
 const title=()=>I18n.text('工作习惯与技能');
 const command=name=>tr('用技能「'+name+'」','Use skill 「'+name+'」');
@@ -8,19 +9,23 @@ export function habitRequest(text){
  return /^(?:请)?(?:帮我)?(?:记住(?:(?:我的)?(?:工作习惯|习惯|偏好)(?:是)?)?|remember)(?:[：:，,]\s*|\s+|(?=我|以后|下次|每次))(.+)$/is.exec(text)?.[1]?.trim();
 }
 
-// Only a direct invocation loads a procedure. Mentions in attachments or history never trigger it.
-export async function resolvePersonalSkill(text){
+// The renderer ranks only metadata. The host checks the selected revision before loading its body.
+export async function resolveSkill(text,agent,automatic){
  const match=/^(?:请)?(?:帮我)?(?:使用|用|调用|运行|执行|按|use\s+|run\s+)(?:\s*)(技能|skill\s+)?\s*(.+)$/is.exec(text);
- if(!match)return null;
- const rest=match[2].trim(),quoted=/^「([^」]+)」/.exec(rest);
- const candidates=(await personalRows()).filter(r=>{
-  if(r.kind!=='skill')return false;
+ if(!match&&!automatic)return null;
+ const personal=match||agent.useMemory?await native('agentMemoryList',{skillIndex:true}):[];
+ const rest=match?.[2].trim()||'',quoted=/^「([^」]+)」/.exec(rest);
+ const candidates=personal.filter(r=>{
   const name=r.title.toLowerCase();
   return quoted?quoted[1].toLowerCase()===name:rest.toLowerCase().startsWith(name)&&/^(?:$|[\s，,。！!]|来|处理)/.test(rest.slice(name.length));
  });
  if(candidates.length===1)return candidates[0];
- if(match[1]||candidates.length)throw Error(tr('请在工作习惯与技能里选择要调用的技能。','Choose a saved skill in Preferences and skills.'));
- return null;
+ if(match?.[1]||candidates.length)throw Error(tr('请在工作习惯与技能里选择要调用的技能。','Choose a saved skill in Preferences and skills.'));
+ if(!automatic)return null;
+ const custom=AgentSkills.custom().map(skill=>({...skill,kind:'custom'}));
+ const available=agent.allowedTools&&!agent.allowedTools.includes('load_skill')?[]:agent.nativeSkills
+  .filter(s=>!s.disabled&&!custom.some(c=>c.name===s.name)).map(skill=>({...skill,kind:'native'}));
+ return discoverSkill(text,[...(agent.useMemory?personal:[]),...custom,...available]);
 }
 
 const operations={
@@ -73,8 +78,8 @@ export async function learnTask(taskId){
 export function editPersonal(record,{taskId='',input=''}={}){
  const habit=record.kind==='habit',session=AgentUi.state.sessionId;
  const heading=habit?tr('工作习惯','Work preference'):record.id?tr('编辑技能','Edit skill'):I18n.text('保存为技能');
- const tip=habit?tr('开启长期记忆后，工作习惯会随任务发送给模型。请勿填写敏感信息。','With memory on, preferences are sent to the model. Leave out sensitive data.'):
-  tr('请把具体文件、人名和数值改成通用步骤。下次用当前资料重新执行，每项修改仍需确认。','Generalize names, files and values. Reruns use current inputs and require approval for each change.');
+ const tip=habit?tr('开启后，普通资料库的各个会话都会在新任务中向模型提供这些习惯。请勿填写敏感信息。','When enabled, new tasks across normal library sessions share these preferences with the model. Leave out sensitive data.'):
+  tr('标题写明动作和对象，例如「核对签到」。开启长期记忆和自动选择技能后，可按标题匹配。步骤请去掉具体文件、人名和数值，每项修改仍需确认。','Use an action and topic in the title for matching with memory and auto selection on. Generalize names, files and values. Each change requires approval.');
  const enable=habit&&!AgentUi.state.useMemory;
  const save=enable?tr('保存并启用长期记忆','Save and enable memory'):I18n.text('保存');
  showSmall(memoryHeading(heading)+'<p class="dialog-description">'+tip+'</p><form id="agent-personal-form" class="agent-platform-form">'+
@@ -118,7 +123,7 @@ export async function openPersonal(){
     `<p class="agent-memory-empty">${empty}</p>`}
   </section>`;
  };
- showSmall(memoryHeading(title())+`<p class="dialog-description">${hint}${tr(' 技能仅在点名时使用。',' Skills load only on request.')}</p>
+ showSmall(memoryHeading(title())+`<p class="dialog-description">${hint}${tr(' 该开关跨会话生效。开启后会自动匹配已保存的技能，关闭后仍可点名调用。',' This setting applies across sessions. Enable it for automatic matching of saved skills. Named calls work even when off.')}</p>
   <div class="agent-memory-actions">${button('new',tr('添加工作习惯','Add preference'))}${button('toggle',AgentUi.state.useMemory?tr('关闭长期记忆','Disable memory'):tr('启用长期记忆','Enable memory'))}</div>
   <div class="agent-memory-list kok-memory-cards">${group('habit')}${group('skill')}</div>
   <button type="button" class="text-button" data-close-small>${I18n.text('关闭')}</button>`);

@@ -10,6 +10,7 @@ import { Validator, type JSONSchema } from '@langchain/core/utils/json_schema';
 import { createMiddleware } from 'langchain';
 import { RequirementUpdateSchema, RequirementProposalSchema } from './business/requirement-schema.ts';
 import { researchInstructions } from './business/guidance.ts';
+import { nextWork, progressDecision } from './business/progress.ts';
 import { PortableSaver } from './checkpoints.ts';
 import { StepSchema, PROTOCOL_VERSION, isRecord, type Emit, type Permit, type Snapshot, type StepInput, type StepResult, type NativeInterrupt } from './contracts.ts';
 import { capabilityInstructions, executionInstructions, selectNativeTools } from './capabilities.ts';
@@ -79,6 +80,13 @@ export class ResearchKernel {
   constructor({ snapshot, emit = () => {}, permit = async () => {}, modelFactory }: KernelOptions = {}) { this.saver = PortableSaver.restore(snapshot); this.emit = emit; this.permit = permit; this.modelFactory = modelFactory; }
   async step(raw: unknown): Promise<StepResult> {
     const input = StepSchema.parse(raw), pending: Promise<void>[] = [], saver = await this.saver;
+    const progress = progressDecision({ calls: input.progressFacts || [] });
+    if (progress.action !== 'continue') this.emit({ type: 'progress', ...progress });
+    if (progress.action === 'stop') {
+      return { kind: 'final', stopped: true, partial: true, calls: [], snapshot: saver.snapshot(), protocolVersion: PROTOCOL_VERSION,
+        text: '连续三次尝试没有新进展，已保留现有成果。请补充要求后继续。' };
+    }
+    const work = nextWork(input);
     if (!this.modelFactory && (!input.endpoint || !input.model)) throw new Error('研究内核模型配置无效。');
     const model = this.modelFactory ? this.modelFactory(input) : new ContextAwareChatOpenAI({
       apiKey: input.apiKey || 'kok-local', model: input.model, maxTokens: input.outputLimit || 6000, maxRetries: 0, streaming: true, streamUsage: true, timeout: 180_000,
@@ -105,8 +113,10 @@ export class ResearchKernel {
       wrapToolCall: (request, handler) => { if (blockedTools.has(request.toolCall.name)) throw new Error('当前研究内核不执行此框架工具；请使用已注册的 kok 工具交付实际成果。'); return handler(request); },
     });
     const agent = await createDeepAgent({ model, tools: nativeTools, checkpointer: saver, backend: undefined, middleware: [boundary], subagents: [], name: 'kok-agent',
-      systemPrompt: researchInstructions(input) + '\n[Active capability guidance]\n' + capabilityInstructions(selected, input.taskSpec) + '\n' + executionInstructions(input) });
+      systemPrompt: researchInstructions(input) + '\n[Active capability guidance]\n' + capabilityInstructions(selected, input.taskSpec) + '\n' + executionInstructions(input) + '\n' + work.advice });
     const messages = input.messages.map(m => ({ role: m.role, content: m.content }));
+    if (input.followThrough) messages.push({role:'user', content:'[Host execution checkpoint] ' + work.advice});
+    if (progress.action === 'warn') messages.push({role:'user', content:'[Host progress check] Repeated identical attempts produced no new evidence. Change the approach, use another range or tool, or report a blocker. Never replay a saved change.'});
     let state;
     try { state = await agent.invoke(input.resume && Object.keys(input.resume).length ? new Command({ resume: input.resume, ...(messages.length ? { update: { messages } } : {}) }) : { messages }, { configurable: { thread_id: input.taskId }, recursionLimit: 100 }); }
     finally { await Promise.all(pending); }
@@ -117,7 +127,13 @@ export class ResearchKernel {
       calls.push({ interruptId: item.id, name: value.name, args: value.args });
     }
     const last = [...(state.messages || [])].reverse().find(m => m.getType() === 'ai');
-    return { kind: calls.length ? 'tools' : 'final', calls, text: contentText(last?.content), snapshot: saver.snapshot(), protocolVersion: PROTOCOL_VERSION };
+    const answer = contentText(last?.content);
+    const needsInput = /[?？]\s*$|请(?:先)?(?:提供|确认|补充|上传)|需要你|please (?:provide|confirm|upload)/i.test(answer);
+    const advance = !calls.length && work.canContinue && !needsInput;
+    return { kind: calls.length ? 'tools' : advance ? 'continue' : 'final', calls,
+      text: advance ? (work.repair ? '正在调整方案，保留已完成的步骤。' : '正在继续未完成的计划。') : answer,
+      needsInput: !calls.length && needsInput && (work.unfinished || !!input.followThrough),
+      partial: !calls.length && work.unfinished, snapshot: saver.snapshot(), protocolVersion: PROTOCOL_VERSION };
   }
 }
 export { PortableSaver as CheckpointStore };

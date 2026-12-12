@@ -39,6 +39,11 @@ export const StepSchema = z.object({
   taskId: text.min(1).max(128), endpoint: text.optional(), apiKey: text.optional(), model: text.optional(),
   contextTokens: z.number().int().min(8000).max(128000).optional(), outputLimit: z.number().int().positive().optional(),
   systemPrompt: text, tools: z.array(NativeToolSchema).max(256),
+  progressFacts: z.array(z.object({
+    tool: text, turnId: text, fingerprint: text, current: z.boolean(), failed: z.boolean(),
+  })).max(8).optional(),
+  followThrough: z.boolean().optional(),
+  hold: z.boolean().optional(),
   guidance: z.object({
     updates: z.boolean(), specRevision: z.number().int(), userRevision: z.number().int(),
     deliverables: text, latestUser: text, continuation: text, catalog: text, project: text, workflow: text,
@@ -61,5 +66,5 @@ export type Emit = (event: Event) => void;
 export type ModelRequest = { requestId: string; inputCharacters: number; outputLimit: number; inputImages?: number };
 export type Permit = (request: ModelRequest) => Promise<void>;
 export type NativeInterrupt = { interruptId: string; name: string; args: Record<string, unknown> };
-export type StepResult = { kind: 'tools' | 'final'; calls: NativeInterrupt[]; text: string; snapshot: Snapshot; protocolVersion: number };
+export type StepResult = { kind: 'tools' | 'final' | 'continue'; calls: NativeInterrupt[]; text: string; snapshot: Snapshot; protocolVersion: number; partial?: boolean; stopped?: boolean; needsInput?: boolean };
 export function isRecord(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === 'object' && !Array.isArray(value); }

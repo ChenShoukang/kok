@@ -9,7 +9,7 @@ const lifecycle = z.object({
 
 const call = z.object({
   id: text, tool: text, status: text, error: text.nullish(), errorKind: text.nullish(), retryable: z.boolean(),
-  steering: z.number().int(),
+  steering: z.number().int(), attempt: z.number().int().optional(),
   readOnly: z.boolean().optional(), serial: z.boolean().optional(), approvedRequirement: z.boolean().optional(),
   approval: z.enum(['normal', 'requirements', 'spreadsheet', 'image', 'video', 'external']).optional(),
   targets: z.array(text).optional(), targetsInScope: z.boolean().optional(),
@@ -133,6 +133,11 @@ function next(command: Extract<Input, { operation: 'next' }>) {
       reads.filter(call => !call.serial).map(call => call.id), ...single(finish)].filter(group => group.length) };
   }
   const failure = calls.find(call => call.status === 'failed' && call.retryable);
+  // Retry one transient local read in place. Writes and external tools must never enter the read queue.
+  if (failure?.readOnly && failure.attempt === 1 && failure.steering === review.steering &&
+      ['read_document', 'read_items', 'read_presentation', 'read_spreadsheet'].includes(failure.tool) &&
+      ['timeout', 'io', 'busy', 'network'].includes(failure.errorKind ?? '') &&
+      command.requests < command.requestLimit && !command.steer) return { action: 'retry_read', id: failure.id };
   if (failure) return fail(failure.errorKind ?? '', failure.error ?? '', true);
   const pending = calls.filter(call => call.status === 'pending');
   if (pending.length) {

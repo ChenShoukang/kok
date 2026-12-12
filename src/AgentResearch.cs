@@ -17,7 +17,6 @@ namespace kok {
         }
     }
     internal sealed class AgentResearchCall {public string interruptId,name;public Dictionary<string,object> args;}
-    internal sealed class AgentProgressDecision {public string action="continue";public int repeats;}
     public partial class AgentService {
         sealed class ResearchSession {public AgentTaskEngine engine;public AgentResearchKernel kernel;}
         readonly Dictionary<string,ResearchSession> researchSessions=new Dictionary<string,ResearchSession>();
@@ -36,28 +35,22 @@ namespace kok {
             var reads=task.calls.Where(c=>c.hostGenerated&&c.status=="done"&&c.sequence>call.sequence&&c.sources!=null&&c.sources.ContainsKey(id)&&EvidenceCurrentFor(c,task)).Select(c=>new{kok_call_id=c.id,result=c.result}).ToArray();
             var result=AgentVideoProjectTools.IsCandidate(call.tool)&&call.result!=null
                 ?call.result.Where(pair=>pair.Key!="recognizedTrack"&&pair.Key!="translatedTrack").ToDictionary(pair=>pair.Key,pair=>pair.Value):call.result;
-            return new{kok_call_id=call.id,status=call.status,result,error=call.error,errorKind=call.errorKind,hostReadBacks=reads};
+            return new{kok_call_id=call.id,call.tool,status=call.status,result,error=call.error,errorKind=call.errorKind,hostReadBacks=reads};
         }
-        AgentProgressDecision ResearchProgress(AgentTaskState task){
-            if(task.options.businessVersion<1)return new AgentProgressDecision();
+        object ProgressFacts(AgentTaskState task){
+            if(task.options.businessVersion<1)return new object[0];
             int after=task.events.Where(e=>e.kind=="task.adjusted"||e.kind=="task.continued"||e.kind=="task.requirements_updated").Select(e=>e.sequence).DefaultIfEmpty(0).Max();
-            var calls=task.calls.Where(c=>!c.hostGenerated&&(!AgentCognition.IsControl(c.tool)||AgentRequirementUpdates.IsTool(c.tool))&&c.sequence>after).Reverse().Take(8).Reverse().ToList();
-            if(calls.Count<2||calls.Last().tool!=calls[calls.Count-2].tool)return new AgentProgressDecision();
-            return AgentBusinessCore.Invoke<AgentProgressDecision>("progress",new{calls=calls.Select(c=>new{tool=c.tool,turnId=c.turnId??c.id,
-                current=c.status=="done"&&EvidenceCurrentFor(c,task),fingerprint=Library.StudyHash(new{args=c.args,result=c.result,sources=c.sources,status=c.status,errorKind=c.errorKind,error=c.error})}).ToArray()});
-        }
-        static AgentModelTurn ResearchPausedForProgress(){
-            string summary="连续重复相同读取未带来新结果，已停止本轮重复调用。已保存的成果和读取记录保留；可调整目标或继续任务后核对缺项。";
-            var turn=new AgentModelTurn{protocol="tools",reply=new AgentReply{reply=summary,done=false}};
-            turn.reply.actions.Add(new AgentAction{tool="finish_task",why="重复读取没有新增证据，保留现有成果。",args=Library.Json.Deserialize<Dictionary<string,object>>(Library.Json.Serialize(new{status="partial",summary,checks=new object[0]}))});
-            turn.providerIds.Add("research-progress-stop");return turn;
+            var tail=task.calls.Where(c=>!c.hostGenerated&&(!AgentCognition.IsControl(c.tool)||AgentRequirementUpdates.IsTool(c.tool))&&c.sequence>after).Reverse().Take(8).ToArray();
+            if(tail.Length<2||tail[0].tool!=tail[1].tool)return new object[0];
+            return tail.TakeWhile(c=>c.tool==tail[0].tool).Reverse().Select(c=>new{tool=c.tool??"",turnId=c.turnId??c.id,failed=c.status=="failed",
+                current=c.status=="done"&&EvidenceCurrentFor(c,task),fingerprint=Library.StudyHash(new{c.args,c.result,c.sources,c.status,c.errorKind,c.error})}).ToArray();
         }
         async Task<AgentModelTurn> RunResearchModel(AgentTaskEngine engine,CancellationToken token){
             var task=engine.State;ValidateTask(task);token.ThrowIfCancellationRequested();
-            var progress=ResearchProgress(task);
-            if(progress.action=="stop"){engine.Emit("task.note",new{category="progress",action="stop",repeats=progress.repeats});return ResearchPausedForProgress();}
             var checkpoint=task.researchCheckpoint;
             var input=translations.ResearchConnection();input["type"]="step";input["taskId"]=task.id;
+            input["progressFacts"]=ProgressFacts(task);
+            input["hold"]=task.calls.Any(c=>c.steering==task.steerVersion&&(c.status=="undone"||c.status=="skipped"&&!task.SupersededProposal(c)));
             input["contextTokens"]=task.options.contextTokens;input["outputLimit"]=Math.Min(8000,Math.Max(4000,ReserveTokens(task)));
             var spec=AgentContracts.Task(task);var capabilities=AgentContracts.Capabilities(normalLibrary,appDir);
             input["protocolVersion"]=1;input["taskSpec"]=spec;input["assets"]=AgentContracts.Assets(task,normalLibrary);input["capabilities"]=capabilities;
@@ -90,6 +83,7 @@ namespace kok {
                 messages.Add(new{role="user",content=task.options.goal});
             }else{
                 input["snapshot"]=checkpoint.ContainsKey("snapshot")?checkpoint["snapshot"]:null;
+                input["followThrough"]=previousSteering==task.steerVersion&&AgentTaskState.Get<string>(checkpoint,"kind")=="continue";
                 foreach(var call in AgentTaskState.Get<List<AgentResearchCall>>(checkpoint,"calls")??new List<AgentResearchCall>()){
                     var native=task.calls.LastOrDefault(c=>c.providerId==call.interruptId);
                     resume[call.interruptId]=native==null?(object)new{status="superseded",text="The user changed requirements before this proposal was executed. Nothing was applied."}:
@@ -101,10 +95,6 @@ namespace kok {
                 }
             }
             foreach(string adjustment in task.adjustments.Skip(previousSteering))messages.Add(new{role="user",content=adjustment});
-            if(progress.action=="warn"){
-                engine.Emit("task.note",new{category="progress",action="warn",repeats=progress.repeats});
-                messages.Add(new{role="user",content="[Host progress check] The same tool arguments returned the exact same current result in successive turns. Use that result directly, read a different missing range, or repair the named missing item. Do not repeat the same read without new evidence; preserve saved artifacts."});
-            }
             input["messages"]=messages;input["resume"]=resume;
             var estimates=new Dictionary<string,Tuple<int,int,double>>();
             var result=await ResearchKernel(engine).Step(input,started=>{
@@ -128,7 +118,8 @@ namespace kok {
                 }
             },message=>{
                 string type=AgentTaskState.Get<string>(message,"type");
-                if(type=="delta"){
+                if(type=="progress")engine.Emit("task.note",new{category="progress",action=ModuleContext.Text(message,"action"),repeats=AgentTaskState.Get<int>(message,"repeats")});
+                else if(type=="delta"){
                     string text=AgentTaskState.Get<string>(message,"text");engine.StreamDelta(text);Notify("agentDelta",new{jobId=task.id,text,format="tools",request=task.requests});
                 }else if(type=="context_projected"){
                     engine.Emit("task.note",new{category="context_projection",savedCharacters=AgentTaskState.Get<int>(message,"savedCharacters"),duplicates=AgentTaskState.Get<int>(message,"duplicates")});
@@ -142,8 +133,9 @@ namespace kok {
                 }
             },token);
             var nativeCalls=AgentTaskState.Get<List<AgentResearchCall>>(result,"calls")??new List<AgentResearchCall>();
-            engine.Emit("research.checkpoint",new{snapshot=result["snapshot"],calls=nativeCalls,kind=AgentTaskState.Get<string>(result,"kind"),steering=task.steerVersion});
+            if(!AgentTaskState.Get<bool>(result,"stopped"))engine.Emit("research.checkpoint",new{snapshot=result["snapshot"],calls=nativeCalls,kind=AgentTaskState.Get<string>(result,"kind"),steering=task.steerVersion});
             var turn=new AgentModelTurn{protocol="tools",reply=new AgentReply{reply=AgentTaskState.Get<string>(result,"text")??"",done=false}};
+            if(AgentTaskState.Get<string>(result,"kind")=="continue")return turn;
             if(nativeCalls.Count>0){
                 foreach(var request in nativeCalls){
                     var args=request.args??new Dictionary<string,object>();string why=args.ContainsKey("why")?Convert.ToString(args["why"]):"研究任务所需的资料读取或成果操作。";args.Remove("why");
@@ -151,11 +143,11 @@ namespace kok {
                 }
                 if(String.IsNullOrWhiteSpace(turn.reply.reply))turn.reply.reply="正在处理资料与研究结果。";
             }else{
-                bool unresolved=task.calls.Any(c=>!AgentCognition.IsControl(c.tool)&&c.status!="done"&&!task.SupersededProposal(c)&&!(c.status=="failed"&&(task.FailureResolved(c)||AgentCodeDelivery.Resolved(normalLibrary,task,c))))||AgentCommandJobs.ActiveFor(normalLibrary,task.id);
+                bool unresolved=AgentTaskState.Get<bool>(result,"partial")||task.calls.Any(c=>!AgentCognition.IsControl(c.tool)&&c.status!="done"&&!task.SupersededProposal(c)&&!(c.status=="failed"&&(task.FailureResolved(c)||AgentCodeDelivery.Resolved(normalLibrary,task,c))))||AgentCommandJobs.ActiveFor(normalLibrary,task.id);
                 var evidence=task.calls.Where(c=>!AgentCognition.IsControl(c.tool)&&c.status=="done"&&EvidenceCurrentFor(c,task)).OrderByDescending(c=>c.sequence).Take(12).Select(c=>c.id).ToArray();
                 string summary=String.IsNullOrWhiteSpace(turn.reply.reply)?"研究已结束，请查看工具结果与保存的成果。":turn.reply.reply;
                 if(summary.Length>1200)summary=summary.Substring(0,1199)+"…";
-                turn.reply.actions.Add(new AgentAction{tool="finish_task",why="宿主自动核对实际研究结果与已保存成果。",args=Library.Json.Deserialize<Dictionary<string,object>>(Library.Json.Serialize(new{status=unresolved?"partial":"completed",summary,checks=evidence.Length==0?new object[0]:new object[]{new{claim="已核对当前工具结果与交付文件",evidence}}}))});
+                turn.reply.actions.Add(new AgentAction{tool="finish_task",why="宿主自动核对实际研究结果与已保存成果。",args=Library.Json.Deserialize<Dictionary<string,object>>(Library.Json.Serialize(new{status=AgentTaskState.Get<bool>(result,"needsInput")?"needs_input":unresolved?"partial":"completed",summary,checks=evidence.Length==0?new object[0]:new object[]{new{claim="已核对当前工具结果与交付文件",evidence}}}))});
                 turn.providerIds.Add("research-final");
             }
             return turn;

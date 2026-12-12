@@ -32,7 +32,8 @@ namespace kok {
    if(name=="agentWorkspaceReveal")return O(new[]{"path","assetId"},"path",S(500),"assetId",S(100));
    if(name=="agentWorkspaceSave")return O(new[]{"enabled"},"enabled",B(),"root",S(1000),"sandbox",B());
    if(name=="agentWorkspaceChooseFolder")return O(new string[0],"enabled",B());
-   if(new[]{"agentRuntimeInfo","agentMemoryList"}.Contains(name))return CapabilitySchema.Obj();
+   if(name=="agentRuntimeInfo")return CapabilitySchema.Obj();
+   if(name=="agentMemoryList")return O(new string[0],"skillIndex",B());
    if(name=="agentMemorySave")return O(new[]{"record"},"record",O(new[]{"title","text","ids"},"id",S(32),"kind",E("habit","skill"),"title",S(100),"text",S(2000),"ids",A(8,S(32))),"expected",S(32));
    if(name=="agentMemoryDelete")return O(new[]{"id","revision"},"id",S(32),"revision",S(32));
    if(name=="agentMemoryUndo")return O(new[]{"token"},"token",S(32));

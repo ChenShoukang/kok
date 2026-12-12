@@ -175,6 +175,7 @@ namespace kok {
                                 await Task.WhenAll(calls.Select(ReadCall));
                             }
                             continue;
+                        case "retry_read":Emit("tool.retry",new{callId=step.id});continue;
                         case "approve":await Decide(step.id,true,automatic:true);continue;
                         case "wait":await Wait(pending);continue;
                         case "steer":if(ConsumeInput(State,"steer",step.id))forcedRequest=true;continue;

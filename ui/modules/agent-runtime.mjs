@@ -2,7 +2,7 @@ import {AgentPlatformUi} from './agent-platform.mjs';
 import {AgentOperations} from './agent-operations.mjs';
 import {agentLandscape} from './agent-landscape.mjs';
 import {horizon,progressMark} from './agent-marks.mjs';
-import {habitRequest,editPersonal,learnTask,openPersonal,resolvePersonalSkill} from './agent-personal.mjs';
+import {habitRequest,editPersonal,learnTask,openPersonal,resolveSkill} from './agent-personal.mjs';
 import {agentWebResult, openWebSearchResults, readWebCapture} from './agent-web-sources.mjs';
 import {AgentArtifacts,piEditorKeyDown,piSplitStyle} from './pi-agent-view.mjs';
 import {openSavedImageProject,previewAgentCaption} from './image-projects.mjs';
@@ -403,6 +403,8 @@ function agentCompactionSetting(key){
 }
 function agentSessionText(){
  const row=agentSnapshot();agent.sessions=[row,...agent.sessions.filter(s=>s.id!==row.id)].slice(0,12);
+ // Keep one opt-in in the encrypted normal profile, including when the newest chat is deleted.
+ for(const saved of agent.sessions)saved.useMemory=row.useMemory;
  // Evict oldest sessions before exceeding the bounded encrypted store; keep current content intact.
  while(agent.sessions.length>1&&new TextEncoder().encode(JSON.stringify(agent.sessions)).length>1300000)agent.sessions.pop();
  return JSON.stringify(agent.sessions);
@@ -422,7 +424,7 @@ async function agentSave(){
 function agentSaveSoon(){clearTimeout(agent.saveTimer);if(!agentDeleting)agent.saveTimer=setTimeout(agentSave,250);}
 async function agentLoad(){
  if(agent.loaded||location.search.includes('preview='))return;
- try{const rows=JSON.parse(await native('agentSessions'));if(!Array.isArray(rows))throw Error(I18n.text('Agent 会话无效。'));agent.sessions=rows;agent.loaded=true;if(rows.length)agentRestore(rows[0].id);await agentAttach();await agentLoadNativeSkills();await agentLoadNativePlugins();}
+ try{const rows=JSON.parse(await native('agentSessions'));if(!Array.isArray(rows))throw Error(I18n.text('Agent 会话无效。'));agent.sessions=rows;agent.useMemory=rows[0]?.useMemory===true;agent.loaded=true;if(rows.length)agentRestore(rows[0].id);await agentAttach();await agentLoadNativeSkills();await agentLoadNativePlugins();}
  catch(error){agent.storageBlocked=true;fail(error);}
 }
 // M1-1: discovered SKILL.md directories are advertised by name; selecting one asks the model to load
@@ -510,7 +512,7 @@ function agentRestore(id,row=agent.sessions.find(s=>s.id===id)){
  if(!row.projectId||agent.project?.id!==row.projectId)agent.project=row.projectId?{id:String(row.projectId),name:String(row.projectName||'').slice(0,100),goal:String(row.projectGoal||'').slice(0,300),requirements:'',status:'active',members:[],artifacts:[],sessions:[]}:null;
  agent.watch=row.taskId||'';agent.recovery=null;agent.handoff=row.handoff||null;agent.protocol='tools';agent.sessionId=row.id;agent.messages=AgentModel.storedMessages(row.messages||[]);agent.messages.forEach(m=>{if(m.nativeCall)m.undo=agentNativeUndo(m);else if(m.undoChanges)m.undo=()=>agentApply(m.undoChanges);else if(m.undoCreated)m.undo=()=>native('agentUndoCreated',m.undoCreated);});agent.context=(row.context||[]).filter(id=>byId(id)).slice(0,24);agent.history=row.history||[];agent.scope=['all','selected','collection'].includes(row.scope)?row.scope:'all';agent.budget=[6000,14000,24000,48000,64000].includes(row.budget)?row.budget:14000;
  for(const key of ['requestLimit','costLimit','inputRate','outputRate']){const n=Number(row[key]);agent[key]=Number.isFinite(n)&&n>=0&&n<=10000?n:(key==='requestLimit'?6:0);}agent.requestLimit=Math.max(1,Math.min(24,Math.floor(agent.requestLimit)));
- for(const key of ['approvalPolicy','semanticCompression','contextTokens','useMemory','allowDelegation','allowSandbox','allowedTools'])agent[key]=row[key]??AgentPlatformUi.defaults[key];
+ for(const key of ['approvalPolicy','semanticCompression','contextTokens','allowDelegation','allowSandbox','allowedTools'])agent[key]=row[key]??AgentPlatformUi.defaults[key];
  // Compaction tuning is opt-in per session; 0 means auto on both the UI and the host side.
  for(const key of ['reserveTokens','keepRecentTokens']){const n=Number(row[key]);agent[key]=Number.isFinite(n)&&n>=0&&n<=64000?Math.floor(n):AgentPlatformUi.defaults[key];}
  agent.intent=row.intent==='discuss'?'discuss':'assist';agent.usage=row.usage||null;agent.phase='';agent.queue=(row.queue||[]).filter(t=>typeof t==='string'&&t.trim()).map(t=>t.slice(0,2000)).slice(0,5);agent.queueOpen=!!agent.queue.length;
@@ -1238,18 +1240,7 @@ async function agentAddInput(value,queued=false){
  if(text==='/tree'){if(agent.job){toast(I18n.text('请先停止当前任务。'),true);return;}return agentOpenTree();}
  const promptCommand=agentPromptCommand(text);if(promptCommand)return agentRunPromptCommand(promptCommand.name,promptCommand.args);
  const command=agentSkillCommand(text);if(command)return agentRunSkillCommand(command.name,command.rest);
- if(!agent.job){
-  if(!agentAvailable())return;
-  const session=agent.sessionId;
-  let personal;
-  agent.inputFlight=true;
-  try{personal=await resolvePersonalSkill(text);}
-  finally{agent.inputFlight=false;agentSyncInput();}
-  if(session!==agent.sessionId||!agentAvailable())return;
-  if(agent.recovery?.respondable&&!personal)return agentRespond(text);
-  if(personal&&(agent.revisionArtifactId||agent.imageProject||agent.videoProject))throw Error(I18n.language==='en'?'Start a new task to run this skill.':'请新建任务调用个人技能。');
-  return runAgent(text,null,false,personal);
- }
+ if(!agent.job)return runAgent(text,null,false,true);
  const job=agent.job,session=agent.sessionId,mode=queued?'follow':'steer';
  const clearSent=()=>{if(session!==agent.sessionId)return;const input=$('#agent-input');if(agent.draft===value){agent.draft='';if(input&&input.value===value)input.value='';}};
  // The native task id only exists after agentTaskStart resolves; agentTrack flushes this hold list.
@@ -1325,9 +1316,24 @@ async function agentRunWeeklyReport(project,job){
 }
 // skillOverride comes only from an explicit `/skill:name` command: it bypasses the local planner and
 // asks the model to load the discovered skill body through the read-only load_skill tool.
-async function runAgent(goal,skillOverride=null,weeklySkillCommand=false,personal=null){
+async function runAgent(goal,skillOverride=null,weeklySkillCommand=false,fromComposer=false){
  if(agent.job||agentLocalFlight||agentProjectHydrating||!agentAvailable()||!goal.trim())return;
  if(agent.storageBlocked)throw Error(I18n.text('Agent 会话无法读取，原记录已保留。'));
+ let selected=null;
+ if(!skillOverride&&!weeklySkillCommand){
+  const session=agent.sessionId,respond=fromComposer&&agent.recovery?.respondable;
+  const targeted=agent.revisionArtifactId||agent.imageProject||agent.videoProject;
+  const automatic=!respond&&!targeted&&agent.skill==='auto'&&agent.intent==='assist'&&
+   agent.approvalPolicy!=='read_only'&&!(agentCanUseWeeklyReport()&&isWeeklyReportRequest(goal));
+  if(agent.inputFlight)return;
+  agent.inputFlight=true;
+  try{selected=await resolveSkill(goal.trim(),agent,automatic);}
+  finally{agent.inputFlight=false;agentSyncInput();}
+  if(session!==agent.sessionId||agent.job||!agentAvailable())return;
+  if(respond&&!selected)return agentRespond(goal);
+  if(selected&&targeted)throw Error(I18n.language==='en'?'Start a new task to run this skill.':'请新建任务调用个人技能。');
+ }
+ const personal=selected?.kind==='skill'?selected:null;
  let scope=agentScope();
  // P1: an active creative project supplies the default working set; an explicit selection wins.
  if(agent.project?.id){
@@ -1350,24 +1356,24 @@ async function runAgent(goal,skillOverride=null,weeklySkillCommand=false,persona
  // Built-in presets and imported custom skills keep their exact previous behavior. A discovered
  // (native) skill is only used when the selection is not shadowed by a local skill with that name;
  // an explicit native skill (picker or /skill command) always goes to the model, never the local planner.
- const skill=personal?null:AgentModel.skill(agent.skill,goal,AgentSkills.custom()),preset=!!skill&&AgentModel.presets.includes(skill);
- const nativeSkill=skillOverride||(personal||skill||!agent.skill||agent.skill==='auto'?null:agent.nativeSkills.find(s=>s.name===agent.skill)||null);
+ const skill=selected?(selected.kind==='custom'?selected:null):AgentModel.skill(agent.skill,goal,AgentSkills.custom()),preset=!!skill&&AgentModel.presets.includes(skill);
+ const nativeSkill=skillOverride||(selected?.kind==='native'?selected:personal||skill||!agent.skill||agent.skill==='auto'?null:agent.nativeSkills.find(s=>s.name===agent.skill)||null);
  if(!personal&&!agent.revisionArtifactId&&(weeklySkillCommand||agentCanUseWeeklyReport()&&!nativeSkill&&isWeeklyReportRequest(job.goal))){
   await agentRunWeeklyReport(agent.project,job);
   return;
  }
  // Local deterministic answers never reach the model and never consume the request budget.
- const local=personal||skillOverride||nativeSkill||agent.revisionArtifactId||agent.imageProject||agent.videoProject?null:await agentLocalPlan(goal.trim(),scope);
+ const local=selected||skillOverride||nativeSkill||agent.revisionArtifactId||agent.imageProject||agent.videoProject?null:await agentLocalPlan(goal.trim(),scope);
  if(job.cancelled){if(agent.job===job)agent.job=null;agentSetPhase('任务已停止');agentPaint();renderNav();return;}
  if(local?.handled){if(agent.job===job)agent.job=null;await agentLocalAnswer(goal.trim(),local);return;}
  const scopeKey=agentScopeKey();if(agent.lastScope!==scopeKey){agent.history=[];agent.lastScope=scopeKey;}
  const instruction=skillOverride?agentNativeSkillInstruction(skillOverride.name):nativeSkill?agentNativeSkillInstruction(nativeSkill.name):skill&&!preset?('[Skill: '+skill.name+'] '+skill.instructions).slice(0,800):'';
  const options={approvalPolicy:agent.approvalPolicy,semanticCompression:agent.semanticCompression,contextTokens:agent.contextTokens,reserveTokens:agentCompactionSetting('reserveTokens'),keepRecentTokens:agentCompactionSetting('keepRecentTokens'),useMemory:agent.useMemory,allowDelegation:agent.allowDelegation,allowSandbox:agent.allowSandbox,...(agent.allowedTools?{allowedTools:agent.allowedTools}:{}),sessionId:agent.sessionId,sessionLeafId:[...agent.messages].reverse().find(m=>['user','agent'].includes(m.role)&&/^[a-f0-9]{32}$/.test(String(m.id||'')))?.id||'',goal:goal.trim(),intent:agent.intent,protocol:agent.protocol,handoff:agent.handoff,...(agent.project?.id?{projectId:agent.project.id}:{}),workflow:!skillOverride&&preset?skill.name:'',instruction,scope,history:AgentModel.history(agent.history,Math.min(6000,Math.floor(agent.budget/3))).slice(-10),budget:agent.budget,requestLimit:agent.requestLimit,costLimit:agent.costLimit,inputRate:agent.inputRate,outputRate:agent.outputRate};
  options.runtime='auto';
+ if((selected||nativeSkill||skill||agent.skill==='auto')&&options.approvalPolicy!=='read_only')options.approvalPolicy='each';
  if(personal){
   options.personalSkillId=personal.id;options.personalSkillRevision=personal.revision;
   options.history=[];options.handoff=null;
-  if(options.approvalPolicy!=='read_only')options.approvalPolicy='each';
   agent.messages.push({id:uid(),role:'agent',meta:true,text:I18n.text('使用技能')+' · '+personal.title});
  }
  if(agent.project?.id&&agent.revisionArtifactId)options.revisionArtifactId=agent.revisionArtifactId;
