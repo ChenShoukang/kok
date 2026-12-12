@@ -2747,6 +2747,7 @@
     "长期记忆空间不足，请先整理记录。": "Memory storage is full. Review existing records first.",
     "记忆内容无效，请勿保存密钥或密码。": "Invalid memory content. Do not store keys or passwords.",
     "名称已存在，请改名或编辑已有记录。": "That name already exists. Rename it or edit the existing entry.",
+    "处理资料": "Processing material",
     "最多保留六条工作习惯，请先合并或删除。": "Keep up to six work preferences. Merge or delete one first.",
     "工作习惯与技能": "Preferences and skills",
     "保存为技能": "Save as skill",

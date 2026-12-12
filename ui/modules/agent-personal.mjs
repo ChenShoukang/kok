@@ -1,3 +1,4 @@
+import {memoryHeading} from './agent-marks.mjs';
 const tr=(zh,en)=>I18n.language==='en'?en:zh;
 const title=()=>I18n.text('工作习惯与技能');
 const command=name=>tr('用技能「'+name+'」','Use skill 「'+name+'」');
@@ -76,7 +77,7 @@ export function editPersonal(record,{taskId='',input=''}={}){
   tr('请把具体文件、人名和数值改成通用步骤。下次用当前资料重新执行，每项修改仍需确认。','Generalize names, files and values. Reruns use current inputs and require approval for each change.');
  const enable=habit&&!AgentUi.state.useMemory;
  const save=enable?tr('保存并启用长期记忆','Save and enable memory'):I18n.text('保存');
- showSmall('<h2>'+heading+'</h2><p class="dialog-description">'+tip+'</p><form id="agent-personal-form" class="agent-platform-form">'+
+ showSmall(memoryHeading(heading)+'<p class="dialog-description">'+tip+'</p><form id="agent-personal-form" class="agent-platform-form">'+
   '<label class="form-label">'+I18n.text('标题')+'<input name="title" required maxlength="40" value="'+esc(record.title)+'"></label>'+
   '<label class="form-label">'+(habit?I18n.text('内容'):tr('复用步骤','Steps'))+'<textarea name="text" required rows="'+(habit?3:8)+'" maxlength="'+(habit?240:700)+'">'+esc(record.text)+'</textarea></label>'+
   '<div class="document-form-actions"><button type="button" class="text-button" data-close-small>'+I18n.text('取消')+'</button><button class="button primary" type="submit">'+save+'</button></div></form>');
@@ -104,11 +105,23 @@ export async function openPersonal(){
  if(!AgentUi.available())return;
  const button=(key,label)=>'<button type="button" class="text-button" data-personal="'+key+'">'+label+'</button>';
  const hint=AgentUi.state.useMemory?tr('长期记忆已开启，工作习惯会发送给模型。','Memory is on. Preferences are shared with the model.'):tr('长期记忆已关闭，工作习惯暂不使用。','Memory is off. Preferences are paused.');
- showSmall('<h2>'+title()+'</h2><p class="dialog-description">'+hint+tr(' 技能仅在点名时使用。',' Skills load only on request.')+'</p>'+
-  '<div class="agent-memory-actions">'+button('new',tr('添加工作习惯','Add preference'))+button('toggle',AgentUi.state.useMemory?tr('关闭长期记忆','Disable memory'):tr('启用长期记忆','Enable memory'))+'</div>'+
-  '<div class="agent-memory-list">'+(rows.map(r=>'<article data-personal-id="'+esc(r.id)+'"><header><b data-user-content>'+esc(r.title)+'</b><small>'+tr(...(r.kind==='habit'?['工作习惯','Preference']:['技能','Skill']))+'</small></header><p data-user-content>'+esc(r.text)+'</p><footer>'+
-   (r.kind==='skill'?button('use',tr('填入对话','Insert in chat')):'')+button('edit',I18n.text('编辑'))+button('delete',I18n.text('删除'))+'</footer></article>').join('')||
-   '<p class="agent-memory-empty">'+tr('试试说「记住：先说结论」。任务核对通过后，可以保存为技能。','Try “Remember: lead with conclusions”. Verified tasks can be saved as skills.')+'</p>')+'</div><button type="button" class="text-button" data-close-small>'+I18n.text('关闭')+'</button>');
+ const group=kind=>{
+  const habit=kind==='habit',items=rows.filter(r=>r.kind===kind).reverse();
+  const label=habit?tr('工作习惯','Preferences'):tr('可复用技能','Saved skills');
+  const empty=habit?tr('试试说「记住：先说结论」。','Try “Remember: lead with conclusions”.'):
+   tr('任务核对通过后，点「保存为技能」就能在这里复用。','Choose “Save as skill” on a verified task to reuse it here.');
+  return `<section class="kok-memory-section"><h3>${label}<small>${items.length}${habit?' / 6':''}</small></h3>
+   ${items.map(r=>`<article data-personal-id="${esc(r.id)}">
+    <header><b data-user-content>${esc(r.title)}</b>${habit?'':button('use',tr('填入对话','Insert in chat'))}</header>
+    ${habit?(r.text===r.title?'':`<p data-user-content>${esc(r.text)}</p>`):`<details><summary data-user-content>${esc(command(r.title))}</summary><p data-user-content>${esc(r.text)}</p></details>`}
+    <footer>${button('edit',I18n.text('编辑'))}${button('delete',I18n.text('删除'))}</footer></article>`).join('')||
+    `<p class="agent-memory-empty">${empty}</p>`}
+  </section>`;
+ };
+ showSmall(memoryHeading(title())+`<p class="dialog-description">${hint}${tr(' 技能仅在点名时使用。',' Skills load only on request.')}</p>
+  <div class="agent-memory-actions">${button('new',tr('添加工作习惯','Add preference'))}${button('toggle',AgentUi.state.useMemory?tr('关闭长期记忆','Disable memory'):tr('启用长期记忆','Enable memory'))}</div>
+  <div class="agent-memory-list kok-memory-cards">${group('habit')}${group('skill')}</div>
+  <button type="button" class="text-button" data-close-small>${I18n.text('关闭')}</button>`);
  for(const b of document.querySelectorAll('#small-dialog [data-personal]'))b.onclick=async()=>{
   const action=b.dataset.personal,r=rows.find(row=>row.id===b.closest('article')?.dataset.personalId);
   try{
