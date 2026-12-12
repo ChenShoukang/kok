@@ -53,6 +53,7 @@ namespace kok {
 
         static object Review(AgentTaskState task,bool foreground){
             return new{approvalPolicy=task.options.approvalPolicy??"each",project=!String.IsNullOrEmpty(task.options.projectId),
+                planned=task.plan.Count>0||task.calls.Any(c=>c.tool=="update_plan"&&c.status!="failed"),
                 child=!String.IsNullOrEmpty(task.options.parentTaskId),foreground,steering=task.steerVersion,grants=task.grants};
         }
 

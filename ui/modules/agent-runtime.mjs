@@ -73,7 +73,7 @@ function agentEntries(){
  return entries+(!agent.job?AgentPlatformUi.continuation(agent.recovery)+AgentPlatformUi.workspaceFiles(agent.recovery):'')+(agent.job&&!agent.job.id?`<div class="agent-entry" data-entry="pending-goal">${agentMessage({role:'user',text:agent.job.goal})}</div><div class="agent-entry" data-entry="pending-progress">${agentMessage({role:'thinking'})}</div>`:'');
 }
 const spreadsheetWrites = ['create_spreadsheet', 'edit_spreadsheet', 'recalculate_sheet'];
-const agentBatchable = tool => !(agent.recovery?.projectId || agent.project?.id) && !spreadsheetWrites.includes(tool) && !['edit_image_project','edit_video_subtitle','transcribe_video_project','translate_video_subtitles','apply_video_subtitles','export_video_project'].includes(tool)
+const agentBatchable = tool => (agent.recovery?.options?.approvalPolicy ?? agent.approvalPolicy)==='task' && !agent.recovery?.plan?.length && !(agent.recovery?.projectId || agent.project?.id) && !spreadsheetWrites.includes(tool) && !['edit_image_project','edit_video_subtitle','transcribe_video_project','translate_video_subtitles','apply_video_subtitles','export_video_project'].includes(tool)
   && !['mcp_call','delegate_task','delegate_parallel','run_code','start_command_job','open_browser','browser_action','render_presentation','propose_task_spec','web_search','fetch_url'].includes(tool);
 function agentBatch(){
  const pending=agent.messages.filter(m=>m.status==='pending');if(!pending.length)return '';
@@ -82,7 +82,7 @@ function agentBatch(){
  // Summarize exactly what the batch will change before the user confirms it.
  const groups=new Map();for(const m of chosen){const label=I18n.text((AGENT_TOOLS[m.tool]||{label:m.tool}).label);groups.set(label,(groups.get(label)||0)+1);}
  const change=`${I18n.text('将修改')} ${selected} ${I18n.text('项')}${groups.size?' · '+[...groups].map(([label,count])=>label+(count>1?' × '+count:'')).join(' · '):''}`;
- return `<div class="agent-batch"><div class="agent-batch-summary"><button type="button" class="text-button" data-agent-review-target="${pending[0].id}">${pending.length} ${I18n.text('项待确认')}${individual?' · '+I18n.text('部分操作需逐项确认'):''}${svg('chevron')}</button><small class="agent-batch-change">${esc(change)}</small></div>${rows.length?`<button type="button" class="text-button" data-agent-toggle-selection>${I18n.text(selected===rows.length?'取消全选':'全选')}</button><button type="button" class="button primary" data-agent-run-selected ${!selected?'disabled':''}>${I18n.text('执行所选')} · ${selected}</button>`:''}<button type="button" class="button secondary" data-agent-skip-all>${I18n.text('全部跳过')}</button></div>`;
+ return `<div class="agent-batch"><div class="agent-batch-summary"><button type="button" class="text-button" data-agent-review-target="${pending[0].id}">${pending.length} ${I18n.text('项待确认')}${individual?' · '+I18n.text('部分操作需逐项确认'):''}${svg('chevron')}</button>${rows.length?'<small class="agent-batch-change">'+esc(change)+'</small>':''}</div>${rows.length?`<button type="button" class="text-button" data-agent-toggle-selection>${I18n.text(selected===rows.length?'取消全选':'全选')}</button><button type="button" class="button primary" data-agent-run-selected ${!selected?'disabled':''}>${I18n.text('执行所选')} · ${selected}</button>`:''}<button type="button" class="button secondary" data-agent-skip-all>${I18n.text('全部跳过')}</button></div>`;
 }
 function agentComposerControls(){
  const busy=!!agent.job,hasText=!!agent.draft.trim(),label=busy?'补充要求':agent.recovery?.respondable?'补充并继续':'发送';

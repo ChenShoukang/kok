@@ -16,7 +16,7 @@ const call = z.object({
 });
 const grant = z.object({ id: text, tool: text, ids: z.array(text), steering: z.number().int(), remaining: z.number().int() });
 const review = z.object({
-  approvalPolicy: text, project: z.boolean(), child: z.boolean(), foreground: z.boolean(),
+  approvalPolicy: text, project: z.boolean(), planned: z.boolean().default(false), child: z.boolean(), foreground: z.boolean(),
   steering: z.number().int(), grants: z.array(grant).max(1024),
 });
 const readiness = z.object({
@@ -75,7 +75,7 @@ function transition(command: Extract<Input, { operation: 'transition' }>) {
 
 const grantable = new Set(['set_collection', 'add_tags', 'write_note']);
 const grantEligible = (review: Review, call: Call) => review.approvalPolicy === 'task' &&
-  !review.project && !review.child && grantable.has(call.tool) && !!call.targets?.length && call.targetsInScope === true;
+  !review.planned && !review.project && !review.child && grantable.has(call.tool) && !!call.targets?.length && call.targetsInScope === true;
 const matchingGrant = (review: Review, call: Call) => review.foreground && grantEligible(review, call)
   ? review.grants.findLast(row => row.tool === call.tool && row.steering === review.steering && row.remaining > 0 &&
     call.targets!.every(target => row.ids.includes(target))) : undefined;
@@ -96,6 +96,7 @@ function approval(command: Extract<Input, { operation: 'approval' }>) {
   }
   if (batch || grant || automatic) {
     if (review.project) return fail('approval', '项目中的修改需要逐项确认。');
+    if (review.planned || review.approvalPolicy === 'each') return fail('approval', '请逐项确认修改。');
     switch (call.approval) {
       case 'requirements': return fail('approval', '需求变更需要单独确认。');
       case 'spreadsheet': return fail('approval', '表格修改需要单独确认。');

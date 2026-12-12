@@ -43,6 +43,11 @@ export const StepSchema = z.object({
   messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: text })),
   resume: z.record(text, z.unknown()).optional(), snapshot: SnapshotSchema.nullish(), visionFrames: z.array(VisionFrameSchema).max(maxVisionFrames).optional(),
   taskSpec: TaskSpecSchema.optional(), assets: z.array(AssetSchema).optional(), capabilities: z.array(CapabilitySchema).optional(),
+  executionPlan: z.object({
+    current: z.boolean(),
+    steps: z.array(z.object({ id: text, title: text, status: text, kind: text, evidence: z.array(text) })).max(8),
+    receipts: z.array(z.object({ kok_call_id: text, tool: text, hostGenerated: z.boolean() })).max(24),
+  }).optional(),
 });
 export type StepInput = z.infer<typeof StepSchema>;
 export type Event = { type: string; [key: string]: unknown };

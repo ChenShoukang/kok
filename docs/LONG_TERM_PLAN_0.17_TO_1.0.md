@@ -11,6 +11,8 @@ kok 要成为 **一个有审美、了解个人工作习惯的 Windows 本地 Age
 
 ### 下一步验收
 
+自主执行参考 [Hermes 的任务清单](https://github.com/NousResearch/hermes-agent/blob/main/tools/todo_tool.py)。kok 将模型的计划、已执行操作和回读凭据保存在同一任务中，完成的工具步骤需要对应的成功记录。任务计划与写入审批分开，模型不能用更新计划来批准修改。
+
 现有实现沿用 [Deep Agents JS](https://github.com/langchain-ai/deepagentsjs) 的工具调用和中断机制，参考 [Hermes 工具注册表](https://github.com/NousResearch/hermes-agent/blob/main/tools/registry.py) 把项目查找和影响检查注册为两个独立只读工具。名称检索直接使用 [Fuse.js](https://github.com/krisk/Fuse)，首次匹配不自动授权写入。聊天与项目详情共用同一套依赖追踪逻辑。
 
 - 在首页说「活动改到周日了，帮我检查一下相关材料」。kok 应能从授权范围找到相关项目，引用资料说明受影响的成果和原因。候选存在歧义时再问关键问题。用户只要求检查时保持只读。

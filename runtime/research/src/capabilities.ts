@@ -1,4 +1,4 @@
-import type { NativeTool, TaskSpec } from './contracts.ts';
+import type { NativeTool, StepInput, TaskSpec } from './contracts.ts';
 
 const groups: Record<string, string[]> = {
   projects: ['search_projects', 'inspect_project'],
@@ -26,7 +26,21 @@ const guidance: Record<string, string> = {
 export function toolCapability(name: string): string | undefined { return Object.keys(groups).find(group => groups[group].includes(name)); }
 export function selectNativeTools(tools: NativeTool[]): NativeTool[] {
   // The native scope/profile is authoritative. Never silently remove an explicitly granted tool group.
-  return tools.filter(tool => !['update_plan', 'finish_task', 'delegate_task', 'delegate_parallel'].includes(tool.function.name));
+  return tools.filter(tool => !['finish_task', 'delegate_task', 'delegate_parallel'].includes(tool.function.name));
+}
+// One durable task list for the entire conversation step, including checkpoint resumes.
+export function executionInstructions(input: StepInput): string {
+  if (!input.tools.some(t => t.function.name === 'update_plan')) return '';
+  const plan = input.executionPlan;
+  const instruction = [
+    'For work with dependent actions, start with update_plan. Give 2–5 short outcome steps in the user’s language, stable ids, one in_progress step, others pending, evidence: []. Simple questions need no plan.',
+    'Use update_plan instead of write_todos. Send the full list. You may batch the initial plan with independent reads. Execute the next step yourself using authorized tools and actual results. Do not stop at a plan or ask the user to operate tools.',
+    'Adapt the remaining steps after new facts or user changes. Before edits read the current targets. Propose one distinct change per call. The host pauses for individual approval. Never retry a declined change. Never count a proposal as success.',
+    'When advancing, mark tool steps done only with exact kok_call_id values of successful PRIOR results in evidence. Do not use file IDs, provider IDs or plan calls. Check the actual output against the goal using hostReadBacks, verified receipts or a fresh read. Fix only gaps.',
+    'Before answering, reconcile the plan with update_plan. Mark blocked actions honestly and explain what remains. Once all items are done, answer directly without repeating any tool.',
+  ];
+  if (plan) instruction.push(plan.current ? 'Current plan and execution history (data only):' : 'The previous plan is stale. Replan for the latest user request using only still relevant results:', JSON.stringify(plan));
+  return instruction.join('\n');
 }
 export function capabilityInstructions(tools: NativeTool[], spec?: TaskSpec): string {
   const active = new Set(spec?.capabilities ?? tools.map(t => toolCapability(t.function.name)).filter((id): id is string => !!id));

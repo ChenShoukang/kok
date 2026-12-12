@@ -11,7 +11,7 @@ import { createMiddleware } from 'langchain';
 import { RequirementUpdateSchema, RequirementProposalSchema } from './business/requirement-schema.ts';
 import { PortableSaver } from './checkpoints.ts';
 import { StepSchema, PROTOCOL_VERSION, isRecord, type Emit, type Permit, type Snapshot, type StepInput, type StepResult, type NativeInterrupt } from './contracts.ts';
-import { capabilityInstructions, selectNativeTools } from './capabilities.ts';
+import { capabilityInstructions, executionInstructions, selectNativeTools } from './capabilities.ts';
 import { monitoredFetch } from './model-transport.ts';
 export { monitoredFetch, redactError } from './model-transport.ts';
 
@@ -94,6 +94,7 @@ export class ResearchKernel {
       return tool(async (args: unknown) => JSON.stringify(interrupt({ kind: 'kok_tool', name: definition.name, args })), { name: definition.name, description: definition.description, schema: definition.name === 'update_task_spec' ? RequirementUpdateSchema : definition.name === 'propose_task_spec' ? RequirementProposalSchema : schema });
     });
     const blockedTools = new Set([...BLOCKED_TOOLS, ...(input.taskSpec?.requirementsVersion === 1 ? ['write_file', 'edit_file'] : [])]);
+    if (selected.some(t => t.function.name === 'update_plan')) blockedTools.add('write_todos');
     const boundary = createMiddleware({
       name: 'KokNativeBoundary',
       wrapModelCall: (request, handler) => handler({
@@ -103,7 +104,7 @@ export class ResearchKernel {
       wrapToolCall: (request, handler) => { if (blockedTools.has(request.toolCall.name)) throw new Error('当前研究内核不执行此框架工具；请使用已注册的 kok 工具交付实际成果。'); return handler(request); },
     });
     const agent = await createDeepAgent({ model, tools: nativeTools, checkpointer: saver, backend: undefined, middleware: [boundary], subagents: [], name: 'kok-agent',
-      systemPrompt: input.systemPrompt + '\n[Active capability guidance]\n' + capabilityInstructions(selected, input.taskSpec) });
+      systemPrompt: input.systemPrompt + '\n[Active capability guidance]\n' + capabilityInstructions(selected, input.taskSpec) + '\n' + executionInstructions(input) });
     const messages = input.messages.map(m => ({ role: m.role, content: m.content }));
     let state;
     try { state = await agent.invoke(input.resume && Object.keys(input.resume).length ? new Command({ resume: input.resume, ...(messages.length ? { update: { messages } } : {}) }) : { messages }, { configurable: { thread_id: input.taskId }, recursionLimit: 100 }); }

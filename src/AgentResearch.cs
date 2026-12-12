@@ -90,8 +90,13 @@ namespace kok {
             if(visionEnabled)input["systemPrompt"]+="\nUse the supplied current visual frames for visual claims. Reread a source when an earlier read_image receipt has no matching current frame.";
             else if(task.options.vision)input["systemPrompt"]+="\nVisual input is currently disabled. Earlier visual read receipts only reference the sources and do not establish what appears in them.";
             if(frames.Count>0)input["visionFrames"]=frames;
-            input["tools"]=TaskTools(task).Where(t=>(!AgentCognition.IsControl(t.Name)||AgentRequirementUpdates.IsTool(t.Name))&&t.Name!="delegate_task"&&t.Name!="delegate_parallel").Select(t=>t.Schema()).ToArray();
-            if(checkpoint!=null)input["resumeTools"]=(AgentTaskState.Get<List<AgentResearchCall>>(checkpoint,"calls")??new List<AgentResearchCall>()).Select(c=>AgentRules.Tools.FirstOrDefault(t=>t.Name==c.name)).Where(t=>t!=null&&(!AgentCognition.IsControl(t.Name)||AgentRequirementUpdates.IsTool(t.Name))).Select(t=>t.Schema()).ToArray();
+            input["tools"]=TaskTools(task).Where(t=>t.Name!="finish_task"&&t.Name!="delegate_task"&&t.Name!="delegate_parallel").Select(t=>t.Schema()).ToArray();
+            if(checkpoint!=null)input["resumeTools"]=(AgentTaskState.Get<List<AgentResearchCall>>(checkpoint,"calls")??new List<AgentResearchCall>()).Select(c=>AgentRules.Tools.FirstOrDefault(t=>t.Name==c.name)).Where(t=>t!=null&&t.Name!="finish_task").Select(t=>t.Schema()).ToArray();
+            if(task.plan.Count>0)input["executionPlan"]=new {
+                current=task.PlanCurrent, steps=task.plan,
+                receipts=task.calls.Where(c=>!AgentCognition.IsControl(c.tool)&&c.status=="done"&&engine.Executed(c))
+                    .Reverse().Take(24).Select(c=>new { kok_call_id=c.id,c.tool,c.hostGenerated }).Reverse().ToArray()
+            };
             var messages=new List<object>();var resume=new Dictionary<string,object>();
             int previousSteering=checkpoint==null?0:AgentTaskState.Get<int>(checkpoint,"steering");
             if(checkpoint==null){

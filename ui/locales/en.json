@@ -1,5 +1,6 @@
 {
   "messages": {
+    "请逐项确认修改。": "Confirm each change individually.",
     "查找项目": "Find projects",
     "检查项目影响": "Check project impact",
     "受影响的成果": "Affected artifacts",

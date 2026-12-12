@@ -16,6 +16,8 @@
 
 用 `./tools/test-electron.ps1 -Suites project-revisions -LegacyProjectHelper <旧版 kok-agent.exe 路径>` 验证[项目修订](../tests/project-revisions.cjs)。在旧版活动项目里用本地模拟模型驱动实际工具，改期后检查四类差异、逐项批准、回读和打开新版。
 
+[自主执行单任务](../tests/agent-live-autonomy.cjs)仅在明确要求真实模型验收时运行。设置 `KOK_LIVE_AI=1`、`KOK_LIVE_KEY_FILE`（DeepSeek 凭据文件路径）、`KOK_LIVE_LEDGER`（本次计数文件的绝对路径）和 `KOK_LIVE_MAX_REQUESTS=12` 后运行 `./tools/test-electron.ps1 -Suites agent-live-autonomy`。脚本只允许在空白测试资料库中创建样例，在每个修改产生预期的完整文本时单独点击确认。结果保存在隔离目录下的 `autonomy.json` 和 `plan.png`。
+
 会话回归使用旧格式的加密记录验证分支、摘要和成果，以及超过 400 万字符的历史读回。分叉核对旧记录中的长整型字段。桌面验收逐项批准测试工作区的修改和验证命令，重新打开会话后核对消息、退出码、输入散列和加密记录，再在同一会话继续一个新任务。[会话回归](../tests/AgentSessionTests.cs) · [桌面重开与续接](../tests/agent-coding.cjs)
 
 联网工具在隔离测试服务中核对搜索确认卡、单项审批、最终网址和正文。原生回归覆盖 GB18030、短 HTML 片段、纯文本、XML 订阅源、搜索服务变更和跨来源重定向，还会对响应解压后的大小执行限制。[桌面回归](../tests/agent-web.cjs) · [原生回归](../tests/AgentWebTests.cs)

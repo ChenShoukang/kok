@@ -407,6 +407,9 @@ namespace kok {
         }
 
         static bool Rejected(string text) {
+            // A title (e.g. 采购清单) is not a list request. The local filter cannot resolve
+            // named works, perform content edits, or verify the outcome of a multi-step task.
+            if(Regex.IsMatch(text,@"《[^》]+》|替换|修订|核对|算出|受影响|检查结果|\b(replace|revise|verify|calculate|affected)\b",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant))return true;
             if(HasAnyWordList(text,RejectZh))return true;
             // English stems such as "summar" are prefixes, so match them as substrings.
             foreach(var word in RejectEn)if(text.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0)return true;
