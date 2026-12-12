@@ -53,6 +53,10 @@ Compress-Archive -LiteralPath $stage -DestinationPath $archive -Force
 & (Join-Path $root 'tools\audit-release.ps1') -Archive $archive
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -LiteralPath ($archive+'.sha256') -Value ($hash+'  '+[IO.Path]::GetFileName($archive)) -Encoding Ascii
+$installer = Join-Path $destination "kok-$version-install.ps1"
+$template = Get-Content -LiteralPath (Join-Path $root 'tools\install-current-user.ps1') -Encoding UTF8 -Raw
+$template.Replace('@@VERSION@@',$version).Replace('@@SHA256@@',$hash.ToLowerInvariant()) | Set-Content -LiteralPath $installer -Encoding Ascii
+Write-Output "Optional installer: $installer"
 $size = [math]::Round((Get-Item -LiteralPath $archive).Length / 1MB, 2)
 Write-Output "Package: $archive ($size MB)"
 Write-Output "SHA-256: $hash"

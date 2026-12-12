@@ -32,7 +32,10 @@ $notes = [regex]::Replace($notes, '(?<=\]\()(?!(?:[a-z]+:|#|/))[^\s)]+(?=\))', {
 })
 
 $title = 'kok ' + $version + ' Preview' + $(if($revision -gt 1){' (Revision '+$revision+')'})
-$assetNames = @("kok-$version-win-x64.zip", "kok-$version-win-x64.zip.sha256")
+$installerName = "kok-$version-install.ps1"
+$installer = Get-Content -LiteralPath (Join-Path $PSScriptRoot ("..\dist\" + $installerName)) -Raw
+if (!$installer.Contains($checksum[0].ToLowerInvariant())) { throw 'Installer does not match the release archive.' }
+$assetNames = @($archiveName, ($archiveName+'.sha256'), $installerName)
 $body = @{ tag_name = $tag; target_commitish = $env:GITHUB_SHA; name = $title; body = $notes; draft = $true; prerelease = $true } | ConvertTo-Json
 if ($existing) {
     if ($existing.target_commitish -ne $env:GITHUB_SHA) { throw 'The release draft targets a different commit.' }

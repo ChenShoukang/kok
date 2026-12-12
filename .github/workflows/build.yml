@@ -53,6 +53,7 @@ jobs:
           path: |
             dist/kok-*-win-x64.zip
             dist/kok-*-win-x64.zip.sha256
+            dist/kok-*-install.ps1
   agent-ui:
     name: Release package desktop integration
     needs: build
