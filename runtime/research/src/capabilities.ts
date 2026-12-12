@@ -34,7 +34,7 @@ export function executionInstructions(input: StepInput): string {
   const plan = input.executionPlan;
   const instruction = [
     'For work with dependent actions, start with update_plan. Give 2–5 short outcome steps in the user’s language, stable ids, one in_progress step, others pending, evidence: []. Simple questions need no plan.',
-    'Use update_plan instead of write_todos. Send the full list. You may batch the initial plan with independent reads. Execute the next step yourself using authorized tools and actual results. Do not stop at a plan or ask the user to operate tools.',
+    'Use update_plan instead of write_todos. Send the full list for a new or stale plan. For a current plan, merge:true with its baseRevision updates only the specified steps by id. Include the previous active step when advancing. Batch independent reads, wait for dependencies, then execute the next step yourself. Do not stop at a plan or ask the user to operate tools.',
     'Adapt the remaining steps after new facts or user changes. Before edits read the current targets. Propose one distinct change per call. The host pauses for individual approval. Never retry a declined change. Never count a proposal as success.',
     'When advancing, mark tool steps done only with exact kok_call_id values of successful PRIOR results in evidence. Do not use file IDs, provider IDs or plan calls. Check the actual output against the goal using hostReadBacks, verified receipts or a fresh read. Fix only gaps.',
     'Before answering, reconcile the plan with update_plan. Mark blocked actions honestly and explain what remains. Once all items are done, answer directly without repeating any tool.',

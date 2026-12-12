@@ -24,6 +24,8 @@ const readiness = z.object({
   state: lifecycle, calls: z.array(call).max(1024), requests: z.number().int(), requestLimit: z.number().int(),
 });
 const input = z.discriminatedUnion('operation', [
+  z.object({ operation: z.literal('update_plan'), current: z.boolean(), revision: z.number().int(),
+    previous: z.unknown(), update: z.unknown() }),
   z.object({ operation: z.literal('transition'), state: lifecycle, event: text,
     phase: text.nullish(), outcome: statuses.nullish(), limited: z.boolean().optional(), message: text.nullish(),
     errorKind: text.nullish(), retryable: z.boolean().optional(), verified: z.boolean() }),
@@ -83,7 +85,9 @@ const matchingGrant = (review: Review, call: Call) => review.foreground && grant
 const fail = (kind: string, message: string, retryable = false) => ({ action: 'fail', kind, message, retryable });
 const uncertainWrite = () => fail('uncertain_write', '上次写入结果尚未核对，不能自动重放。请核对改动后重新规划。');
 const externalPending = (calls: Call[]) => calls.some(call => call.tool === 'mcp_call' && call.status === 'running');
-const uncertain = (calls: Call[]) => calls.find(call => call.status === 'failed' && ['uncertain_external', 'uncertain_write'].includes(call.errorKind ?? ''));
+// Older journals may have marked a failed mutation retryable. Never route it to the read queue.
+const uncertain = (calls: Call[]) => calls.find(call => call.status === 'failed' &&
+  (['uncertain_external', 'uncertain_write'].includes(call.errorKind ?? '') || (call.retryable && !call.readOnly)));
 
 const external = new Set(['mcp_call','delegate_task','delegate_parallel','run_code','start_command_job','render_presentation','web_search','fetch_url']);
 function approvalGroup(call: Call) {
@@ -130,7 +134,7 @@ function next(command: Extract<Input, { operation: 'next' }>) {
   // A receipt and its native read-back must finish before the next model step.
   if (command.writing || calls.some(call => call.status === 'running')) return { action: 'wait' };
   const ambiguous = uncertain(calls);
-  if (ambiguous?.errorKind === 'uncertain_write') return uncertainWrite();
+  if (ambiguous && ambiguous.errorKind !== 'uncertain_external') return uncertainWrite();
   if (ambiguous) return fail('uncertain_external', '外部工具结果尚未确认，不能自动重放。请先检查外部服务。');
   const queued = calls.filter(call => call.status === 'queued');
   if (queued.length) {
@@ -168,9 +172,39 @@ function next(command: Extract<Input, { operation: 'next' }>) {
   return command.requests >= command.requestLimit ? { action: 'limit' } : { action: 'model' };
 }
 
+const stepList = z.array(z.object({
+  id: text.max(32).refine(s=>!!s.trim()), title: text.max(160).refine(s=>!!s.trim()),
+  kind: z.enum(['tool','reasoning']).default('tool'), status: z.enum(['pending','in_progress','done','blocked']),
+  evidence: z.array(text.max(32)).max(12),
+})).min(1).max(8).refine(rows=>new Set(rows.map(row=>row.id)).size===rows.length);
+
+// Merge by stable ID in authored order. A revision belongs to a journaled plan, not a chat turn.
+// The native host still authenticates every evidence reference against its own operation log.
+function updatePlan(command: Extract<Input,{operation:'update_plan'}>) {
+  const parsed = z.object({ steps:stepList, merge:z.boolean().optional(), baseRevision:z.number().int().nonnegative().optional() }).safeParse(command.update);
+  if (!parsed.success) return fail('validation','任务计划格式无效，请检查步骤标识、状态和依据。');
+  const {merge,baseRevision,steps} = parsed.data;
+  if ((merge || baseRevision!==undefined) && baseRevision!==command.revision)
+    return fail('verification','计划版本已变化，请查看当前计划后再更新。Current plan revision: '+command.revision);
+  let rows=steps;
+  if (merge) {
+    const prior=stepList.safeParse(command.previous);
+    if (!command.current || !prior.success) return fail('verification','旧计划已失效，请按最新要求提交完整计划。');
+    const combined=new Map(prior.data.map(row=>[row.id,row]));
+    for (const step of steps) combined.set(step.id,step);
+    rows=[...combined.values()];
+  }
+  if (rows.length>8 || rows.filter(s=>s.status==='in_progress').length>1)
+    return fail('validation','计划最多八步，同时只能有一个进行中的步骤。');
+  if (rows.some(s=>s.kind==='tool' && s.status==='done' && !s.evidence.length))
+    return fail('verification','完成的计划步骤需要实际执行依据。');
+  return {action:'plan',steps:rows};
+}
+
 export function taskControl(value: unknown) {
   const command = input.parse(value);
   switch (command.operation) {
+    case 'update_plan': return updatePlan(command);
     case 'transition': return transition(command);
     case 'readiness': {
       const { state, calls, research, requests, requestLimit } = command;
@@ -184,9 +218,9 @@ export function taskControl(value: unknown) {
       };
     }
     case 'recover':
-      if (command.calls.some(call => call.status === 'running' && !call.readOnly && !call.approvedRequirement)) return uncertainWrite();
+      if (uncertain(command.calls) || command.calls.some(call => call.status === 'running' && !call.readOnly && !call.approvedRequirement)) return uncertainWrite();
       return { action: 'retry', ids: command.calls.filter(call =>
-        call.status === 'running' || (call.status === 'failed' && call.retryable)).map(call => call.id) };
+        call.status === 'running' || (call.status === 'failed' && call.retryable && call.readOnly)).map(call => call.id) };
     case 'approval': return approval(command);
     case 'grant_info': return {
       eligible: grantEligible(command.review, command.call), grantId: matchingGrant(command.review, command.call)?.id,

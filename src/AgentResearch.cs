@@ -76,11 +76,14 @@ namespace kok {
                 input["deferredTools"]=AgentBusinessCore.Plan(o,task.adjustments).deferred.Except(loaded).ToArray();
             }
             if(checkpoint!=null)input["resumeTools"]=(AgentTaskState.Get<List<AgentResearchCall>>(checkpoint,"calls")??new List<AgentResearchCall>()).Select(c=>AgentRules.Tools.FirstOrDefault(t=>t.Name==c.name)).Where(t=>t!=null&&t.Name!="finish_task").Select(t=>t.Schema()).ToArray();
-            if(task.plan.Count>0||o.businessVersion>=1&&(spec.targetedEdit||spec.fullRead||spec.deliverables.Count>1))input["executionPlan"]=new {
+            if(task.plan.Count>0||o.businessVersion>=1)input["executionPlan"]=new {
+                revision=task.planRevision,
                 automatic=task.plan.Count==0||task.automaticPlan,
                 current=task.PlanCurrent, steps=task.plan,
                 receipts=task.calls.Where(c=>!AgentCognition.IsControl(c.tool)&&c.status=="done"&&engine.Executed(c))
                     .Reverse().Take(24).Select(c=>new { kok_call_id=c.id,c.tool,c.hostGenerated,current=EvidenceCurrentFor(c,task),
+                        verified=c.result!=null&&Object.Equals(c.result.ContainsKey("readBackVerified")?c.result["readBackVerified"]:null,true),
+                        conditionVerified=c.result!=null&&c.result.ContainsKey("conditionVerified")&&Object.Equals(c.result["conditionVerified"],true),
                         outputId=AgentTaskState.ArtifactId(c)??AgentTaskState.EditTargetId(c),sources=c.sources.Keys.ToArray() }).Reverse().ToArray()
             };
             var messages=new List<object>();var resume=new Dictionary<string,object>();

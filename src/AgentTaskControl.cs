@@ -9,6 +9,7 @@ namespace kok {
     }
 
     internal sealed class AgentTaskStep {
+        public List<AgentPlanStep> steps;
         public string action,id,kind,message,outcome,grantId,approval;
         public bool retryable,waitingForUser,eligible;
         public string[] ids,targets;

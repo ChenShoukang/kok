@@ -56,10 +56,11 @@ export const StepSchema = z.object({
   resume: z.record(text, z.unknown()).optional(), snapshot: SnapshotSchema.nullish(), visionFrames: z.array(VisionFrameSchema).max(maxVisionFrames).optional(),
   taskSpec: TaskSpecSchema.optional(), assets: z.array(AssetSchema).optional(), capabilities: z.array(CapabilitySchema).optional(),
   executionPlan: z.object({
-    current: z.boolean(), automatic: z.boolean().optional(),
+    current: z.boolean(), automatic: z.boolean().optional(), revision: z.number().int().nonnegative().optional(),
     steps: z.array(z.object({ id: text, title: text, status: text, kind: text, evidence: z.array(text) })).max(8),
     receipts: z.array(z.object({ kok_call_id: text, tool: text, hostGenerated: z.boolean(),
-      current: z.boolean().optional(), outputId: text.nullish(), sources: z.array(text).optional() })).max(24),
+      current: z.boolean().optional(), verified: z.boolean().optional(), conditionVerified:z.boolean().optional(),
+      outputId: text.nullish(), sources: z.array(text).optional() })).max(24),
   }).optional(),
 });
 export type StepInput = z.infer<typeof StepSchema>;

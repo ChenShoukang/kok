@@ -91,6 +91,7 @@ export class ResearchKernel {
     const steps = automaticPlan(input);
     if (steps && input.executionPlan && JSON.stringify(steps) !== JSON.stringify(input.executionPlan.steps)) {
       input.executionPlan.steps = steps;
+      input.executionPlan.revision = (input.executionPlan.revision ?? 0) + 1;
       this.emit({type:'auto_plan',steps});
     }
     const work = nextWork(input);
