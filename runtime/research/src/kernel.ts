@@ -15,6 +15,7 @@ import { PortableSaver } from './checkpoints.ts';
 import { StepSchema, PROTOCOL_VERSION, isRecord, type Emit, type Permit, type Snapshot, type StepInput, type StepResult, type NativeInterrupt } from './contracts.ts';
 import { capabilityInstructions, executionInstructions, selectNativeTools } from './capabilities.ts';
 import { monitoredFetch } from './model-transport.ts';
+import { toolDiscovery } from './tool-discovery.ts';
 export { monitoredFetch, redactError } from './model-transport.ts';
 
 const BLOCKED_TOOLS = new Set(['task', 'execute']);
@@ -95,6 +96,7 @@ export class ResearchKernel {
       }) },
     }, { maxInputTokens: input.contextTokens || 64000, maxOutputTokens: input.outputLimit || 6000 });
     const selected = selectNativeTools(input.tools);
+    const discovery = toolDiscovery(selected, input.deferredTools ?? [], this.emit);
     const retired = selectNativeTools(input.resumeTools || []).filter(spec => !selected.some(current => current.function.name === spec.function.name));
     const retiredNames = new Set(retired.map(spec => spec.function.name));
     const nativeTools = [...selected, ...retired].map(spec => {
@@ -108,12 +110,12 @@ export class ResearchKernel {
       name: 'KokNativeBoundary',
       wrapModelCall: (request, handler) => handler({
         ...request, messages: request.messages.map(withoutMalformedToolCalls),
-        tools: request.tools.filter(t => typeof t.name !== 'string' || !blockedTools.has(t.name) && !retiredNames.has(t.name)),
+        tools: request.tools.filter(t => typeof t.name !== 'string' || !blockedTools.has(t.name) && !retiredNames.has(t.name) && !discovery.hidden.has(t.name)),
       }),
       wrapToolCall: (request, handler) => { if (blockedTools.has(request.toolCall.name)) throw new Error('当前研究内核不执行此框架工具；请使用已注册的 kok 工具交付实际成果。'); return handler(request); },
     });
-    const agent = await createDeepAgent({ model, tools: nativeTools, checkpointer: saver, backend: undefined, middleware: [boundary], subagents: [], name: 'kok-agent',
-      systemPrompt: researchInstructions(input) + '\n[Active capability guidance]\n' + capabilityInstructions(selected, input.taskSpec) + '\n' + executionInstructions(input) + '\n' + work.advice });
+    const agent = await createDeepAgent({ model, tools: input.deferredTools ? [...nativeTools, discovery.search] : nativeTools, checkpointer: saver, backend: undefined, middleware: [boundary], subagents: [], name: 'kok-agent',
+      systemPrompt: researchInstructions(input) + '\n[Active capability guidance]\n' + capabilityInstructions(selected, input.taskSpec) + discovery.guidance + '\n' + executionInstructions(input) + '\n' + work.advice });
     const messages = input.messages.map(m => ({ role: m.role, content: m.content }));
     if (input.followThrough) messages.push({role:'user', content:'[Host execution checkpoint] ' + work.advice});
     if (progress.action === 'warn') messages.push({role:'user', content:'[Host progress check] Repeated identical attempts produced no new evidence. Change the approach, use another range or tool, or report a blocker. Never replay a saved change.'});

@@ -403,6 +403,9 @@ function agentCompactionSetting(key){
 }
 function agentSessionText(){
  const row=agentSnapshot();agent.sessions=[row,...agent.sessions.filter(s=>s.id!==row.id)].slice(0,12);
+ // A durable task id points at the encrypted host journal. Never copy pending commands or grants.
+ row.resumeOnOpen=!!row.taskId&&agent.job?.id===row.taskId&&!agent.job.cancelled;
+ if(agent.learnedTask===row.taskId)row.learnedTask=agent.learnedTask;
  // Keep one opt-in in the encrypted normal profile, including when the newest chat is deleted.
  for(const saved of agent.sessions)saved.useMemory=row.useMemory;
  // Evict oldest sessions before exceeding the bounded encrypted store; keep current content intact.
@@ -503,6 +506,7 @@ async function agentReloadPlugins(){
 }
 function agentRestore(id,row=agent.sessions.find(s=>s.id===id)){
  if(!row)return;
+ agent.learnedTask=row.learnedTask===row.taskId?row.taskId:'';
  agent.revisionArtifactId=row.projectId&&/^[a-f0-9]{32}$/.test(row.revisionArtifactId||'')?row.revisionArtifactId:'';
  agent.imageProject=/^[a-f0-9]{32}$/.test(row.imageProject?.id||'')?{id:row.imageProject.id,name:String(row.imageProject.name||'').slice(0,80)}:null;
  agent.videoProject=/^[a-f0-9]{32}$/.test(row.videoProject?.id||'')?{id:row.videoProject.id,name:String(row.videoProject.name||'').slice(0,80),generate:row.videoProject.generate===true,language:String(row.videoProject.language||'').slice(0,80),format:['srt','mp4'].includes(row.videoProject.format)?row.videoProject.format:''}:null;
@@ -1121,6 +1125,9 @@ function agentFinish(job,snap){
 async function agentTrack(job,snap){
  if(job.cancelled){await native('agentTaskStop',{taskId:snap.id});return;}
  job.id=snap.id;agent.watch=snap.id;
+ // Persist the pointer before waiting on another tool, model response or approval.
+ await agentSave();
+ if(job.cancelled||agent.job!==job)return;
  // Input typed before agentTaskStart returned was held locally and is forwarded now that the task id is known.
  const pending=(job.pendingInputs||[]).splice(0),dropped=[];
  for(let index=0;index<pending.length;index++){
@@ -1370,7 +1377,7 @@ async function runAgent(goal,skillOverride=null,weeklySkillCommand=false,fromCom
  const instruction=skillOverride?agentNativeSkillInstruction(skillOverride.name):nativeSkill?agentNativeSkillInstruction(nativeSkill.name):skill&&!preset?('[Skill: '+skill.name+'] '+skill.instructions).slice(0,800):'';
  const options={approvalPolicy:agent.approvalPolicy,semanticCompression:agent.semanticCompression,contextTokens:agent.contextTokens,reserveTokens:agentCompactionSetting('reserveTokens'),keepRecentTokens:agentCompactionSetting('keepRecentTokens'),useMemory:agent.useMemory,allowDelegation:agent.allowDelegation,allowSandbox:agent.allowSandbox,...(agent.allowedTools?{allowedTools:agent.allowedTools}:{}),sessionId:agent.sessionId,sessionLeafId:[...agent.messages].reverse().find(m=>['user','agent'].includes(m.role)&&/^[a-f0-9]{32}$/.test(String(m.id||'')))?.id||'',goal:goal.trim(),intent:agent.intent,protocol:agent.protocol,handoff:agent.handoff,...(agent.project?.id?{projectId:agent.project.id}:{}),workflow:!skillOverride&&preset?skill.name:'',instruction,scope,history:AgentModel.history(agent.history,Math.min(6000,Math.floor(agent.budget/3))).slice(-10),budget:agent.budget,requestLimit:agent.requestLimit,costLimit:agent.costLimit,inputRate:agent.inputRate,outputRate:agent.outputRate};
  options.runtime='auto';
- if((selected||nativeSkill||skill||agent.skill==='auto')&&options.approvalPolicy!=='read_only')options.approvalPolicy='each';
+ if(options.approvalPolicy!=='read_only'&&(selected||nativeSkill||skill||agent.skill==='auto'||!options.allowedTools))options.approvalPolicy='each';
  if(personal){
   options.personalSkillId=personal.id;options.personalSkillRevision=personal.revision;
   options.history=[];options.handoff=null;
@@ -1667,6 +1674,7 @@ document.addEventListener('click',event=>{
 async function agentAttach(){
  if(state.isPrivate||location.search.includes('preview='))return;
  const session=agent.sessionId,epoch=agentArtifactEpoch,watch=agent.watch;
+ const checkpoint=agent.sessions.find(row=>row.id===session&&row.taskId===watch)?.resumeOnOpen;
  await Promise.all([agentRefreshArtifacts(),agent.project?.id?agentRefreshProject():Promise.resolve()]);
  if(session!==agent.sessionId||epoch!==agentArtifactEpoch||!agentAvailable())return;
  const tasks=await native('agentTaskList');
@@ -1677,6 +1685,13 @@ async function agentAttach(){
  if(session!==agent.sessionId||epoch!==agentArtifactEpoch||!agentAvailable())return;
  if(snap.running)agent.job={id:snap.id,goal:snap.options.goal,raw:'',partial:'',request:0,cancelled:false,autoQueue:false};
  agentApplySnapshot(snap);
+ // Resume only work still active at shutdown. Never restart a cancelled task, an uncertain
+ // side effect, or a task with a standing batch grant. The host rechecks the journal on resume.
+ if(checkpoint&&watch===snap.id&&!agent.job&&!snap.running&&snap.resumable&&snap.options.approvalPolicy!=='task'&&
+    (['created','running','waiting','paused'].includes(snap.status)||snap.status==='stopped'&&snap.calls.some(c=>c.status==='pending'))&&
+    !snap.calls.some(c=>c.status==='running'||c.status==='failed'&&!c.resolved||c.status==='skipped'||c.status==='undone')){
+  await agentContinue(snap.id);
+ }
  // A restored project session only stores id/name/goal; reload the full record (members/artifacts).
  if(agent.project?.id)agentRefreshProject().catch(()=>{});
 }
@@ -1686,7 +1701,10 @@ function agentRecoveryBar(){
  if(!t||agent.job)return '';
  if(t.respondable)return `<span>${I18n.text('在下方补充信息，继续同一任务；沿用原请求上限。')}</span>`;
  const retry=t.resumable&&(t.status!=='failed'||t.retryable);
- return `${retry?`<span>${I18n.text('任务已暂停，继续后再确认修改。')}</span><button type="button" class="button secondary" data-agent-continue-task="${t.id}">${I18n.text(t.status==='failed'?'重试当前步骤':'继续任务')}</button>`:''}${t.calls?.some(c=>c.tool==='read_items'&&c.status==='done')?`<button type="button" class="text-button" data-agent-prepare-handoff="${t.id}">${I18n.text('交接到新任务')}</button>`:''}`;
+ const active=t.planCurrent&&t.plan?.find(step=>step.status==='in_progress'||step.status==='pending');
+ const pending=t.calls?.filter(c=>c.status==='pending').length||0;
+ const point=pending?(I18n.language==='en'?pending+' awaiting approval':pending+' 项待确认'):active?.title||'';
+ return `${retry?`<span>${I18n.text('任务已暂停，继续后再确认修改。')}${point?' · '+esc(point):''}</span><button type="button" class="button secondary" data-agent-continue-task="${t.id}">${I18n.text(t.status==='failed'?'重试当前步骤':'继续任务')}</button>`:''}${t.calls?.some(c=>c.tool==='read_items'&&c.status==='done')?`<button type="button" class="text-button" data-agent-prepare-handoff="${t.id}">${I18n.text('交接到新任务')}</button>`:''}`;
 }
 async function agentTaskRecords(){
  const rows=await native('agentTaskList');

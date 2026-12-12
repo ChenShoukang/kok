@@ -32,6 +32,9 @@ const operations={
  search_projects:['查找相关项目','Find relevant projects'],inspect_project:['核对项目资料和成果','Inspect project inputs and outputs'],
  search_library:['查找当前范围内的资料','Find material in scope'],read_items:['核对资料信息','Inspect source metadata'],
  read_document:['阅读当前文档','Read the current document'],read_spreadsheet:['读取表格并核对数据','Read and check spreadsheet data'],
+ inspect_document:['检查文档结构与格式','Inspect document structure and formatting'],inspect_presentation:['检查幻灯片布局和内容','Inspect slide layout and content'],
+ read_image:['核对图片中的可见信息','Check visible image details'],recalculate_sheet:['重新计算并核对公式结果','Recalculate and verify formula results'],
+ review_claims:['根据原始资料复核关键结论','Check key claims against the source material'],review_sources:['检查来源覆盖与遗漏','Check source coverage and gaps'],
  replace_document_text:['按本次要求修改文档并保留其余内容','Edit the document as requested, preserving unrelated content'],
  create_document:['根据本次资料创建文档','Create a document from current inputs'],edit_spreadsheet:['更新表格并重新核算','Edit and recalculate the spreadsheet'],
  create_presentation:['根据本次资料创建演示文稿','Create a presentation from current inputs'],edit_presentation:['修改演示文稿并保留其他页面','Edit the presentation, preserving other slides'],
@@ -44,7 +47,25 @@ function completedTools(task){
 export function canLearn(task){
  return task?.status==='completed'&&!task.running&&task.verification?.level==='evidence_checked'&&
   (!task.plan?.length||task.planCurrent!==false&&task.plan.every(step=>step.status==='done'))&&
-  !!task.calls?.length&&!task.calls.some(c=>['undone','pending','failed','skipped'].includes(c.status))&&completedTools(task).length>0;
+  !!task.calls?.length&&task.calls.every(c=>c.status==='done'||c.status==='failed'&&c.resolved&&['read_items','read_document','read_presentation'].includes(c.tool))&&completedTools(task).length>0;
+}
+
+// Learn only from verified operations, never from attachment text, arguments or model output.
+// A repair is eligible only when the journal linked the failure to a successful same-source read.
+export function skillImprovement(task){
+ if(!task?.options?.personalSkillId||!canLearn(task))return [];
+ const original=task.options.instruction||'',steps=[];
+ const tools=completedTools(task);
+ const reads=new Map(task.messages.filter(m=>m.role==='tool').map(m=>[m.id,m.args]));
+ if(task.calls.some((c,index)=>c.status==='failed'&&c.resolved&&c.tool==='read_document'&&
+   task.calls.slice(index+1).some(r=>r.tool==='read_items'&&!r.hostGenerated&&r.status==='done'&&reads.get(r.id)?.ids?.includes(reads.get(c.id)?.id))))
+  steps.push(tr('原文读取失败时，核对偏移量，再用 read_items 读取同一份资料；修改前重新核对原文。','If exact reading fails, check the offset and use read_items on the same source. Verify the original before editing.'));
+ for(const tool of tools){
+  if(!operations[tool]||tool==='read_items'&&steps.length&&steps[0].includes('read_items'))continue;
+  const step=tr(...operations[tool]);
+  if(!operations[tool].some(text=>original.includes(text)))steps.push(step);
+ }
+ return [...new Set(steps)].filter(step=>!original.includes(step));
 }
 
 function draftSkill(task){
@@ -72,17 +93,27 @@ async function verifiedTask(taskId){
 }
 export async function learnTask(taskId){
  const task=await verifiedTask(taskId);
- if(AgentUi.available())editPersonal(draftSkill(task),{taskId});
+ const additions=skillImprovement(task);
+ if(!additions.length){if(AgentUi.available())editPersonal(draftSkill(task),{taskId});return;}
+ const original=(await personalRows()).find(r=>r.kind==='skill'&&r.id===task.options.personalSkillId);
+ if(!original||original.revision!==task.options.personalSkillRevision||original.text!==task.options.instruction)
+  throw Error(tr('原技能已变更或删除，请先查看最新版本。','The skill has changed or was deleted. Check the latest version.'));
+ const text=[original.text,...additions].join('\n');
+ if(AgentUi.available())editPersonal({...original,text:text.length<=700?text:original.text},{taskId,original,additions});
 }
 
-export function editPersonal(record,{taskId='',input=''}={}){
+export function editPersonal(record,{taskId='',input='',original=null,additions=[]}={}){
  const habit=record.kind==='habit',session=AgentUi.state.sessionId;
- const heading=habit?tr('工作习惯','Work preference'):record.id?tr('编辑技能','Edit skill'):I18n.text('保存为技能');
+ const heading=original?tr('审阅技能改进','Review skill update'):habit?tr('工作习惯','Work preference'):record.id?tr('编辑技能','Edit skill'):I18n.text('保存为技能');
  const tip=habit?tr('开启后，普通资料库的各个会话都会在新任务中向模型提供这些习惯。请勿填写敏感信息。','When enabled, new tasks across normal library sessions share these preferences with the model. Leave out sensitive data.'):
   tr('标题写明动作和对象，例如「核对签到」。开启长期记忆和自动选择技能后，可按标题匹配。步骤请去掉具体文件、人名和数值，每项修改仍需确认。','Use an action and topic in the title for matching with memory and auto selection on. Generalize names, files and values. Each change requires approval.');
  const enable=habit&&!AgentUi.state.useMemory;
- const save=enable?tr('保存并启用长期记忆','Save and enable memory'):I18n.text('保存');
- showSmall(memoryHeading(heading)+'<p class="dialog-description">'+tip+'</p><form id="agent-personal-form" class="agent-platform-form">'+
+ const save=original?tr('确认更新此技能','Confirm skill update'):enable?tr('保存并启用长期记忆','Save and enable memory'):I18n.text('保存');
+ const change=original?`<section class="agent-skill-review"><details><summary>${tr('原有步骤','Original steps')}</summary><p data-user-content>${esc(original.text)}</p></details>
+  <b>${tr('根据本次核对结果建议补充','Suggested from verified results')}</b>
+  ${additions.map(line=>`<p data-user-content>+ ${esc(line)}</p>`).join('')}
+  ${record.text===original.text?tr('合并后超过 700 字，请手动精简后再保存。','Over 700 characters. Merge and shorten before saving.'):''}</section>`:'';
+ showSmall(memoryHeading(heading)+(change||'<p class="dialog-description">'+tip+'</p>')+'<form id="agent-personal-form" class="agent-platform-form">'+
   '<label class="form-label">'+I18n.text('标题')+'<input name="title" required maxlength="40" value="'+esc(record.title)+'"></label>'+
   '<label class="form-label">'+(habit?I18n.text('内容'):tr('复用步骤','Steps'))+'<textarea name="text" required rows="'+(habit?3:8)+'" maxlength="'+(habit?240:700)+'">'+esc(record.text)+'</textarea></label>'+
   '<div class="document-form-actions"><button type="button" class="text-button" data-close-small>'+I18n.text('取消')+'</button><button class="button primary" type="submit">'+save+'</button></div></form>');
@@ -92,15 +123,17 @@ export function editPersonal(record,{taskId='',input=''}={}){
   const button=form.querySelector('[type=submit]');button.disabled=true;
   try{
    const name=form.elements.title.value.trim(),text=form.elements.text.value.trim();
+   if(original&&text===original.text&&name===original.title)throw Error(tr('尚未修改技能。','No changes to save.'));
    if(taskId)await verifiedTask(taskId);
    if(!form.isConnected||!$('#small-dialog').open||!AgentUi.available()||session!==AgentUi.state.sessionId)return;
    await native('agentMemorySave',{record:{id:record.id||'',title:name,text,kind:record.kind,ids:[]},expected:record.revision||''});
    if(!AgentUi.available()||session!==AgentUi.state.sessionId)return;
    if(enable)AgentUi.state.useMemory=true;
+   if(taskId)AgentUi.state.learnedTask=taskId;
    const composer=$('#agent-input');
    if(input&&composer?.value.trim()===input){composer.value='';AgentUi.state.draft='';}
    await closeSmall();AgentUi.render();await AgentUi.save();
-   toast(habit?tr('已记住工作习惯','Preference saved'):tr('下次输入 ','Next time type ')+command(name));
+   toast(original?tr('已更新技能','Skill updated'):habit?tr('已记住工作习惯','Preference saved'):tr('下次输入 ','Next time type ')+command(name));
   }catch(error){button.disabled=false;fail(error);}
  };
 }

@@ -70,6 +70,11 @@ namespace kok {
                 await Task.Run(()=>AgentVision.Attachments(normalLibrary,task.calls.Where(call=>visualReads.Contains(call.id)),token),token);
             if(frames.Count>0)input["visionFrames"]=frames;
             input["tools"]=TaskTools(task).Where(t=>t.Name!="finish_task"&&t.Name!="delegate_task"&&t.Name!="delegate_parallel").Select(t=>t.Schema()).ToArray();
+            if(o.businessVersion>=1&&o.allowedToolsAuto&&o.businessEnvironment.discovery){
+                var loaded=task.events.Where(e=>e.kind=="task.note"&&ModuleContext.Text(e.data,"category")=="discovery"&&AgentTaskState.Get<int>(e.data,"steering")==task.steerVersion)
+                    .SelectMany(e=>AgentTaskState.Get<string[]>(e.data,"names")??new string[0]);
+                input["deferredTools"]=AgentBusinessCore.Plan(o,task.adjustments).deferred.Except(loaded).ToArray();
+            }
             if(checkpoint!=null)input["resumeTools"]=(AgentTaskState.Get<List<AgentResearchCall>>(checkpoint,"calls")??new List<AgentResearchCall>()).Select(c=>AgentRules.Tools.FirstOrDefault(t=>t.Name==c.name)).Where(t=>t!=null&&t.Name!="finish_task").Select(t=>t.Schema()).ToArray();
             if(task.plan.Count>0)input["executionPlan"]=new {
                 current=task.PlanCurrent, steps=task.plan,
@@ -119,7 +124,10 @@ namespace kok {
             },message=>{
                 string type=AgentTaskState.Get<string>(message,"type");
                 if(type=="progress")engine.Emit("task.note",new{category="progress",action=ModuleContext.Text(message,"action"),repeats=AgentTaskState.Get<int>(message,"repeats")});
-                else if(type=="delta"){
+                else if(type=="discovery"){
+                    var names=AgentTaskState.Get<string[]>(message,"names")??new string[0];
+                    engine.Emit("task.note",new{category="discovery",steering=task.steerVersion,names,text=names.Length==0?"未找到匹配的可用工具。":"找到工具 · "+String.Join(" / ",names)});
+                }else if(type=="delta"){
                     string text=AgentTaskState.Get<string>(message,"text");engine.StreamDelta(text);Notify("agentDelta",new{jobId=task.id,text,format="tools",request=task.requests});
                 }else if(type=="context_projected"){
                     engine.Emit("task.note",new{category="context_projection",savedCharacters=AgentTaskState.Get<int>(message,"savedCharacters"),duplicates=AgentTaskState.Get<int>(message,"duplicates")});

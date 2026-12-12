@@ -1,5 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { chromium } = require('./browser.cjs');
 const { withModel } = require('./agent-legacy-project.cjs');
@@ -8,8 +10,10 @@ async function verify() {
   const browser = await chromium.connectOverCDP(process.env.KOK_TEST_CDP_ENDPOINT);
   const page = browser.contexts()[0].pages().find(p => p.url().startsWith('https://app.kok.local'));
   page.setDefaultTimeout(12000);
-  const prompts = [], actions = [];
+  const prompts = [], actions = [], schemas = [];
+  const checkpoint=path.join(process.env.KOK_TEST_PROFILE,'personal-checkpoint.json');
   const model = input => {
+    schemas.push(input.tools.map(t=>t.function.name));
     prompts.push(JSON.stringify(input.messages));
     const call = actions.shift();
     const delta = call ? { role: 'assistant', tool_calls: [{ index: 0, id: randomUUID(), type: 'function',
@@ -21,6 +25,36 @@ async function verify() {
   try {
     await withModel(model, async endpoint => {
       await page.waitForFunction(() => globalThis.AgentUi?.state.loaded && AgentUi.available());
+      if(process.env.KOK_TEST_LEGACY_STAGE==='resume'){
+        const {taskId,callId,skillId,revision}=JSON.parse(await fs.readFile(checkpoint,'utf8'));
+        await page.evaluate(async endpoint=>{
+          await native('saveAiConfig',{endpoint,model:'personal-fixture',clearKey:true,automatic:false});
+          navigate('agent');
+        },endpoint);
+        await page.waitForFunction(id=>AgentUi.state.job?.id===id&&AgentUi.state.messages.some(m=>m.status==='pending'),taskId);
+        assert.equal(prompts.length,0);
+        actions.push(['update_plan',{steps:[
+          {id:'inspect',title:'核对签到',kind:'tool',status:'done',evidence:[callId]},
+          {id:'edit',title:'更新安排',kind:'tool',status:'done',evidence:[callId]}
+        ]}]);
+        await page.locator('[data-agent-run="'+callId+'"]').click();
+        await page.waitForFunction(()=>!AgentUi.state.job);
+        const finished=await page.evaluate(()=>AgentUi.state.recovery);
+        assert.equal(finished.status,'completed');
+        assert.equal(finished.calls.filter(c=>c.tool==='replace_document_text').length,1);
+        assert.ok(schemas[0].includes('read_spreadsheet'));
+        const skill=()=>page.evaluate(async id=>(await native('agentMemoryList')).find(r=>r.record.id===id).record,skillId);
+        await page.locator('[data-skill-upgrade]').click();
+        assert.equal((await skill()).revision,revision);
+        await page.locator('#agent-personal-form [type=submit]').click();
+        await page.locator('#agent-personal-form').waitFor({state:'hidden'});
+        const updated=await skill();
+        assert.notEqual(updated.revision,revision);
+        assert.match(updated.text,/read_items/);
+        assert.match(updated.text,/保留其余内容/);
+        console.log('Restored same pending approval after process restart, finished once and reviewed skill update.');
+        return;
+      }
       const ids = await page.evaluate(async endpoint => {
         if (state.items.length) throw Error('Expected empty profile');
         await native('saveAiConfig', { endpoint, model: 'personal-fixture', clearKey: true, automatic: false });
@@ -50,12 +84,13 @@ async function verify() {
       for (const [i, id] of ids.entries()) {
         if (i) await page.evaluate(async ({id,earlier}) => {
           await AgentUi.newSession(earlier); AgentUi.attachItems([id]); AgentUi.state.approvalPolicy='task';
+          AgentUi.state.requestLimit=12;
         }, {id,earlier});
-        prompts.length=0;
+        prompts.length=schemas.length=0;
         if (i) actions.push(['update_plan',{steps:[
           {id:'inspect',title:'核对签到',kind:'tool',status:'in_progress',evidence:[]},
           {id:'edit',title:'更新安排',kind:'tool',status:'pending',evidence:[]}
-        ]}],['read_document',{id,offset:5000,max_chars:2000}],null,['read_items',{ids:[id]}]);
+        ]}],['read_document',{id,offset:5000,max_chars:2000}],null,['tool_search',{query:'read_items 表格'}],['read_items',{ids:[id]}]);
         else actions.push(['read_document',{id,max_chars:2000}]);
         actions.push(['replace_document_text',{id,old_text:'周六签到',new_text:'周日签到'}]);
         await send(i?'帮我复核这次的签到安排，改到周日':'阅读并修改所选文档，把周六签到改成周日签到。');
@@ -75,6 +110,9 @@ async function verify() {
           assert.match(prompts[0],/保留其余内容/);
           assert(!prompts[0].includes(ids[0]));
           assert.equal(await page.locator('[data-agent-grant]').count(),0);
+          assert.ok(schemas[0].includes('tool_search')&&!schemas[0].includes('read_spreadsheet'));
+          assert.ok(schemas.at(-1).includes('read_spreadsheet'));
+          await fs.writeFile(checkpoint,JSON.stringify({taskId:snap.id,callId:pending.id,skillId:snap.options.personalSkillId,revision:snap.options.personalSkillRevision}));
           break;
         }
         await page.locator('[data-agent-run="'+pending.id+'"]').click();

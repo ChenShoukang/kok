@@ -7,7 +7,7 @@ using System.Collections.Generic;
 
 namespace kok {
     public sealed class AgentBusinessEnvironment {
-        public bool workspace,rendering,imageProject,videoProject,videoSubtitleGeneration,videoTranslation,videoExport,currentProject;
+        public bool discovery,workspace,rendering,imageProject,videoProject,videoSubtitleGeneration,videoTranslation,videoExport,currentProject;
         public string projectRevision;
         public List<string> tools=new List<string>(),selectedFormats=new List<string>();
     }
@@ -15,7 +15,7 @@ namespace kok {
         public int version;public string language="";
         public string deliveryGuidance="";
         public AgentTaskContract contract;
-        public List<string> tools=new List<string>();
+        public List<string> tools=new List<string>(),deferred=new List<string>();
         public AgentBusinessContext context=new AgentBusinessContext();
         public bool coding,renderingRequired;
     }
@@ -52,15 +52,19 @@ namespace kok {
         internal static void Prepare(AgentTaskOptions options,Library library,string directory){
             Configure(directory);if(!Available(application))throw new AgentFailure("runtime","TypeScript Agent 主体组件缺失，请完整解压新版安装包。",true);
             options.businessVersion=1;
-            options.businessEnvironment=new AgentBusinessEnvironment{
+            options.businessEnvironment=EnvironmentFor(options,library);
+            options.businessEnvironment.discovery=options.allowedTools==null&&String.IsNullOrEmpty(options.parentTaskId);
+            options.businessCache=null;options.businessCacheKey=null;
+            Plan(options,null);
+        }
+        internal static AgentBusinessEnvironment EnvironmentFor(AgentTaskOptions options,Library library){
+            return new AgentBusinessEnvironment{
                 workspace=AgentExecution.Configured(library),rendering=PresentationRenderer.Available,imageProject=AgentImageProjectTools.Target(options)!="",videoProject=AgentVideoProjectTools.Target(options)!="",videoSubtitleGeneration=options.videoSubtitleGeneration,
                 videoTranslation=!String.IsNullOrEmpty(options.videoTranslationLanguage),videoExport=!String.IsNullOrEmpty(options.videoExportFormat),
                 projectRevision=String.IsNullOrEmpty(options.revisionArtifactId)?"":library.ProjectRevisionKind(options.revisionArtifactId),
                 currentProject=!String.IsNullOrEmpty(options.projectId),
                 tools=AgentRules.Tools.Where(tool=>ModuleRegistry.Builtins.ToolEnabled(tool.Name,library)).Select(tool=>tool.Name).ToList(),
                 selectedFormats=options.scope.mode=="selected"?(options.scope.ids??new List<string>()).Select(id=>library.Find(id)).Where(item=>item!=null).Select(item=>item.ext).Distinct().ToList():new List<string>()};
-            options.businessCache=null;options.businessCacheKey=null;
-            Plan(options,null);
         }
         internal static object Input(AgentTaskOptions options,IEnumerable<string> adjustments){
             if(options.businessEnvironment==null)throw new AgentFailure("runtime","Agent 业务环境尚未初始化。",false);

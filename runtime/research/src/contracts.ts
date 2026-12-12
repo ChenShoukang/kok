@@ -39,6 +39,7 @@ export const StepSchema = z.object({
   taskId: text.min(1).max(128), endpoint: text.optional(), apiKey: text.optional(), model: text.optional(),
   contextTokens: z.number().int().min(8000).max(128000).optional(), outputLimit: z.number().int().positive().optional(),
   systemPrompt: text, tools: z.array(NativeToolSchema).max(256),
+  deferredTools: z.array(text).max(256).optional(),
   progressFacts: z.array(z.object({
     tool: text, turnId: text, fingerprint: text, current: z.boolean(), failed: z.boolean(),
   })).max(8).optional(),

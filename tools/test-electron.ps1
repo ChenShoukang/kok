@@ -54,7 +54,7 @@ foreach ($suite in $Suites) {
         [IO.File]::WriteAllText((Join-Path $profile 'downloads.json'), (@{ffmpegFolder=$mediaFolder} | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
     }
 
-    $stages = if ($suite -eq 'agent-legacy-project') { @('pause','resume') } else { @('run') }
+    $stages = if ($suite -in @('agent-legacy-project','agent-personal')) { @('pause','resume') } else { @('run') }
     foreach ($stage in $stages) {
         $previousCdpEndpoint = $env:KOK_TEST_CDP_ENDPOINT
         $previousFixtureRuntime = $env:KOK_TEST_RUNTIME

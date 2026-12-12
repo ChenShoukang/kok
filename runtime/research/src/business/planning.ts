@@ -12,7 +12,7 @@ export interface PlanningInput {
   requirementsVersion?: number; requirementUpdates?: RequirementUpdate[];
   scope: { mode: string; ids?: string[] }; explicitTools: string[] | null;
   features: { memory: boolean; delegation: boolean; sandbox: boolean; search: boolean; parent: boolean };
-  environment: { workspace: boolean; rendering: boolean; imageProject?: boolean; videoProject?: boolean; videoSubtitleGeneration?: boolean; videoTranslation?: boolean; videoExport?: boolean; projectRevision?: string; currentProject?: boolean; tools: string[]; selectedFormats: string[] };
+  environment: { discovery?: boolean; workspace: boolean; rendering: boolean; imageProject?: boolean; videoProject?: boolean; videoSubtitleGeneration?: boolean; videoTranslation?: boolean; videoExport?: boolean; projectRevision?: string; currentProject?: boolean; tools: string[]; selectedFormats: string[] };
   context: { taskId: string; goal: string; domain: string; workspaceId: string; files: string[] };
 }
 export const actions = (text: string): string => text.replace(/(?:不要|请勿|无需|无须|不必|不得|禁止|不再|避免|不用|不需要|不创建|不新建|不新增|不生成|不制作|不输出|不导出|不保存|不做|不写|不改|不修改|不编辑|不渲染|别(?=[做创写用生保改加删动])|\bdo\s+not\b|\bdon['’]t\b|\bnever\b|\bwithout\b|\bno\s+need\s+to\b)[^。！？；;，,\.\r\n]*?(?=而是|但是|但要|instead|\bbut\b|\bhowever\b|[。！？；;，,\.\r\n]|$)/gi, clause => ' '.repeat(clause.length));
@@ -261,7 +261,13 @@ export function planTask(input: PlanningInput) {
   }
   let tools = input.explicitTools ? [...new Set(input.explicitTools)] : [...selected];
   tools = tools.filter(name => input.environment.tools.includes(name) && (!(revision || input.environment.videoProject || inspectOnly) || selected.has(name)));
-  return { version: 1, language: 'TypeScript', contract, deliveryGuidance: input.deliveryContext ? deliveryGuidance(contract, input.deliveryContext) : '', tools, context, coding: pureCode, renderingRequired: renderingRequired([input.goal, ...input.adjustments]) };
+  // Only scoped readers can supplement an automatic library profile. Never infer extra write,
+  // project, network, memory, computer or workspace permissions from a model query.
+  const discover = input.environment.discovery && !input.explicitTools && !input.features.parent &&
+    !pureCode && !revision && !input.environment.videoProject && !input.environment.imageProject;
+  const deferred = discover ? ['read_document', 'read_presentation', 'read_spreadsheet', 'read_image', 'read_clips',
+    'inspect_document', 'inspect_presentation'].filter(name => input.environment.tools.includes(name) && !tools.includes(name)) : [];
+  return { version: 1, language: 'TypeScript', contract, deliveryGuidance: input.deliveryContext ? deliveryGuidance(contract, input.deliveryContext) : '', tools: [...tools, ...deferred], deferred, context, coding: pureCode, renderingRequired: renderingRequired([input.goal, ...input.adjustments]) };
 }
 export function renderingRequired(messages: string[]): boolean {
   let required = false; for (const message of messages) { if (/(?:不要|无需|不用|不必)[^。；;，,\n]{0,12}渲染|(?:do not|don't|skip)\s+render/i.test(message)) required = false; else if (/渲染|\brender(?:ing)?\b/i.test(actions(message))) required = true; } return required;

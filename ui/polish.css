@@ -343,6 +343,11 @@ body[data-theme=dark] .flat-cover-badge{background:color-mix(in srgb,var(--bg) 8
 .agent-mission>details[open]{width:100%}
 .agent-mission [data-save-task-skill]{font-size:12px;gap:6px}
 .agent-mission [data-save-task-skill] svg{width:14px;color:var(--editorial-accent)}
+.agent-skill-review {margin:12px 0;padding:12px 14px;border-inline-start:2px solid var(--editorial-accent);background:color-mix(in srgb,var(--editorial-accent) 6%,transparent);font-size:13px;line-height:1.6}
+.agent-skill-review details {margin-bottom:10px}
+.agent-skill-review summary {cursor:pointer}
+.agent-skill-review p {white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+.agent-mission [data-skill-upgrade] {color:var(--editorial-accent)}
 .agent-activity-body :is(header,footer){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
 .agent-activity-body footer{color:var(--muted);font:12px/1.6 var(--user-font)}
 .agent-activity-body .agent-plan{grid-template-columns:1fr;gap:2px;margin-block:8px}
