@@ -17,8 +17,8 @@ static class AgentReliability090Tests {
  public static void Run(string root,Action<bool,string> check){RunAsync(root,check).GetAwaiter().GetResult();}
  static async Task RunAsync(string root,Action<bool,string> check){
   Directory.CreateDirectory(root);var journal=new AgentJournal(root);string legacyId=Guid.NewGuid().ToString("N"),legacyDir=Path.Combine(root,"agent-tasks",legacyId);Directory.CreateDirectory(legacyDir);
-  check(AgentCalculator.Evaluate("(1800 - 1200) / 3")=="200"&&AgentCalculator.Evaluate("0.1+0.2")=="0.3"&&AgentCalculator.Evaluate("-2 * (4+1)")=="-10","arithmetic uses exact decimal values, precedence and unary signs");
-  check(Reject(()=>AgentCalculator.Evaluate("1/0"))&&Reject(()=>AgentCalculator.Evaluate("System.IO.File.ReadAllText(x)"))&&Reject(()=>AgentCalculator.Evaluate(new string('(',20)+"1"+new string(')',20))),"calculator refuses division by zero, code and excessive nesting");
+  check(SpreadsheetTools.Calculate("(1800 - 1200) / 3")=="200"&&SpreadsheetTools.Calculate("0.1+0.2")=="0.3"&&SpreadsheetTools.Calculate("-2 * (4+1)")=="-10","arithmetic uses exact decimal values, precedence and unary signs");
+  check(Reject(()=>SpreadsheetTools.Calculate("1/0"))&&Reject(()=>SpreadsheetTools.Calculate("System.IO.File.ReadAllText(x)"))&&Reject(()=>SpreadsheetTools.Calculate(new string('(',20)+"1"+new string(')',20))),"calculator refuses division by zero, code and excessive nesting");
   object[] old={new{sequence=1,id=Guid.NewGuid().ToString("N"),kind="task.created",created=DateTime.UtcNow.ToString("o"),data=new{options=new AgentTaskOptions{goal="Old goal",sessionId=legacyId,approvalPolicy="task"},protocol="tools"}},new{sequence=2,id=Guid.NewGuid().ToString("N"),kind="task.cancelled",created=DateTime.UtcNow.ToString("o"),data=new{}}};
   for(int i=0;i<old.Length;i++)File.WriteAllBytes(Path.Combine(legacyDir,(i+1).ToString("D5")+".sealed"),ProtectedData.Protect(Encoding.UTF8.GetBytes(Library.Json.Serialize(old[i])),null,DataProtectionScope.CurrentUser));
   byte[] original=File.ReadAllBytes(Path.Combine(legacyDir,"00001.sealed"));var legacy=AgentTaskState.Replay(legacyId,journal.Events(legacyId));

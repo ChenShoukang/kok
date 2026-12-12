@@ -1,0 +1,14 @@
+{
+  "name": "kok-shell",
+  "productName": "kok",
+  "version": "0.17.0",
+  "description": "Electron desktop shell for kok (v0.17 strangler migration)",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}

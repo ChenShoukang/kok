@@ -2,9 +2,36 @@
 
 中文 · [English](TESTING.en.md) · [文档目录](README.md)
 
-**已发布版本为 v0.8.1 Preview。开发中的 [v0.8.2 验证](VALIDATION_0.8.2.md) 单独记录，不沿用旧版的测试数量。最新结果、复现命令和验证边界统一记录在 [v0.8.1 验证记录](VALIDATION_0.8.1.md)。** 本页保留早期版本的历史证据和通用检查步骤，下方的旧测试数量不代表当前版本。
+本页记录当前本地候选的验收方式，以及各版本的历史检查。[版本记录](help/reference/versions.md)
 
 自动检查通过说明已覆盖的路径能够工作，不代表所有 Windows 电脑、编码或 AI 服务都已验证。
+
+## v0.17.0 本地候选
+
+日常开发只验受影响的入口。会话迁移可用 `npm --prefix runtime/research run check` 做类型检查，更新本地构建后用 `& ./tools/test-electron.ps1 -Suites agent-coding` 验证重开、回执和续接。发布前集中跑整包回归。同一 ZIP 的 SHA-256 一致时，沿用已通过的结果，补验改到的测试或缺失的路径。
+
+用 `package.ps1` 生成 Windows ZIP 和 SHA-256。`tools/test-package.ps1` 校验并解压 ZIP，从其中的 `kok.exe` 启动 Electron，覆盖首页、模式切换、项目、表格和海报等流程。传入包含 FFmpeg 和 FFprobe 的目录时，可以从同一 ZIP 运行视频工程和字幕交付检查。发布以 [路线图各部分的完成状态](MILESTONES_0.17_TO_1.0.md) 和整包验收为准。
+
+旧项目验收用上一版 Windows 助手生成一个带旧任务记录的项目，再用当前 Electron 打开同一资料库。执行 `./tools/test-electron.ps1 -Suites agent-legacy-project -LegacyProjectHelper <旧版 kok-agent.exe 路径>`。在原会话中批准第一处修改，暂停任务，关闭并重启应用。继续原任务后，核对原待审批操作、第二次独立确认、两次写入回执和任务状态记录。第二处批准前保持文件原值和模型请求计数。[旧项目验收](../tests/agent-legacy-project.cjs)
+
+用 `./tools/test-electron.ps1 -Suites project-revisions -LegacyProjectHelper <旧版 kok-agent.exe 路径>` 验证[项目修订](../tests/project-revisions.cjs)。在旧版活动项目里用本地模拟模型驱动实际工具，改期后检查四类差异、逐项批准、回读和打开新版。
+
+[自主执行单任务](../tests/agent-live-autonomy.cjs)仅在明确要求真实模型验收时运行。设置 `KOK_LIVE_AI=1`、`KOK_LIVE_KEY_FILE`（DeepSeek 凭据文件路径）、`KOK_LIVE_LEDGER`（本次计数文件的绝对路径）和 `KOK_LIVE_MAX_REQUESTS=12` 后运行 `./tools/test-electron.ps1 -Suites agent-live-autonomy`。脚本只允许在空白测试资料库中创建样例，在每个修改产生预期的完整文本时单独点击确认。结果保存在隔离目录下的 `autonomy.json` 和 `plan.png`。
+
+会话回归使用旧格式的加密记录验证分支、摘要和成果，以及超过 400 万字符的历史读回。分叉核对旧记录中的长整型字段。桌面验收逐项批准测试工作区的修改和验证命令，重新打开会话后核对消息、退出码、输入散列和加密记录，再在同一会话继续一个新任务。[会话回归](../tests/AgentSessionTests.cs) · [桌面重开与续接](../tests/agent-coding.cjs)
+
+联网工具在隔离测试服务中核对搜索确认卡、单项审批、最终网址和正文。原生回归覆盖 GB18030、短 HTML 片段、纯文本、XML 订阅源、搜索服务变更和跨来源重定向，还会对响应解压后的大小执行限制。[桌面回归](../tests/agent-web.cjs) · [原生回归](../tests/AgentWebTests.cs)
+
+本地验证浏览器从 Electron 的 Agent 正常入口验收。测试先写入 Cookie 和本地存储，再用新任务打开同一来源以核对隔离。填写、选择和点击逐项审批，页面的 HTTP 请求限于已确认的本机来源。回归核对输入值和实际显示的文字、过期控件拒绝、关闭窗口，以及停止任务时结束正在等待的页面读取。预期文字未出现时，操作回执仍记录实际回读。[桌面回归](../tests/agent-browser.cjs) · [Electron 实现](../shell/agent-browser.cjs)
+
+视觉工具用本机模拟模型核对收到的 WebP 和 PDF 第 2 页的像素。替换源图片后会跳过旧画面，重新读取后会发送新版画面。任务中关闭视觉后通过本机 OCR 返回文本或识别状态。研究检查点保存来源和读取回执，图片数据保存在加密帧缓存。原生检查也覆盖 BMP、旧任务的图片引用和视频时间码。[桌面回归](../tests/agent-vision.cjs) · [原生回归](../tests/AgentVisionTests.cs)
+
+安装桌面版 Microsoft Excel 的机子可以追加真实应用验收。运行下列命令后，测试会创建两个隔离工作簿，从项目界面确认选区、生成周报和演示并撤销，测试结束后关闭工作簿。
+
+```powershell
+$env:KOK_TEST_REAL_EXCEL = '1'
+& ./tools/test-package.ps1 -Suites @('library-services') -ElectronSuites @('spreadsheet-links')
+```
 
 ## v0.6.2 发布前检查
 

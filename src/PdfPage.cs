@@ -27,8 +27,8 @@ namespace kok {
         [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)] static extern void FPDFText_ClosePage(IntPtr textPage);
         [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)] static extern int FPDFText_CountChars(IntPtr textPage);
         [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)] static extern int FPDFText_GetText(IntPtr textPage, int startIndex, int count, [Out] ushort[] result);
-        [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)] static extern double FPDF_GetPageWidthF(IntPtr page);
-        [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)] static extern double FPDF_GetPageHeightF(IntPtr page);
+        [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)] static extern float FPDF_GetPageWidthF(IntPtr page);
+        [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)] static extern float FPDF_GetPageHeightF(IntPtr page);
         [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)] static extern IntPtr FPDFBitmap_CreateEx(int width, int height, int format, IntPtr firstScan, int stride);
         [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)] static extern void FPDFBitmap_FillRect(IntPtr bitmap, int left, int top, int width, int height, uint color);
         [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)] static extern void FPDF_RenderPageBitmap(IntPtr bitmap, IntPtr page, int startX, int startY, int sizeX, int sizeY, int rotate, int flags);
@@ -78,7 +78,7 @@ namespace kok {
             }
         }
 
-        internal static byte[] RenderJpeg(string path, int pageNumber, out int pageCount) {
+        internal static byte[] RenderPng(string path, int pageNumber, out int pageCount) {
             lock (gate) {
                 Ensure();
                 pageCount = 0;int count = 0;
@@ -106,7 +106,10 @@ namespace kok {
                                 using (var source = new Bitmap(pixelsWide, pixelsHigh, PixelFormat.Format32bppRgb)) {
                                     var target = source.LockBits(new Rectangle(0, 0, pixelsWide, pixelsHigh), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
                                     try { Marshal.Copy(pixels, 0, target.Scan0, pixels.Length); } finally { source.UnlockBits(target); }
-                                    return AgentVision.EncodeImageJpeg(source);
+                                    using (var stream = new MemoryStream()) {
+                                        source.Save(stream, ImageFormat.Png);
+                                        return stream.ToArray();
+                                    }
                                 }
                             } finally {
                                 if (bitmap != IntPtr.Zero) FPDFBitmap_Destroy(bitmap);

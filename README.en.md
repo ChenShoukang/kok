@@ -1,14 +1,14 @@
 # kok · A personal AI agent workspace
 
-**Describe your goal. Work with Agent.**
+**Describe your goal, follow the plan and approve changes individually.**
 
-Start with an idea and let Agent help plan, organize, write and create editable results; continue drafts, projects and material in **My works**; or use the library on its own to watch videos, listen to music and read documents and books with progress and favorites.
+kok is a local personal agent for Windows. It selects tools, checks saved results and lets you resume interrupted tasks. Save your preferences and turn verified workflows into reusable skills. The library also keeps your progress and favorites for videos, music, documents and books.
 
 The top level is organized by what you are doing — Agent, My works and Library — while file types and tools live inside those areas. See [Agent home and interactions](docs/AGENT_HOME_UI.md) and [the product structure](docs/CREATION_PRODUCT_FLOW.md).
 
 [Published releases](https://github.com/ChenShoukang/kok/releases) · [Help center (Chinese)](docs/help/index.md) · [User guide](docs/GUIDE.en.md) · [中文](README.md) · [Supported formats](docs/FORMATS.en.md)
 
-**v0.16.3 Preview** starts the reuse-first implementation: existing LangChain tools and Zod validation refine complex delivery gaps using exact current user quotations, versioned updates and restart recovery. Model updates cannot relax active acceptance conditions, source scope, permissions or budgets. Simple tasks need no mandatory extra planning round. [Implementation and limits](docs/VALIDATION_0.16.3.md) · [Reuse-first plan](docs/OPEN_SOURCE_REUSE_PLAN.md) · [Next-phase plan](docs/NEXT_PHASE_0.16_TO_0.18.md) · [Changelog](CHANGELOG.en.md)
+**Current preview: v0.17.0.** Includes the Electron desktop app, unified personal agent workspace, recurring client reports, multi-size poster projects, resumable caption edits and an optional per-user installer script. [Release notes](docs/RELEASE_NOTES.md) · [Roadmap](ROADMAP.en.md) · [Changelog](CHANGELOG.en.md)
 
 ![kok library home with continue-watching rows, using bundled original samples](docs/screenshots/library-en.png)
 
@@ -32,17 +32,18 @@ The top level is organized by what you are doing — Agent, My works and Library
 | AI translation and file chat | Selected-text explanations, side-by-side or translation-only documents, matching-format copies, multi-file comparison and note review; subtitle translation/outlines and separately configured speech recognition |
 | Agent and Recipes | Scoped search/read, organization, notes and new documents/presentations, with review before changes; instruction skills and usage limits; Recipes connect reading, summaries, notes and slides, with activity and operation history |
 | My works | Create documents or presentations; continue editing content created or modified in kok; open project spaces, saved clips and creative recipes; start editing existing videos, audio, PDFs or documents; exported results remain playable in the library |
+| Recurring deliveries | Replace a workbook, review changes across Word and PowerPoint, keep previous editions and undo a delivery together. Add cell markers to reuse an existing Word or PowerPoint file as a linked copy. |
 | Video downloads | Bilibili/YouTube/Douyin adapters, generic pages and direct links, source selection, queues, resume, sign-in sessions and import; optional components merge split tracks and streams |
 
 See the [kok help center (Chinese)](docs/help/index.md) and the [user guide](docs/GUIDE.en.md) for workflows, editing/export scope and practical examples.
 
 ## Get started
 
-1. Download `kok-0.16.3-win-x64.zip` and its SHA-256 from [Releases](https://github.com/ChenShoukang/kok/releases). Extract the full ZIP and run `kok.exe`.
+1. Download the published `kok-0.17.0-win-x64.zip` and its SHA-256 checksum (optionally with `kok-0.17.0-install.ps1` for per-user Start menu installation). Extract the full ZIP and run `kok.exe`. [Download v0.17.0](https://github.com/ChenShoukang/kok/releases/tag/v0.17.0)
 2. Choose **Pure** or **Smart**. Local essentials work without configuring AI.
 3. Explore the original samples or drop in your own files, then create a Space or save a Clip.
 
-Requires **Windows 10/11 x64, .NET Framework 4.8 and [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)**. Node.js and the .NET SDK are not required to run the app. This is an unsigned **Preview**.
+Requires **Windows 10/11 x64 and .NET Framework 4.8**. The v0.17.0 ZIP includes Electron and Node.js and no longer requires the system WebView2 Runtime.
 
 ## Local by default, AI by choice
 
@@ -60,7 +61,7 @@ Choose light/dark themes, background and glass colors, bundled Smiley Sans/LXGW 
 
 - **Importing references originals; removing an entry does not delete its file.** The ordinary index, notes and history use local SQLite. An index backup is not a backup of source files.
 - The private folder protects application records; **original files are not encrypted**. Earlier independent AI history, exports and external backups are not retroactively encrypted. Lost passwords cannot be recovered. See [privacy and backups](docs/MODES.en.md).
-- Playback depends on codecs supported by WebView2/the system; no separate decoder engine is bundled. Scanned PDFs support optional offline Windows OCR and DRM is not decrypted. See [formats](docs/FORMATS.en.md).
+- Playback depends on codecs supported by the browser engine and the system. Scanned PDFs support optional Windows OCR. See [formats](docs/FORMATS.en.md).
 - PPTX/imported-document editing is basic. DOCX/EPUB editing rebuilds simple body text; canvas-edited PDF pages export as images. Media export/merging and local speech recognition need extra components; website download coverage has limits. See [editing and components](docs/GUIDE.en.md#editing-exports-and-optional-components).
 
 ## Documentation and development
@@ -68,7 +69,7 @@ Choose light/dark themes, background and glass colors, bundled Smiley Sans/LXGW 
 [Help center (Chinese)](docs/help/index.md) · [User guide](docs/GUIDE.en.md) · [Documentation](docs/README.en.md) · [Creative projects](docs/CREATIVE_PROJECTS_0.10.10.md) · [Versions and revision](docs/VERSIONS_0.10.11.md) · [Agent CLI](docs/AGENT_CLI_0.10.7.md) · [Validation](docs/VALIDATION_0.16.3.md) · [Roadmap](ROADMAP.en.md)
 
 ```powershell
-npm ci --omit=optional
+npm ci
 .\build.ps1 -Test
 ```
 

@@ -8,11 +8,10 @@ Kok.define('applyAppMode',function(){
  if(mode==='pure'){
   if(globalThis.AgentUi)AgentUi.stop().catch(fail);
   if(typeof closeVisualAgent==='function')closeVisualAgent();
-  if(typeof resetKnowledgeAi==='function'){resetKnowledgeAi();knowledgeView.ai.open=false;if(knowledgeView.dialog?.open)renderKnowledgeGraph();}
   if(typeof resetTranslationView==='function')resetTranslationView();if(typeof resetFileAssistant==='function')resetFileAssistant();
   if(typeof organizer!=='undefined'){organizer.preview=[];organizer.selected.clear();organizer.api=null;}
   if(typeof subtitleTracks!=='undefined'&&$('#video')){subtitleTracks=subtitleTracks.filter(t=>!t.translated);renderSubtitleOptions();if(subtitleTracks.length){$('#subtitle-select').value='0';setSubtitle(0);}}
-  if(['agent','organize','downloads'].includes(state.route)){state.route='overview';state.query='';$('#search').value='';}
+  if(['agent','organize'].includes(state.route)){state.route='overview';state.query='';$('#search').value='';}
  }else{if(state.viewer){beginTranslationView(state.viewer);beginFileAssistant(state.viewer);}if(!modeSession.fromSettings&&!state.settings.startPage&&Kok.enabled('agent'))state.route='agent';}
  renderNav();
 });

@@ -51,7 +51,14 @@ namespace kok {
         }
         public string AgentCreatedStamp(string id) {
             if(IsPrivate)throw new InvalidDataException("Agent 修改无效。");lock(gate){var e=Find(id);if(e==null||!String.Equals(Path.GetDirectoryName(Path.GetFullPath(e.path)),Path.GetFullPath(DocumentDirectory).TrimEnd(Path.DirectorySeparatorChar),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Agent 修改无效。");
-                string hash;using(var sha=SHA256.Create())using(var input=File.OpenRead(e.path))hash=Convert.ToBase64String(sha.ComputeHash(input));return StudyHash(new{e.id,e.name,e.collection,e.notes,e.tags,e.editDraft,e.annotations,e.bookmarks,e.chapterTexts,hash});}
+                return CreatedDocumentStamp(e);}
+        }
+        static string CreatedDocumentStamp(Entry item) {
+            string hash;
+            using (var sha = SHA256.Create())
+            using (var input = File.OpenRead(item.path)) hash = Convert.ToBase64String(sha.ComputeHash(input));
+            return StudyHash(new { item.id, item.name, item.collection, item.notes, item.tags, item.editDraft,
+                item.annotations, item.bookmarks, item.chapterTexts, hash });
         }
         public void UndoAgentCreated(string id,string stamp) {lock(gate){if(AgentCreatedStamp(id)!=stamp)throw new AgentConflictException("内容已被修改，已保留当前内容。请重新查看后再操作。");Remove(id);}}
         // Conversation data is profile-local and DPAPI protected, separate from settings and API credentials.

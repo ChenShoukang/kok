@@ -5,13 +5,12 @@ using System.Collections.Generic;
 namespace kok {
  public class AgentApprovalGrant {public string id,tool;public List<string> ids=new List<string>();public int steering,remaining=4;}
  internal static class AgentApproval {
-  internal static bool Eligible(AgentTaskState state,AgentCall call){return state.options.approvalPolicy=="task"&&String.IsNullOrEmpty(state.options.parentTaskId)&&new[]{"set_collection","add_tags","write_note"}.Contains(call.tool)&&Targets(call).Count>0&&Targets(call).All(id=>state.InScope(id));}
-  internal static List<string> Targets(AgentCall call){var ids=new List<string>();if(call.args.ContainsKey("id"))ids.Add(Convert.ToString(call.args["id"]));if(call.args.ContainsKey("ids"))ids.AddRange(AgentTaskState.Get<List<string>>(call.args,"ids")??new List<string>());return ids.Distinct().OrderBy(x=>x,StringComparer.Ordinal).ToList();}
-  internal static AgentApprovalGrant Find(AgentTaskState state,AgentCall call){if(!Eligible(state,call))return null;return state.grants.LastOrDefault(g=>g.tool==call.tool&&g.steering==state.steerVersion&&g.remaining>0&&Targets(call).All(g.ids.Contains));}
+  internal static bool Eligible(AgentTaskState state,AgentCall call){return AgentTaskControl.GrantInfo(state,call).eligible;}
+  internal static List<string> Targets(AgentCall call){var ids=new List<string>();if(call.args==null)return ids;if(call.args.ContainsKey("id"))ids.Add(Convert.ToString(call.args["id"]));if(call.args.ContainsKey("ids"))ids.AddRange(AgentTaskState.Get<List<string>>(call.args,"ids")??new List<string>());return ids.Distinct().OrderBy(x=>x,StringComparer.Ordinal).ToList();}
+  internal static AgentApprovalGrant Find(AgentTaskState state,AgentCall call){string id=AgentTaskControl.GrantInfo(state,call).grantId;return id==null?null:state.grants.FirstOrDefault(grant=>grant.id==id);}
  }
  public sealed partial class AgentTaskEngine {
   readonly Func<bool> automaticAllowed;
-  bool CanAutoApprove(AgentCall call){return automaticAllowed!=null&&automaticAllowed()&&AgentApproval.Find(State,call)!=null;}
   void RevokeGrants(string reason){if(State.grants.Count>0)Emit("approval.revoked",new{reason});}
  }
  public partial class AgentService {

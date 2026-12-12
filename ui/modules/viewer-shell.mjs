@@ -1,6 +1,7 @@
 import {PresentationUi} from './presentation-runtime.mjs';
 import {AgentUi} from './agent-runtime.mjs';
 import {Warehouse,Inspector} from './warehouse-state.mjs';
+import {canProcessImages,openImageProjects} from './image-projects.mjs';
 export const ViewerShell={
  current:null,switching:false,
  refresh(){const dialog=$('#creative-dialog')?.open?$('#creative-dialog'):viewer,item=dialog===viewer?state.viewer:creative?.session?.item;if(dialog?.open&&item)this.attach(dialog,item);},
@@ -31,11 +32,11 @@ export const ViewerShell={
   if(this.switching)return;this.switching=true;
   try{
    if(tab==='view'){
-    Inspector.hide();if(photoEditor&&state.viewer?.id===item.id){const draft={kind:'photo',signature:window.kokPhotoSignature,values:photoSnapshot()};await native('saveCreativeDraft',{id:item.id,draft});item.editDraft=draft;photoEditor=null;renderPhoto();}if(creative?.session){await closeCreative();await refresh();await openItem(item.id,{play:false});}
+    Inspector.hide();if(creative?.session){await closeCreative();await refresh();await openItem(item.id,{play:false});}
     if(PresentationUi.state?.session?.item.id===item.id&&PresentationUi.state.session.editing){PresentationUi.state.session.editing=false;PresentationUi.renderChrome();}
    }else if(tab==='edit'){
     if(!Kok.enabled('editing'))throw Error(I18n.text('此模块已停用，请在设置中重新启用。'));
-    Inspector.hide();if(!(item.kind==='photo'&&photoEditor)&&(!creative?.session||creative.session.item.id!==item.id))await openCreativeEditor(item.id);
+    Inspector.hide();if(canProcessImages([item.id]))await openImageProjects([item.id]);else if(item.kind!=='photo'&&(!creative?.session||creative.session.item.id!==item.id))await openCreativeEditor(item.id);
    }else{if(!Kok.enabled('workspace'))throw Error(I18n.text('此功能当前不可用。'));Inspector.tab=tab==='notes'?'notes':'ai';Inspector.show(item.id);}
   }finally{this.switching=false;this.refresh();}
  },
@@ -44,7 +45,9 @@ export const ViewerShell={
 
 };
 const SelectionBar={
- show(selection){let root=$('#workspace-selection');if(!selection.count){root?.remove();return;}if(!root){root=document.createElement('nav');root.id='workspace-selection';root.setAttribute('aria-label',Warehouse.t('选中资料操作','Selected file actions'));document.body.append(root);}const caps=Kok.applicable('action-bar',selection).filter(c=>c.uiCommand);root.innerHTML=`<small>${selection.count}</small>`+caps.map(c=>`<button class="text-button" data-kok-command="${c.uiCommand}">${esc(I18n.text(c.title))}</button>`).join('')+(AgentUi.available()?`<button class="text-button" data-kok-command="agent.open">${Warehouse.t('交给 Agent','Give to Agent')}</button>`:'');}
+ show(selection){let root=$('#workspace-selection');if(!selection.count){root?.remove();return;}if(!root){root=document.createElement('nav');root.id='workspace-selection';root.setAttribute('aria-label',Warehouse.t('选中资料操作','Selected file actions'));document.body.append(root);}const caps=Kok.applicable('action-bar',selection).filter(c=>c.uiCommand);root.innerHTML=`<small>${selection.count}</small>`+caps.map(c=>`<button class="text-button" data-kok-command="${c.uiCommand}">${esc(I18n.text(c.title))}</button>`).join('')+(AgentUi.available()?`<button class="text-button" data-kok-command="agent.open">${Warehouse.t('交给 Agent','Give to Agent')}</button>`:'');
+  if(canProcessImages(selection.ids)){const button=document.createElement('button');button.type='button';button.className='text-button';button.dataset.batchImages='';button.textContent=Warehouse.t('图片批处理','Batch images');button.onclick=()=>openImageProjects(selection.ids).catch(fail);root.append(button);}
+ }
 };
 export function installViewerShell(){
 // Capture before media/reader paging handlers; arrows in a toolbar move focus.

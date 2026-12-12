@@ -67,7 +67,7 @@ namespace kok {
             File.Copy(item.path,Path.Combine(directory,"input.pptx"));
             if("sha256:"+Hash(Path.Combine(directory,"input.pptx"))!=request.signature)throw new InvalidOperationException("PPTX 在读取时已变化，请重新渲染。");
             File.WriteAllText(Path.Combine(directory,"request.json"),Library.Json.Serialize(request),new UTF8Encoding(false));
-            var startInfo=new ProcessStartInfo{FileName=Path.Combine(context.AppDirectory,"kok.exe"),Arguments="--render-ppt-job "+AgentExecution.QuoteArgument(directory),UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=context.AppDirectory};
+            var startInfo=new ProcessStartInfo{FileName=Path.Combine(context.AppDirectory,"kok-agent.exe"),Arguments="--render-ppt-job "+AgentExecution.QuoteArgument(directory),UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=context.AppDirectory};
             using(var worker=Process.Start(startInfo)){
                 try{var timer=Stopwatch.StartNew();while(!worker.WaitForExit(100)){token.ThrowIfCancellationRequested();if(timer.Elapsed.TotalSeconds>90)throw new TimeoutException("PowerPoint 渲染超时，请检查本机 Office 状态后重试。");}}
                 finally{if(!worker.HasExited)try{worker.Kill();}catch(InvalidOperationException){}}

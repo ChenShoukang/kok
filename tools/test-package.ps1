@@ -1,6 +1,10 @@
-﻿param([string]$Archive,[string[]]$Suites=@('ui','features','agent','agent-interactions','agent-reliable','agent-runtime','agent-kernel','mcp','agent-platform','agent-quality','library-services','flat-design','interface-usage','interface-audit','creative-artifacts','creative-e2e','agent-output-recovery','presentation-design','presentation-editing','works-navigation','agent-home-layout','agent-workflow','pi-agent-ui','agent-document-edit','agent-presentations','presentation-save'))
+﻿param(
+    [string]$Archive,
+    [string[]]$Suites=@(),
+    [string[]]$ElectronSuites=@('ui','app-modes','works-navigation','agent-home-layout','agent-research','agent-foundation','agent-coding','agent-reviews','agent-evidence','agent-requirements','agent-requirement-change','agent-project-sources','agent-web','agent-vision','agent-browser','spreadsheet','spreadsheet-links','image-projects','image-agent'),
+    [string]$MediaToolsDirectory
+)
 $ErrorActionPreference='Stop'
-if(-not $PSBoundParameters.ContainsKey('Suites')){$Suites=@('agent-research','agent-foundation','agent-coding','agent-browser','agent-reviews','agent-evidence','agent-requirements')+$Suites}
 $projectRoot=Split-Path $PSScriptRoot -Parent
 $version=(Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw|ConvertFrom-Json).version
 if(-not $Archive){$Archive=Join-Path $projectRoot ("dist\kok-$version-win-x64.zip")}
@@ -22,18 +26,20 @@ try{
 }finally{$zip.Dispose()}
 [IO.Compression.ZipFile]::ExtractToDirectory($archivePath,$unpacked)
 $executable=Join-Path $unpacked 'kok\kok.exe'
-if(-not (Test-Path -LiteralPath $executable) -or [Diagnostics.FileVersionInfo]::GetVersionInfo($executable).ProductVersion -ne $version){throw 'The extracted executable version does not match package.json.'}
-# Probe/install the CI runtime only after extracting the exact release artifact.
-if($env:CI -eq 'true'){
-    & (Join-Path $PSScriptRoot 'ensure-test-webview.ps1') -CoreAssembly (Join-Path (Split-Path -Parent $executable) 'Microsoft.Web.WebView2.Core.dll')
-}
-$fingerprintJson=& node (Join-Path $projectRoot 'tools\source-fingerprint.cjs') --runtime (Split-Path -Parent $executable)
+$nativeRoot=Join-Path $unpacked 'kok\resources\kok'
+$nativeExecutable=Join-Path $nativeRoot 'kok-agent.exe'
+$shellManifest=Get-Content -LiteralPath (Join-Path $unpacked 'kok\resources\app\package.json') -Raw | ConvertFrom-Json
+if(-not (Test-Path -LiteralPath $executable) -or -not (Test-Path -LiteralPath $nativeExecutable) -or $shellManifest.version -ne $version -or [Diagnostics.FileVersionInfo]::GetVersionInfo($nativeExecutable).ProductVersion -ne $version){throw 'The packaged Electron app and native host must match package.json.'}
+if((Test-Path -LiteralPath (Join-Path $nativeRoot 'kok.exe')) -or (Get-ChildItem -LiteralPath $nativeRoot -File -Filter '*WebView2*')){throw 'The archive contains the retired native desktop entry.'}
+if($MediaToolsDirectory -and !$PSBoundParameters.ContainsKey('ElectronSuites')){$ElectronSuites+=@('video-projects')}
+$ElectronSuites=@(($ElectronSuites+$Suites) | Select-Object -Unique)
+$fingerprintJson=& node (Join-Path $projectRoot 'tools\source-fingerprint.cjs') --runtime $nativeRoot
 if($LASTEXITCODE -ne 0){throw 'Unable to fingerprint the extracted package.'}
-$record=@{format='kok.package.validation';version=$version;archive=[IO.Path]::GetFileName($archivePath);sha256=$hash;started=[DateTime]::UtcNow.ToString('o');fingerprint=($fingerprintJson|ConvertFrom-Json);suites=$Suites;passed=$false}
+$record=@{format='kok.package.validation';version=$version;archive=[IO.Path]::GetFileName($archivePath);sha256=$hash;started=[DateTime]::UtcNow.ToString('o');fingerprint=($fingerprintJson|ConvertFrom-Json);electronSuites=$ElectronSuites;passed=$false}
 try{
-    & (Join-Path $PSScriptRoot 'test-desktop.ps1') -Executable $executable -Suites $Suites -AuditDirectory (Join-Path $evidenceRoot 'desktop')
-    $run=Get-Content -LiteralPath (Join-Path $evidenceRoot 'desktop\run.json') -Raw|ConvertFrom-Json
-    if(-not $run.passed -or $run.fingerprint.runtime.sha256 -ne $record.fingerprint.runtime.sha256 -or $run.fingerprint.source.sha256 -ne $record.fingerprint.source.sha256){throw 'Desktop evidence does not validate this exact package and source.'}
+    & (Join-Path $PSScriptRoot 'test-electron.ps1') -Executable $executable -Suites $ElectronSuites -AuditDirectory (Join-Path $evidenceRoot 'electron') -MediaToolsDirectory $MediaToolsDirectory
+    $finalFingerprint=& node (Join-Path $projectRoot 'tools\source-fingerprint.cjs') --runtime $nativeRoot
+    if($LASTEXITCODE -ne 0 -or $finalFingerprint -ne $fingerprintJson){throw 'Package runtime or source changed during validation.'}
     if((Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash){throw 'Archive changed during package testing.'}
     $record.passed=$true
 }finally{

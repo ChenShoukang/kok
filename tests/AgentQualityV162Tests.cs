@@ -43,5 +43,34 @@ static class AgentQualityV162Tests {
         edit.sequence=state.calls.Count+1;library.WriteAgentTool(state,edit,CancellationToken.None);
         var repaired=AgentArtifactReview.Document(new Library(root),artifact.id,requirement.requiredSections,requirement);
         check(repaired.errors==0&&library.DocumentSource(artifact.id).text.Contains("## 目标\n依照最终修订执行。"),"v162: exact section repair survives library reopen and preserves unrelated report text");
+        var numberedBody=TextDocumentExport.Export("# 预算报告\n## 结论\n1. 纸张占预算三分之一。\n2. 采购金额按实际支出复核。\n## 待确认", "预算报告", "docx");
+        var savedBudget=library.CreateDocument("预算报告","docx","",linkedContent:numberedBody);
+        var budgetReview=AgentArtifactReview.Document(library,savedBudget.id,new[]{"结论","待确认"});
+        check(budgetReview.errors==1&&budgetReview.headings.SequenceEqual(new[]{"预算报告","结论","待确认"})
+            &&ModuleContext.Text(budgetReview.sectionChecks[0],"status")=="present"&&ModuleContext.Text(budgetReview.sectionChecks[1],"status")=="empty",
+            "native DOCX heading styles distinguish numbered section text from a genuinely empty section");
+        var roster=library.CreateDocument("轮班交接","md","","# 最终排班\n预计读者75人。\n");
+        var report=library.CreateDocument("到馆交接","docx","","# 到馆交接\n实际到场读者75人。\n");
+        options.artifactReviewVersion=3;options.allowed.Add(roster.id);options.allowed.Add(report.id);state.createdArtifactIds.Add(report.id);
+        var rosterRead=new AgentCall{id=Id(),tool="read_document",status="done",args=D(new{id=roster.id})};
+        rosterRead.result=await library.ReadAgentTool(state,rosterRead,CancellationToken.None);state.calls.Add(rosterRead);
+        var finding=AgentArtifactReview.Document(library,report.id,task:state).findings.Single(item=>item.code=="unconfirmed_attendance");
+        check(finding.line>0&&finding.severity=="error"&&ModuleContext.Text(finding.source,"sourceId")==roster.id&&AgentTaskState.Get<List<string>>(finding.source,"readCallIds").Contains(rosterRead.id),"v163: saved DOCX attendance claims retain the original source version and exact read receipt");
+        var originalReport=library.DocumentSource(report.id);
+        library.SaveDocument(report.id,originalReport.text.Replace("实际到场","预计到馆"),originalReport.signature,null);
+        check(AgentArtifactReview.Document(library,report.id,task:state).errors==0,"v163: repairing the factual qualifier clears the error on the new saved file");
+        var handoffSource=library.CreateDocument("接收复核卡","md","","接收复核卡：折页实收24包。禁止登记证件号码。先点收、再装盒、最后准备上架。\n");
+        var handoffReport=library.CreateDocument("交班报告","docx","","# 交班报告\n现阶段进度停在准备上架。\n## 记录限制\n禁止登记证件号码。可记录范围限于借出时间。借用人要求以证件抵押时应予拒绝。\n");
+        options.allowed.Add(handoffSource.id);options.allowed.Add(handoffReport.id);state.createdArtifactIds.Add(handoffReport.id);
+        var handoffRead=new AgentCall{id=Id(),tool="read_document",status="done",args=D(new{id=handoffSource.id})};
+        handoffRead.result=await library.ReadAgentTool(state,handoffRead,CancellationToken.None);state.calls.Add(handoffRead);
+        var fidelityReport=AgentArtifactReview.Document(library,handoffReport.id,task:state);
+        var stageFinding=fidelityReport.findings.Single(item=>item.code=="unconfirmed_stage_progress");
+        var ruleFindings=fidelityReport.findings.Where(item=>item.code=="expanded_recording_restriction").ToList();
+        check(stageFinding.line==2&&ModuleContext.Text(stageFinding.source,"sourceId")==handoffSource.id&&AgentTaskState.Get<List<string>>(stageFinding.source,"readCallIds").Contains(handoffRead.id),"v163: saved DOCX sequence steps claimed as current progress retain source evidence and read receipts");
+        check(ruleFindings.Count==2&&ruleFindings.All(item=>item.line==4&&ModuleContext.Text(item.source,"sourceId")==handoffSource.id&&AgentTaskState.Get<List<string>>(item.source,"readCallIds").Contains(handoffRead.id)),"v163: saved DOCX recording restriction expansions retain source evidence and read receipts");
+        var savedHandoff=library.DocumentSource(handoffReport.id);
+        library.SaveDocument(handoffReport.id,"# 交班报告\n作业顺序为先点收、再装盒、最后准备上架，当前进度待核实。\n## 记录限制\n禁止登记证件号码，其余字段待确认。\n",savedHandoff.signature,null);
+        check(AgentArtifactReview.Document(library,handoffReport.id,task:state).errors==0,"v163: repairing stage progress and restriction expansion clears post-save errors");
     }
 }

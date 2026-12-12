@@ -1,6 +1,6 @@
 # v0.16.1 实施范围与验证
 
-本版是[新路线](NEXT_PHASE_0.16_TO_0.18.md)的首批可靠性改进，继续使用 TypeScript / Deep Agents 1.16.4 / LangGraph 1.7.3 和现有 C# 原生宿主。照片、视频、音乐、新桌面壳及完整专业 PPT 质量仍按后续任务推进。
+本版是[新路线](archive/NEXT_PHASE_0.16_TO_0.18.md)的首批可靠性改进，继续使用 TypeScript / Deep Agents 1.16.4 / LangGraph 1.7.3 和现有 C# 原生宿主。照片、视频、音乐、新桌面壳及完整专业 PPT 质量仍按后续任务推进。
 
 ## 实际行为
 

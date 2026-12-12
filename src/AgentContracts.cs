@@ -8,6 +8,8 @@ namespace kok {
     public sealed class AgentTaskSpec {
         public int version=1,revision,userRevision,requirementsVersion;public string goal="",projectId="";
         public bool? verifyCode;
+        public string purpose="",audience="";
+        public List<string> excludedDeliverables=new List<string>();
         public string[] capabilities=new string[0];public AgentSpecScope scope=new AgentSpecScope();
         public List<AgentSpecDeliverable> deliverables=new List<AgentSpecDeliverable>();
         public bool fullRead,targetedEdit;public AgentSpecLimits limits=new AgentSpecLimits();
@@ -35,12 +37,14 @@ namespace kok {
             var o=task.options;var current=AgentDeliveryRules.Derive(o,task.adjustments);
             string intent=(o.goal??"")+"\n"+String.Join("\n",task.adjustments);
             var caps=intents.Where(pair=>Regex.IsMatch(intent,pair.Value,RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)).Select(pair=>pair.Key).ToList();
+            if(AgentImageProjectTools.Target(o)!=""&&!caps.Contains("image"))caps.Add("image");
+            if(AgentVideoProjectTools.Target(o)!=""&&!caps.Contains("video"))caps.Add("video");
             if(o.workspaceVersion==1&&!caps.Contains("coding"))caps.Add("coding");
             if(current.requiresDocumentArtifact&&!caps.Contains("document"))caps.Add("document");
             if(current.requiresPresentationArtifact&&!caps.Contains("presentation"))caps.Add("presentation");
             if(!String.IsNullOrEmpty(o.continuationDomain)&&!caps.Contains(o.continuationDomain))caps.Add(o.continuationDomain);
             if(caps.Count==0||current.requiresFullSourceCoverage)caps.Insert(0,"research");
-            var spec=new AgentTaskSpec{revision=task.SpecRevision,userRevision=task.adjustments.Count,requirementsVersion=o.requirementsVersion,verifyCode=o.businessVersion>=1?AgentBusinessCore.Plan(o,task.adjustments).contract.CodeVerification:null,goal=o.goal??"",projectId=o.projectId??"",capabilities=caps.Distinct().ToArray(),
+            var spec=new AgentTaskSpec{revision=task.SpecRevision,userRevision=task.adjustments.Count,requirementsVersion=o.requirementsVersion,verifyCode=o.businessVersion>=1?AgentBusinessCore.Plan(o,task.adjustments).contract.CodeVerification:null,purpose=current.purpose,audience=current.audience,excludedDeliverables=current.excludedDeliverables,goal=o.goal??"",projectId=o.projectId??"",capabilities=caps.Distinct().ToArray(),
                 scope=new AgentSpecScope{mode=o.scope==null?"all":o.scope.mode,collection=o.scope==null?"":o.scope.collection??"",ids=o.scope!=null&&o.scope.mode=="selected"?task.TaskScope.ToArray():task.calls.Where(c=>c.status=="done"&&c.sources!=null).SelectMany(c=>c.sources.Keys).Concat(task.createdArtifactIds).Distinct().Take(200).ToArray()},
                 fullRead=current.requiresFullSourceCoverage,targetedEdit=current.requiresTargetedEdit,
                 limits=new AgentSpecLimits{requests=o.requestLimit,contextTokens=o.contextTokens}};
@@ -76,12 +80,13 @@ namespace kok {
             add("research","资料研究",tools.Contains("read_items")?"available":"disabled","精确读取、检索和来源处理。",new[]{"search_library","read_items","read_document","review_sources","web_search","fetch_url"});
             add("document","文档写作",tools.Contains("create_document")?"available":"disabled","原生文件创建、精确改稿与回读。",new[]{"create_document","read_document","replace_document_text","inspect_document"});
             add("presentation","PPT 制作",tools.Contains("create_presentation")?"available":"disabled","可编辑 PPTX、结构检查和定点修复；实际渲染需本机安装且空闲的 PowerPoint。",new[]{"create_presentation","read_presentation","edit_presentation","copy_presentation","inspect_presentation","render_presentation"});
-            add("image","照片与图像","partial","已有照片编辑界面与图片读取，专用 Agent 像素编辑和生成尚未接入。",new[]{"read_image"});
-            add("video","视频制作","partial","已有媒体剪辑界面、索引与导出基础，尚无完整 Agent 时间线工具。",new[]{"index_video_frames","generate_subtitles"});
+            add("image","照片与图像","partial",AgentImageProjectTools.Available(appDirectory)?"图片工程支持读取和按尺寸修改海报标题，执行前逐项预览审批。":"可读取资料库中的图片。",new[]{"read_image",AgentImageProjectTools.Read,AgentImageProjectTools.Edit});
+            add("video","视频制作","partial","支持视频剪辑、字幕生成和导出。Agent 可识别或翻译时间线字幕，审批后写入工程，并交付外挂 SRT 或烧录 MP4。",new[]{"index_video_frames","generate_subtitles",AgentVideoProjectTools.Read,AgentVideoProjectTools.Edit,AgentVideoProjectTools.Transcribe,AgentVideoProjectTools.Translate,AgentVideoProjectTools.Apply,AgentVideoProjectTools.Export});
             add("music","音乐与音频","partial","已有播放与音频片段编辑，音乐生成、编曲和分轨引擎尚未接入。",new string[0]);
             add("coding","代码与工作区",execution?"partial":"unconfigured",execution?"支持代码搜索、版本保护补丁、Git 差异及绑定文件版本的实际测试。":"需在能力与权限中配置并启用工作区。",execution?new[]{"workspace_info","search_workspace","read_workspace_file","git_workspace","apply_workspace_patch","list_folder","read_text_file","write_text_file","run_command","start_command_job","read_command_job","wait_command_job","cancel_command_job"}:new string[0]);
-            add("spreadsheet","表格与数据","planned","已有基础计算，专用工作簿编辑器尚未接入。",new[]{"calculate"});
-            add("computer","电脑操作",execution?"partial":"unconfigured","支持独立会话中的本地网页观察、输入和点击验证；通用网页与桌面操作待接入。",execution?AgentBrowser.Names:new string[0]);
+            add("spreadsheet","表格与数据",SpreadsheetTools.Available(appDirectory)&&tools.Contains("read_spreadsheet")?"available":"disabled","按单元格范围读取 XLSX/CSV，审批后创建、编辑或重算工作簿。",SpreadsheetTools.Names.Concat(new[]{"calculate"}).ToArray());
+            var shellTools=ShellAgentTools.Names();
+            add("computer","电脑操作",shellTools.Length==0?"disabled":execution?"partial":"unconfigured","支持在 Electron 的独立会话中观察、填写和点击本地网页。",execution?shellTools:new string[0]);
             return rows;
         }
     }

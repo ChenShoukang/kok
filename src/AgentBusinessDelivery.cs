@@ -18,13 +18,19 @@ namespace kok {
                     readable=TryDeckPages(item,out pages);int total,covered;
                     readBack=AgentReading.DeckCoverage(normalLibrary,task,id,after,out total,out covered,out detail);
                     if(!readBack)readBack=AgentReading.ReadBackSufficient(normalLibrary,task,id,after,Int32.MaxValue,out detail);
-                    var review=AgentArtifactReview.Presentation(normalLibrary,id);
+                    var review=AgentArtifactReview.Presentation(normalLibrary,id,task);
                     errors=review.findings.Where(finding=>finding.severity=="error").Select(finding=>"第 "+finding.page+" 页 / "+finding.shapeId+"："+finding.message).ToList();
                 }else{
-                    var source=normalLibrary.DocumentSource(id);readable=!source.recovery;
-                    length=AgentDeliveryRules.MeasuredLength(source.text,requirement.lengthUnit);
                     readBack=AgentReading.ReadBackSufficient(normalLibrary,task,id,after,8000,out detail);
-                    if(task.options.artifactReviewVersion>=2){var review=AgentArtifactReview.Document(normalLibrary,id,requirement.requiredSections,requirement);errors=review.findings.Where(finding=>finding.severity=="error").Select(finding=>finding.message).ToList();}
+                    if(task.options.artifactReviewVersion>=2){
+                        var review=AgentArtifactReview.Document(normalLibrary,id,requirement.requiredSections,requirement,task);
+                        length=Convert.ToInt32(review.deliveryCheck["value"]);
+                        readable=!normalLibrary.DocumentSource(id).recovery;
+                        errors=review.findings.Where(finding=>finding.severity=="error").Select(finding=>finding.message).ToList();
+                    }else{
+                        var source=normalLibrary.DocumentSource(id);readable=!source.recovery;
+                        length=AgentDeliveryRules.MeasuredLength(source.text,requirement.lengthUnit);
+                    }
                 }
             }catch(Exception error){readable=false;detail=AgentWorkspaceTools.Redact(error.Message);}
             return new{id=id,name=item==null?id:item.name,exists=exists,owned=owned,format=item==null?"":item.ext,length=length,pages=pages,readable=readable,readBack=readBack,detail=detail,qualityErrors=errors};
@@ -36,7 +42,17 @@ namespace kok {
             var deck=requirement.requiresPresentationArtifact?FinalArtifact(task,PresentationFinalTools):null;
             object docFacts=BusinessArtifactFacts(task,doc,requirement,false),deckFacts=BusinessArtifactFacts(task,deck,requirement,true),editFacts=null;
             if(requirement.requiresTargetedEdit&&task.options.workspaceVersion!=1){
-                var edit=LastCurrentEdit(task);if(edit!=null){var item=normalLibrary.Find(ResultId(edit));editFacts=BusinessArtifactFacts(task,edit,requirement,item!=null&&item.ext=="PPTX");}
+                string videoProject=AgentVideoProjectTools.Target(task.options),imageProject=AgentImageProjectTools.Target(task.options);
+                if(videoProject!=""||imageProject!=""){
+                    string tool=videoProject!=""?AgentVideoProjectTools.ExpectedSave(task.options):AgentImageProjectTools.Edit;
+                    var projectEdit=task.calls.LastOrDefault(call=>call.tool==tool&&call.status=="done"&&EvidenceCurrentFor(call,task));
+                    if(projectEdit!=null)editFacts=new{id=videoProject!=""?videoProject:imageProject,readBack=AgentTaskState.Get<bool>(projectEdit.result,"readBackVerified"),readable=true,qualityErrors=Array.Empty<string>()};
+                }else if(task.options.revisionArtifactId!="" && task.calls.Any(call=>call.tool=="edit_spreadsheet")){
+                    var edit=task.calls.LastOrDefault(call=>call.tool=="edit_spreadsheet"&&call.status=="done"&&EvidenceCurrentFor(call,task));
+                    if(edit!=null)editFacts=new{id=ResultId(edit),readBack=AgentTaskState.Get<bool>(edit.result,"readBackVerified"),readable=true,qualityErrors=Array.Empty<string>()};
+                }else{
+                    var edit=LastCurrentEdit(task);if(edit!=null){var item=normalLibrary.Find(ResultId(edit));editFacts=BusinessArtifactFacts(task,edit,requirement,item!=null&&item.ext=="PPTX");}
+                }
             }
             bool sourcesFull=true;string sourceDetail="";
             if(requirement.requiresFullSourceCoverage&&requirement.requiredSourceIds.Count>0)try{sourcesFull=AgentReading.FullCoverage(normalLibrary,task,requirement.requiredSourceIds,out sourceDetail);}catch(Exception error){sourcesFull=false;sourceDetail=AgentWorkspaceTools.Redact(error.Message);}

@@ -16,19 +16,24 @@ namespace kok {
                 var ids=action.args.ContainsKey("ids")?AgentTaskState.Get<List<string>>(action.args,"ids"):action.args.ContainsKey("id")?new List<string>{Convert.ToString(action.args["id"])}:new List<string>();c.sources=AgentSourceStamps(ids);
                 if(c.tool=="replace_document_text")PrepareAgentDocument(c);
                 if(c.tool=="apply_workspace_patch")AgentWorkspaceTools.Prepare(this,c);
-                if(c.tool=="browser_action")AgentBrowser.Prepare(this,state.id,c);
+                if(c.tool=="web_search")AgentWeb.PrepareSearch(state,c);
                 if(c.tool=="edit_presentation")PrepareAgentPresentation(c);
+                if(SpreadsheetTools.IsWrite(c.tool))PrepareSpreadsheet(c);
+                if(AgentImageProjectTools.IsTool(c.tool))PrepareAgentImageProject(state.options,c);
+                if(AgentVideoProjectTools.IsTool(c.tool))PrepareAgentVideoProject(state,c);
+                if(c.tool=="create_document"||c.tool=="create_presentation")PrepareLinkedCreation(state,c);
                 if(c.tool=="render_presentation")PresentationRenderer.Prepare(this,c);
                 if(c.tool=="write_note"){var e=Find(ids[0]);c.beforeText=e.notes??"";string text=Convert.ToString(c.args["text"]),mode=c.args.ContainsKey("mode")?Convert.ToString(c.args["mode"]):"append";c.afterText=mode=="replace"?text:(c.beforeText.Length>0?c.beforeText.TrimEnd()+"\n\n":"")+text;c.changes=new List<AgentChange>{new AgentChange{id=e.id,before=new Dictionary<string,object>{{"notes",c.beforeText}},after=new Dictionary<string,object>{{"notes",c.afterText}}}};}
                 if(c.tool=="set_collection"||c.tool=="add_tags"){c.changes=new List<AgentChange>();foreach(var id in ids){var e=Find(id);string key=c.tool=="set_collection"?"collection":"tags";object before=key=="collection"?(object)(e.collection??""):(object)(e.tags??new List<string>()).ToList(),after=key=="collection"?c.args["collection"]:(object)(e.tags??new List<string>()).Concat(AgentTaskState.Get<List<string>>(c.args,"tags")).Distinct().Take(40).ToList();c.changes.Add(new AgentChange{id=id,before=new Dictionary<string,object>{{key,before}},after=new Dictionary<string,object>{{key,after}}});}}
             }return c;
         }
-        public Dictionary<string,object> AgentReceipt(string operation){lock(gate){var e=Db.items.FirstOrDefault(x=>x.agentOperationId==operation);if(e!=null)return new Dictionary<string,object>{{"id",e.id},{"name",e.name},{"text","Created "+e.name+" ("+e.id+")"}};
+        public Dictionary<string,object> AgentReceipt(string operation){lock(gate){var stored=FindOperation(operation);if(stored!=null&&stored.module=="spreadsheet")return stored.state=="applied"?SpreadsheetOperationReceipt(stored).result:null;if(stored!=null&&stored.module==AgentImageProjectTools.Module)return ImageProjectOperationReceipt(stored);if(stored!=null&&stored.module==AgentVideoProjectTools.Module)return VideoProjectOperationReceipt(stored);var e=Db.items.FirstOrDefault(x=>x.agentOperationId==operation);if(e!=null)return new Dictionary<string,object>{{"id",e.id},{"name",e.name},{"text","Created "+e.name+" ("+e.id+")"}};
             if(OperationStatus(operation)=="applied"){var op=FindOperation(operation);if(op.documentBeforeStamp!=null&&op.patches.Count==1){var item=Find(op.patches[0].id);return new Dictionary<string,object>{{"id",op.patches[0].id},{"name",item==null?"":item.name},{"text",op.module=="presentations"?"Presentation updated and read back; untouched OOXML parts and file identity preserved.":"Document body updated; other text and file identity preserved."},{"documentBeforeStamp",op.documentBeforeStamp},{"stamp",op.documentAfterStamp},{"readBackVerified",true}};}return new Dictionary<string,object>{{"text","Changes applied"}};}
             if(Db.settings.ContainsKey("agentToolReceipts")){var rows=Json.Deserialize<Dictionary<string,Dictionary<string,object>>>(Json.Serialize(Db.settings["agentToolReceipts"]));Dictionary<string,object> r;if(rows.TryGetValue(operation,out r))return r;}return null;}}
-        public async Task<Dictionary<string,object>> ReadAgentTool(AgentTaskState state,AgentCall call,CancellationToken token){
+        public async Task<Dictionary<string,object>> ReadAgentTool(AgentTaskState state,AgentCall call,CancellationToken token,bool allowVision=true){
             if(!ModuleRegistry.Builtins.ToolEnabled(call.tool,this))throw new InvalidOperationException("此模块已停用，请在设置中启用。");
             RequireAiMode();AgentRules.ValidateAction(new AgentAction{tool=call.tool,args=call.args},id=>state.InScope(id)&&AgentHas(id));token.ThrowIfCancellationRequested();
+            if(call.tool=="read_image"&&state.options.vision&&!allowVision)return await AgentVision.ReadImage(this,state,call,token,false);
             var spec=AgentRules.Tools.First(t=>t.Name==call.tool);if(spec.Read!=null)return await spec.Read(this,state,call,token);
             if(call.tool=="read_items")return ReadAgentItemsExact(state,call);
             if(call.tool=="list_collections")return new Dictionary<string,object>{{"text","Collections: "+String.Join(", ",state.TaskScope.Select(Find).Where(e=>e!=null).Select(e=>e.collection).Distinct())}};
@@ -45,7 +50,8 @@ namespace kok {
             if(call.changes!=null){if(operations==null)ApplyAgentChanges(call.changes,call.id);else{operations.Propose(call.tool,"agent","agent:"+state.id,call.changes,call.id);operations.Apply(call.id,true);}var receipt=AgentReceipt(call.id);lock(gate){if(call.changes.Any(change=>change.after.Any(p=>Json.Serialize(typeof(Entry).GetField(p.Key).GetValue(Find(change.id)))!=Json.Serialize(p.Value))))throw new AgentFailure("uncertain_write","Applied fields could not be verified; inspect the source before retrying.");}receipt["readBackVerified"]=true;return new AgentToolReceipt{result=receipt};}
             var spec=AgentRules.Tools.First(t=>t.Name==call.tool);if(spec.Execute!=null)return spec.Execute(this,state,call,token);
             Entry entry;var a=call.args;
-            if(call.tool=="create_document")entry=CreateDocument(Convert.ToString(a["name"]),Convert.ToString(a["format"]),a.ContainsKey("collection")?Convert.ToString(a["collection"]):"",Convert.ToString(a["text"]),call.id,"agent:"+state.id);
+            if(call.bindingSignature!=null)entry=CreateLinkedAgentArtifact(state,call,token);
+            else if(call.tool=="create_document")entry=CreateDocument(Convert.ToString(a["name"]),Convert.ToString(a["format"]),a.ContainsKey("collection")?Convert.ToString(a["collection"]):"",Convert.ToString(a["text"]),call.id,"agent:"+state.id);
             else if(call.tool=="create_presentation")entry=CreatePresentation(Convert.ToString(a["title"]),"",AgentSlides.Build(a),call.id,"agent:"+state.id);
             else throw new InvalidOperationException("Agent 修改无效。");
             if(operations!=null)operations.Created(call.id,state.id,call.tool=="create_presentation"?"presentations":"documents",entry);

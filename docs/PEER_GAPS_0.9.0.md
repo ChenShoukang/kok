@@ -48,7 +48,7 @@
 | --- | --- | --- |
 | 词面检索 | [SQLite 存储](../src/SqliteStore.cs)的 FTS5 trigram、`contents` 和 `Search()`；[搜索界面](../ui/search-index.js) | `Search()` 对较长查询使用整个查询的引号短语；Agent 命中后按加入时间取结果。没有发现向量召回 / 混合排序实现。 |
 | 正文与媒体索引 | [Indexing.cs](../src/Indexing.cs)、[工作区动作](../src/Workspace.cs) | 支持多种可读正文和字幕，元数据含笔记、批注、编辑正文和生成字幕；后台 `IndexText()` 不包含 PDF / 图片，独立摘录也未进入这条全文正文路径。 |
-| 备份与资料模型 | [导出动作](../src/LegacyBridge.cs)的 `ShellAction68`、[Snapshot](../src/Library.cs)、[工作区结构](../src/Workspace.cs) | 普通 JSON 包含 `items`、`workspace`、`operations` 等；不含原文件，也不是跨应用导出规范；没有找到完整的普通库交互式恢复 / 路径映射流程。 |
+| 备份与资料模型 | [导出动作](../src/NativeActions.cs)的 `ShellAction68`、[Snapshot](../src/Library.cs)、[工作区结构](../src/Workspace.cs) | 普通 JSON 包含 `items`、`workspace`、`operations` 等；不含原文件，也不是跨应用导出规范；没有找到完整的普通库交互式恢复 / 路径映射流程。 |
 | 计划与核对 | [AgentCognition.cs](../src/AgentCognition.cs)、[AgentTaskEngine.cs](../src/AgentTaskEngine.cs) | 能拒绝不存在、失败或失效的回执；核对结果仍说明语义主张由模型判断。成功调用不能独立证明摘要正确。 |
 | 审批、撤销与失效 | [AgentApproval.cs](../src/AgentApproval.cs)、[AgentTaskHost.cs](../src/AgentTaskHost.cs) | 有有限任务授权、只读模式与来源变更检查；MCP / 子任务 / 隔离计算不能批量批准。缺更广场景的体验与结果验证。 |
 | 记忆、子代理与计算 | [AgentMemory.cs](../src/AgentMemory.cs)、[AgentPlatform.cs](../src/AgentPlatform.cs)、[高级工具](../src/AgentAdvancedTools.cs) | 记忆按词项检索；子代理一层只读、最多四个；QuickJS-WASM 只执行受限 JavaScript，不等于完整 shell / Python 环境，也不隔离 MCP 进程。 |

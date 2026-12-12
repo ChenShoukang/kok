@@ -1,20 +1,80 @@
+import {canLearn,skillImprovement} from './agent-personal.mjs';
+import {progressMark,horizon} from './agent-marks.mjs';
 const t=value=>I18n.text(value);
+function renderWorkspace(task,tools){
+ const tr=(zh,en)=>I18n.language==='en'?en:zh;
+ const plan=task.plan||[],stale=plan.length>0&&task.planCurrent===false,verification=task.verification;
+ const invalid=!!task.reviewInvalidation&&!verification;
+ const calls=(task.calls||[]).filter(c=>!['finish_task','update_plan','update_task_spec'].includes(c.tool));
+ const pending=calls.filter(c=>c.status==='pending'),done=stale?0:plan.filter(s=>s.status==='done').length;
+ const messages=new Map((task.messages||[]).map(m=>[m.id,m]));
+ const files=new Map();
+ for(const c of calls){
+  if(c.status!=='done'||!['create_document','replace_document_text','create_presentation','copy_presentation','edit_presentation','create_spreadsheet','edit_spreadsheet','recalculate_sheet','edit_image_project','edit_video_subtitle','export_video_project','apply_video_subtitles'].includes(c.tool))continue;
+  const result=messages.get(c.id)?.result||{};
+  files.set(result.id||result.imageProjectId||result.videoProjectId||c.id,c);
+ }
+ const label=c=>t(tools[c.tool]?.label||c.tool);
+ const status=invalid?'核对已失效':verification?.status==='partial'?'部分完成':verification?.status==='needs_input'?'需要补充信息':verification?.level==='evidence_checked'?'工具依据已核对':verification?.level==='model_only'?'模型已自检，未使用资料证据':task.options?.kernelVersion<3?'旧任务未启用结果核对':'等待任务核对';
+ const active=!stale&&plan.find(s=>s.status==='in_progress');
+ const title=pending.length&&task.running?tr('等你确认','Awaiting approval'):task.running?active?.title||t(task.phase||'执行中'):invalid?t(status):t(({completed:'已完成',partial:'部分完成',failed:'执行失败',needs_input:'需要补充信息',limited:'已达到本次请求上限。',review_required:'核对已失效',cancelled:'任务已停止'})[task.status]||'任务已暂停');
+ const badge=tr('已修复','Recovered');
+ const jump=(c,text,cls='')=>`<button type="button" class="work-link ${cls}" data-work-jump="${esc(c.id)}">${text}</button>`;
+ const receipts=ids=>(ids||[]).map(id=>calls.find(c=>c.id===id)).filter(Boolean).map(c=>jump(c,esc(label(c)),'work-proof')).join('');
+ const count=new Set((verification?.checks||[]).flatMap(c=>c.evidence||[])).size;
+ const planView=(stale?`<p role="status">${t('旧计划已失效，请重新规划。')}</p>`:'')+`<ol class="agent-plan">${plan.map((step,i)=>`<li data-plan-status="${stale?'stale':esc(step.status)}"><span class="agent-plan-index">${String(i+1).padStart(2,'0')}</span><span class="agent-plan-dot" aria-label="${esc(t(stale?'已失效':({pending:'待执行',in_progress:'执行中',done:'已完成',blocked:'受阻'})[step.status]||'待执行'))}"></span><span data-user-content>${esc(step.title)}</span><small>${stale?t('已失效'):step.kind==='reasoning'?t('模型判断'):step.evidence?.length||''}</small></li>`).join('')}</ol>`;
+ const toolsView=calls.map((c,i)=>{
+  const text=c.resolved?badge:t(({done:'已完成',running:'执行中',failed:'执行失败',skipped:'已跳过',undone:'已撤销',pending:'等待确认',queued:'待执行'})[c.status]||c.status);
+  return jump(c,`<code>${String(i+1).padStart(2,'0')}</code><span>${esc(label(c))}</span><code>${esc(c.tool)}</code><small>${esc(text)}</small>`,'work-line '+(c.resolved?'resolved':c.status));
+ }).join('');
+ const checks=`<header><strong>${esc(t(status))}</strong><button type="button" class="text-button" data-agent-trace="${task.id}">${t('执行追踪')}</button></header>
+ ${verification?`<p class="agent-verification-summary" data-user-content>${esc(verification.summary)}</p>`:''}
+ ${(verification?.checks||[]).map(check=>`<div class="work-check"><span data-user-content>${esc(check.claim)}</span>${receipts(check.evidence)}</div>`).join('')}
+ ${task.contextCheckpoint?`<button type="button" class="text-button" data-agent-context-checkpoint="${task.id}">${t('上下文检查点')} · ${t(task.contextCheckpoint.current?'当前有效':'已失效')}</button>`:''}
+ <footer><small>${t('请求')} ${task.usage.requests} / ${task.options.requestLimit}</small><small>${t('修复')} ${calls.filter(c=>c.resolved).length} · ${t('重试')} ${(task.metrics||[]).filter(r=>r.attempt>1).length}</small><small>${t('资料上下文')} ≈ ${Number(task.contextUpperBound||0).toLocaleString()}</small></footer>`;
+ const outputs=[...files].map(([id,c])=>{
+  const item=byId(id),file=messages.get(c.id)?.result;
+  const image=c.tool==='edit_image_project'&&file?.imageProjectId;
+  const video=['edit_video_subtitle','apply_video_subtitles'].includes(c.tool)&&file?.videoProjectId;
+  const preview=item?.ownedDocument&&['MD','TXT','DOCX','PPTX'].includes(item.ext);
+  const body=`${svg(image?'photo':item?.ext==='PPTX'?'slide':'document')}<span data-user-content>${esc(item?.name||file?.name||label(c))}</span>`;
+  const action=image||video?'data-work-project':preview?'data-pi-artifact':item?'data-agent-open-item':'';
+  if(!action)return jump(c,body+'<small>'+tr('查看记录','Receipt')+' ↓</small>','work-file');
+  return `<button type="button" class="work-link work-file" ${action}="${esc(image||video?c.id:id)}">${body}<small>${t(preview?'预览':image||video?'打开新版':'打开')} ↗</small></button>`;
+ }).join('');
+ const tab=(id,name,value,content,open=false)=>`<details name="kok-work" data-agent-disclosure="${id}" ${open?'open':''}><summary class="agent-activity-summary">${name}<b>${value}</b>${svg('chevron')}</summary><div class="agent-activity-body">${content}</div></details>`;
+ const reviewed=task.id===globalThis.AgentUi?.state?.learnedTask;
+ const additions=reviewed?[]:skillImprovement(task);
+ const learnLabel=additions.length?tr('建议更新技能','Review skill improvements')+' · '+additions.length:t('保存为技能');
+ const learn=!reviewed&&canLearn(task)?`<button type="button" class="text-button" ${additions.length?'data-skill-upgrade':''} data-save-task-skill="${esc(task.id)}">${svg('bookmark')}${esc(learnLabel)}</button>`:'';
+ return `<section class="agent-mission kok-work" data-task="${esc(task.id)}" data-review="${invalid?'invalid':'current'}" aria-label="${t('任务计划与核对')}">
+ <header class="work-head">${horizon}<div><small>kok / ${task.running?pending.length?'REVIEW':'WORKING':invalid?'RECHECK':task.status==='completed'?'DONE':task.status==='failed'?'FAILED':task.status==='partial'?'PARTIAL':task.status==='needs_input'?'INPUT':'PAUSED'}${task.planRevision?' · r'+Number(task.planRevision):''}</small>
+ <strong data-user-content>${esc(title)}</strong></div>${plan.length&&!stale?progressMark(done,plan.length):''}
+ ${task.running&&pending.length?jump(pending[0],tr('查看改动','Review')+' · '+pending.length+' ↓','work-review'):learn}</header>
+ <div class="work-switch">${plan.length?tab('plan',tr('计划','Plan'),done+' / '+plan.length,planView,task.running&&!pending.length):''}
+ ${calls.length?tab('tools',tr('工具','Tools'),calls.length,toolsView):''}
+ ${tab('activity',tr('核对','Checks'),count||'·',checks)}${files.size?tab('outputs',tr('成果','Files'),files.size,outputs):''}</div></section>`;
+}
 export const AgentOperations={
- view(task){
-  if(!task)return '<div class="agent-mission" hidden></div>';
-  const plan=task.plan||[],verification=task.verification,stale=plan.length&&task.planCurrent===false,done=stale?0:plan.filter(p=>p.status==='done').length,metrics=task.metrics||[];
-  const invalid=!!task.reviewInvalidation&&!verification,legacy=task.options?.kernelVersion<3&&!verification;
-  const status=invalid?'核对已失效':legacy?'旧任务未启用结果核对':task.status==='limited'?'请求上限已到，尚未完成核对':verification?.status==='partial'?'部分完成':verification?.status==='needs_input'?'需要补充信息':verification?.level==='evidence_checked'?'工具依据已核对':verification?.level==='model_only'?'模型已自检，未使用资料证据':'等待任务核对';
-  const evidence=new Set((verification?.checks||[]).flatMap(c=>c.evidence||[])).size,checked=(verification?.checks||[]).filter(c=>c.evidence?.length).length;
-  const pending=task.calls?.some(call=>call.status==='pending'),active=plan.find(step=>step.status==='in_progress'),outcome=invalid?status:({completed:'已完成',partial:'部分完成',needs_input:'需要补充信息',failed:'执行失败',stopped:'任务已停止',cancelled:'任务已停止'})[task.status]||status,label=task.running?(pending?t('等待确认'):active?.title||t(task.phase||'执行中')):t(outcome);
-  return `<section class="agent-mission" data-review="${invalid?'invalid':'current'}" aria-label="${t('任务计划与核对')}"><details data-agent-disclosure="activity"><summary class="agent-activity-summary"><span class="agent-step-dot" data-state="${pending?'pending':task.running?'running':invalid?'failed':'done'}" aria-hidden="true"></span><span data-user-content>${esc(label)}</span>${plan.length?`<small>${stale?'—':done} / ${plan.length}</small>`:''}${svg('chevron')}</summary><div class="agent-activity-body"><header><span class="agent-mission-status">${esc(t(status))}</span><button type="button" class="text-button" data-agent-trace="${task.id}">${t('执行追踪')}</button></header>${task.contextCheckpoint?`<button type="button" class="text-button agent-context-checkpoint" data-agent-context-checkpoint="${task.id}">${t('上下文检查点')} · ${t(task.contextCheckpoint.current?'当前有效':'已失效')}</button>`:''}${stale?`<p class="agent-plan-stale" role="status">${t('旧计划已失效，请重新规划。')}</p>`:''}${plan.length?`<details data-agent-disclosure="plan" open><summary>${t(stale?'旧计划':'任务计划')}</summary><ol class="agent-plan">${plan.map(step=>`<li data-plan-status="${stale?'stale':esc(step.status)}"><span class="agent-plan-dot" aria-label="${esc(t(stale?'已失效':({pending:'待执行',in_progress:'执行中',done:'已完成',blocked:'受阻'})[step.status]||'待执行'))}"></span><span data-user-content>${esc(step.title)}</span><small>${stale?t('已失效'):step.kind==='reasoning'?t('模型判断'):step.evidence?.length||''}</small></li>`).join('')}</ol></details>`:''}${verification?`<p class="agent-verification-summary" data-user-content>${esc(verification.summary)}</p>`:''}<footer><small title="${t('中英文 token 估算；服务商实际用量用于校正，费用预检另计工具定义。')}">${t('资料上下文')} ≈ ${Number(task.contextUpperBound||0).toLocaleString()}</small><small>${t('请求')} ${task.usage.requests} / ${task.options.requestLimit} · ${t('修复')} ${task.usage.repairs} · ${t('重试')} ${metrics.filter(r=>r.attempt>1).length}</small>${verification?.checks?.length?`<small title="${t('仅核对工具回执，内容结论仍由模型判断。')}">${t('依据')} ${evidence} · ${t('有工具依据的核对项')} ${checked} / ${verification.checks.length}</small>`:''}</footer></div></details></section>`;
+ view(task,tools={}){
+  return task?renderWorkspace(task,tools):'<div class="agent-mission" hidden></div>';
  },
  preserve(old,fresh){
-  for(const details of old.querySelectorAll('[data-agent-disclosure]')){const next=fresh.querySelector('[data-agent-disclosure="'+details.dataset.agentDisclosure+'"]');if(next)next.open=details.open;}
-  const active=old.contains(document.activeElement)?document.activeElement:null,disclosure=active?.closest('[data-agent-disclosure]')?.dataset.agentDisclosure;
+  const active=old.contains(document.activeElement)?document.activeElement:null;
+  const section=active?.closest('[data-agent-disclosure]')?.dataset.agentDisclosure;
+  const wasOpen=old.querySelector('[data-agent-disclosure][open]');
+  const keep=old.dataset.task===fresh.dataset.task&&(!fresh.querySelector('.work-review')||old.querySelector('.work-review'));
+  if(keep&&(!fresh.querySelector('.agent-plan')||old.querySelector('.agent-plan')||wasOpen)){
+   for(const panel of fresh.querySelectorAll('[data-agent-disclosure]'))panel.open=panel.dataset.agentDisclosure===wasOpen?.dataset.agentDisclosure;
+  }
+  const top=wasOpen?.querySelector('.agent-activity-body')?.scrollTop;
   old.replaceWith(fresh);
-  if(active?.hasAttribute('data-agent-trace'))fresh.querySelector('[data-agent-trace]')?.focus({preventScroll:true});
-  else if(disclosure)fresh.querySelector('[data-agent-disclosure="'+disclosure+'"]>summary')?.focus({preventScroll:true});
+  const body=fresh.querySelector('[open] .agent-activity-body');
+  if(body&&top)body.scrollTop=top;
+  if(!active)return;
+  const selector=['data-work-jump','data-agent-trace','data-save-task-skill','data-pi-artifact','data-work-project','data-agent-open-item'].find(attr=>active.hasAttribute(attr));
+  const target=selector&&fresh.querySelector('['+selector+'="'+CSS.escape(active.getAttribute(selector))+'"]');
+  (target||fresh.querySelector('[data-agent-disclosure="'+section+'"]>summary'))?.focus({preventScroll:true});
  },
  async result(taskId,eventId){
   const event=await native('agentTaskEvents',{taskId,eventId});

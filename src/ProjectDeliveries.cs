@@ -57,6 +57,7 @@ namespace kok {
                 var project=FindSpaceRecord(projectId);
                 if(project==null||project.kind!="project")return new object[0];
                 var sources=new HashSet<string>(project.artifacts??new List<string>());
+                sources.UnionWith(ArchivedReportArtifacts(project));
                 var rows=new List<object>();
                 foreach(var record in LoadDeliveries()){
                     if(record==null||!sources.Contains(record.sourceId))continue;

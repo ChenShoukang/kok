@@ -19,8 +19,6 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert.equal(await page.locator('#main-nav .nav-group').count(),0,'The rail has no grouped secondary destinations');
   assert.equal(await page.evaluate(()=>document.querySelector('#extra-nav').children.length),0,'The quick-access nav stays empty');
   for(const route of ['video','photo','music','document','book','today','spaces','clips','queries','recipes','review','favorites','recent','downloads','organize','knowledge','history','activity'])assert.equal(await page.locator('#main-nav [data-route="'+route+'"]').count(),0,'Type and tool route '+route+' is not a top-level destination');
-  assert.equal(await page.locator('#private-space-toggle').count(),1,'The private folder keeps its own lock entry');
-  assert(await page.locator('#private-space-toggle').isVisible(),'The private lock entry is visible in the rail');
   assert(await page.locator('#settings-button').isVisible(),'Settings stays in the rail');
   await page.waitForFunction(()=>{const active=document.querySelector('.nav-primary .nav-item.active'),indicator=document.querySelector('.nav-indicator');if(!active||!indicator||getComputedStyle(indicator).opacity!=='1')return false;const a=active.getBoundingClientRect(),i=indicator.getBoundingClientRect();return Math.abs(a.x-i.x)<1.5&&Math.abs(a.y-i.y)<1.5&&Math.abs(a.width-i.width)<1.5&&Math.abs(a.height-i.height)<1.5;});
   await shot('agent-default-1440');
@@ -39,7 +37,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert.equal(await page.locator('.works-empty').count(),1,'The empty continue state is rendered');
   assert(await page.locator('.works-empty').isVisible());
   assert.equal(await page.locator('.works-continue [data-work-open]').count(),0);
-  assert(await page.locator('[data-works-new]').first().isVisible(),'The primary create action is visible');
+  assert.equal(await page.locator('[data-works-new]').count(),1,'The empty page provides one new-work action');
+  assert(await page.locator('.works-empty [data-works-new].primary').isVisible(),'The primary create action is visible in the empty state');
   await shot('works-empty');
   await page.locator('[data-works-new]').first().click();
   await page.waitForSelector('#small-dialog[open]');
@@ -171,6 +170,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const videoId=await page.evaluate(async()=>{const id=state.items.find(item=>item.kind==='video').id;await native('update',{id,patch:{progress:.42,opened:new Date().toISOString()}});await refresh();return id;});
   await page.waitForSelector('.library-continue [data-open="'+videoId+'"]');
   assert.match(await page.locator('.library-continue [data-open="'+videoId+'"]').innerText(),/42%/,'The continue row shows progress');
+  assert(await page.evaluate(()=>{
+   const actions=$('.library-actions'),recent=$('.library-continue');
+   return actions.contains($('.library-quick'))&&actions.contains($('.library-collections'))&&actions.getBoundingClientRect().bottom<=recent.getBoundingClientRect().top;
+  }),'Collections and shortcuts stay together above the resume area');
   await shot('library-home');
   await page.locator('[data-filter="music"]').click();
   await page.waitForFunction(()=>state.route==='music');
@@ -188,7 +191,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.locator('[data-library-tools]').click();
   await page.locator('.glass-menu:popover-open').waitFor();
   const toolLabels=await page.locator('.glass-menu [role=menuitem]').evaluateAll(rows=>rows.map(row=>row.textContent.trim()));
-  const toolOrder=['智能整理','视频下载','知识图谱','智能集合','回顾','操作历史','活动','资料检索与备份'];
+  const toolOrder=['智能整理','智能集合','回顾','操作历史','活动','资料检索与备份'];
   for(const label of toolOrder)assert(toolLabels.includes(label),'Library tools menu contains '+label);
   const positions=toolOrder.map(label=>toolLabels.indexOf(label));
   assert(positions.every((position,index)=>position>=0&&(index===0||position>positions[index-1])),'Library tools keep their declared order');
@@ -209,7 +212,6 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const pureLabels=await page.locator('.glass-menu [role=menuitem]').evaluateAll(rows=>rows.map(row=>row.textContent.trim()));
   assert(pureLabels.includes('资料检索与备份'),'Library tools remain reachable in Pure mode');
   assert(!pureLabels.includes('智能整理'),'The Smart-only organizer entry is absent in Pure mode');
-  assert(!pureLabels.includes('视频下载'),'The Smart-only download entry is absent in Pure mode');
   await shot('library-pure');
   await page.keyboard.press('Escape');await page.waitForFunction(()=>!GlassMenu.isOpen);
   await page.evaluate(async()=>{await native('setAppMode',{mode:'smart',acknowledged:true});await refresh();});

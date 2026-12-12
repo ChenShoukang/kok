@@ -1,6 +1,6 @@
 {
   "name": "kok-research-runtime",
-  "version": "0.16.3",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "description": "Typed general-purpose Agent runtime and native capability port for kok",
@@ -20,6 +20,8 @@
     "@langchain/openai": "1.8.4",
     "deepagents": "1.16.4",
     "esbuild": "0.28.2",
+    "fuse.js": "7.1.0",
+    "js-tiktoken": "1.0.21",
     "langchain": "1.6.5",
     "zod": "4.6.7"
   },

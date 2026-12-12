@@ -30,7 +30,7 @@ public static class FixtureSaveDialog {
  public static bool Save(IntPtr dialog,string destination) {
   IntPtr field=IntPtr.Zero,save=IntPtr.Zero;
   EnumChildWindows(dialog,(window,data)=>{var name=new StringBuilder(256);GetClassName(window,name,256);int id=GetDlgCtrlID(window);
-   if(name.ToString()=="Edit"&&(id==1152||(id==1001&&field==IntPtr.Zero)))field=window;
+   if(name.ToString()=="Edit"&&(id==1152||((id==1001||id==1148)&&field==IntPtr.Zero)))field=window;
    if(name.ToString()=="Button"&&id==1)save=window;
    return true;
   },IntPtr.Zero);

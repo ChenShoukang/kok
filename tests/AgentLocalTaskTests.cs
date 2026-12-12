@@ -156,11 +156,5 @@ static class AgentLocalTaskTests {
         bool pure=false;try{call("统计视频数量","all",null);}catch(InvalidOperationException error){pure=error.Message.Contains("纯净模式");}
         check(pure,"Pure mode keeps the existing localized AI-mode error for agentLocalPlan");
         lib.SetAppMode("smart",true);
-        string privateRoot=Path.Combine(root,"private");
-        using(var vault=VaultSession.Create(privateRoot,"OnlyForLocalFixture928!")){
-            var secret=new Library(privateRoot,vault);
-            var privateContext=new ModuleContext(secret,null,new ModulePolicy(secret),null,CancellationToken.None,null,new Operations(secret,null),null);
-            check(Rejects(()=>registry.Dispatch(privateContext,"agentLocalPlan",Obj(new{goal="统计视频数量",scope=ScopeObj("all")})).GetAwaiter().GetResult()),"a private library keeps rejecting agentLocalPlan before any read");
-        }
     }
 }

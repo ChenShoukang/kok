@@ -322,6 +322,19 @@ const {chromium}=require('./browser.cjs'),Fixture=require('./agent-fixture.cjs')
   // project; agentTaskStart carries projectId plus the project materials as the default scope, the
   // task is a single task in that session, the project artifact appears in the artifact panel, and
   // the project chip survives 新建会话 until it is cleared with ×.
+  const defaultPreference='使用海桥项目的要点式版式。';
+  const openPreference=async()=>{
+   await page.locator('#settings-button').click();
+   await page.locator('#settings-tab-tools').click();
+   await page.locator('[data-delivery-preference] button').click();
+   return page.locator('[data-delivery-preference-form]');
+  };
+  const preferenceForm=await openPreference();
+  await preferenceForm.locator('[name=preference]').fill(defaultPreference);
+  await preferenceForm.locator('[type=submit]').click();
+  await preferenceForm.waitFor({state:'hidden'});
+  await page.evaluate(async()=>{await closeSmall();await refresh();});
+  assert.equal(await page.evaluate(async()=> (await native('library')).settings.projectDeliveryPreference),defaultPreference);
   const projectSeed=await page.evaluate(async({memberId})=>{
    const artifact=await native('createDocument',{name:'项目成果草稿',format:'md',collection:'',text:'# 项目成果\n\nPROJECT_ARTIFACT_TEXT'});
    const id=crypto.randomUUID().replace(/-/g,''),now=new Date().toISOString();
@@ -360,6 +373,7 @@ const {chromium}=require('./browser.cjs'),Fixture=require('./agent-fixture.cjs')
   assert.deepEqual(projectStarts[0].scope,{mode:'selected',ids:[projectSeed.artifactId,itemId],collection:''},'existing project outputs and materials become the default task scope');
   const projectGoalText=requests[projectRequests].messages.map(message=>String(message.content||'')).join('\n');
   assert(projectGoalText.includes('完成重逢故事的终章'),'the host project brief reaches the model request');
+  assert(projectGoalText.includes('保持第一人称')&&!projectGoalText.includes(defaultPreference),'project requirements override the personal default');
   const projectSession=await page.evaluate(()=>AgentUi.state.sessionId);
   const linkedProject=await page.evaluate(async id=>{const data=await native('workspaceState');const project=(data.spaces||[]).find(space=>space.id===id);return project?{sessions:project.sessions,artifacts:project.artifacts}:null;},projectSeed.id);
   assert(linkedProject&&linkedProject.sessions.includes(projectSession),'starting the task links the session into the project');
@@ -381,6 +395,35 @@ const {chromium}=require('./browser.cjs'),Fixture=require('./agent-fixture.cjs')
   await page.waitForFunction(()=>{const chip=document.querySelector('[data-agent-project]');return !chip||chip.hidden;});
   assert.equal(await page.evaluate(()=>AgentUi.state.project),null,'× clears the project chip');
   console.log('PASS: creative project detail continues into one Agent session with projectId and auto project scope, project artifacts are listed, and the chip survives 新建会话 until cleared.');
+
+  const inheritedId=await page.evaluate(memberId=>{
+   const id=uid(),now=new Date().toISOString();
+   const value={id,kind:'project',name:'采用个人偏好的项目',goal:'整理项目简报',requirements:'',status:'active',created:now,updated:now,view:'grid',positions:{},members:[memberId],artifacts:[],sessions:[]};
+   window.__projectSave=native('workspaceSave',{kind:'space',id,value});
+   return id;
+  },itemId);
+  await page.locator('#operation-apply').click();
+  await page.evaluate(async()=>{await window.__projectSave;await refresh();await Warehouse.load();navigate('works');});
+  await page.locator(`[data-project-open="${inheritedId}"]`).click();
+  const inherited=page.locator('[data-project-preference-source=personal]');
+  assert((await inherited.innerText()).includes(defaultPreference));
+  await page.locator(`#project-detail [data-project-continue="${inheritedId}"]`).click();
+  await page.waitForFunction(id=>AgentUi.state.project?.id===id,inheritedId);
+  const inheritedRequest=requests.length;
+  await send('先讨论这个项目简报的组织方式，给我一条建议');
+  await waitFixture(()=>requests.length===inheritedRequest+1,'inherited project preference');
+  assert(requests[inheritedRequest].messages.some(message=>String(message.content||'').includes(defaultPreference)));
+  mode='chat';releaseHeld();await idle();
+  const savedPreference=await openPreference();
+  assert.equal(await savedPreference.locator('[name=preference]').inputValue(),defaultPreference);
+  await savedPreference.locator('[data-preference-clear]').click();
+  await savedPreference.waitFor({state:'hidden'});
+  await page.evaluate(async()=>{await closeSmall();await refresh();});
+  assert.equal(await page.evaluate(async()=> (await native('library')).settings.projectDeliveryPreference),undefined);
+  await page.locator('.agent-project [data-agent-open-project]').click();
+  await page.locator('[data-project-preference-source=none]').waitFor();
+  await page.evaluate(()=>closeSmall());
+  console.log('PASS: the personal preference is saved, inherited by another project, overridden by project requirements, and cleared.');
 
   await page.evaluate(()=>{
    for(let n=0;n<12;n++)AgentUi.state.messages.push({id:uid(),role:'agent',text:'阅读位置测试 '+n+'\n'+('内容段落。\n'.repeat(12))});

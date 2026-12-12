@@ -6,7 +6,8 @@ $count=0
 function Inspect-PublicFile([string]$name,[byte[]]$bytes){
     $script:count++
     $relative=$name.Replace('\','/')
-    if($relative -match '(^|/)(data|private-vault|test-output|node_modules|\.git|speech-components|speech-work)/|(^|/)(ai-settings|speech-settings|library|vault-info)\.json(?:\.|$)|\.(?:vault|sealed|kokvault|dmp|log)$|\.(?:sqlite|sqlite3|db)(?:-wal|-shm|\.bak)?$|(^|/)\.env(?:\.|$)|kok\.[^/]*Tests\.exe$|ffmpeg(?:\.exe)?$|(^|/)whisper-cli\.exe$|(^|/)ggml-[^/]+\.bin$'){$script:issues.Add($relative+' [private or development file]')}
+    $isVendoredImageDependency = ($Archive -or $PackageDirectory) -and $relative -match '^(kok/)?resources/kok/runtime/research/node_modules/(sharp|@img/(colour|sharp-win32-x64)|detect-libc|semver)/(?!.*(?:^|/)node_modules/)'
+    if(($relative -match '(^|/)node_modules/' -and !$isVendoredImageDependency) -or $relative -match '(^|/)(data|private-vault|test-output|\.git|speech-components|speech-work)/|(^|/)(ai-settings|speech-settings|library|vault-info)\.json(?:\.|$)|\.(?:vault|sealed|kokvault|dmp|log)$|\.(?:sqlite|sqlite3|db)(?:-wal|-shm|\.bak)?$|(^|/)\.env(?:\.|$)|kok\.[^/]*Tests\.exe$|ffmpeg(?:\.exe)?$|(^|/)whisper-cli\.exe$|(^|/)ggml-[^/]+\.bin$'){$script:issues.Add($relative+' [private or development file]')}
     $content=[Text.Encoding]::UTF8.GetString($bytes)
     if($content -match '(?<![A-Za-z0-9])sk-(?:proj-|or-v1-)?[A-Za-z0-9_-]{24,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|"protectedKey"\s*:\s*"[A-Za-z0-9+/=]{40,}"'){$script:issues.Add($relative+' [credential pattern]')}
 }

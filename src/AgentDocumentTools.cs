@@ -28,6 +28,7 @@ namespace kok {
   static int UniqueDocumentMatch(string text,string old){int at=text.IndexOf(old,StringComparison.Ordinal);if(at<0)throw new InvalidOperationException("原文片段未找到，请重新读取文档后再修改。");if(text.IndexOf(old,at+1,StringComparison.Ordinal)>=0)throw new InvalidOperationException("原文片段出现多次，请提供更完整的唯一片段。");return at;}
   internal void PrepareAgentDocument(AgentCall call){
    string id=Convert.ToString(call.args["id"]),old=Convert.ToString(call.args["old_text"]),replacement=Convert.ToString(call.args["new_text"]);ManagedDocument(id);var source=DocumentSource(id);
+   if(source.linked)throw new FormatException(SpreadsheetArtifactXml.KeepLinks);
    if(source.recovery)throw new InvalidOperationException("文档有待恢复的修改，请先在编辑器中保存或另存副本。");UniqueDocumentMatch(source.text,old);
    if(source.text.Length-old.Length+replacement.Length>DocumentTextLimit)throw new InvalidDataException("文档超过轻量编辑的大小限制。");
    call.documentSignature=source.signature;call.documentBeforeStamp=AgentCreatedStamp(id);call.beforeText=old;call.afterText=replacement;

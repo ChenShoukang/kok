@@ -16,7 +16,6 @@ namespace kok {
   internal static readonly string[] Names={"workspace_info","search_workspace","read_workspace_file","git_workspace","apply_workspace_patch"};
   static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
   const int MaxBytes=4*1024*1024;
-  internal static bool Coding(string text){return Regex.IsMatch(text??"",@"代码|工作区|仓库|TypeScript|JavaScript|Python|C#|\b(?:coding|code|repository|workspace|bug)\b|\.(?:ts|js|py|cs)\b",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);}
   internal static bool NeedsLibrary(string text){return Regex.IsMatch(text??"",@"资料库|所选资料|所选文档|根据[^。\n]{0,50}(?:资料|报告|文档)|library sources|selected documents",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);}
   static readonly HashSet<string> Excluded=new HashSet<string>(new[]{".git",".svn",".hg","node_modules","dist","build","bin","obj",".venv","venv","__pycache__",".next",".cache"},StringComparer.OrdinalIgnoreCase);
   internal static bool Sensitive(string path){return (path??"").Replace('\\','/').Split('/').Any(part=>Regex.IsMatch(part,@"^(?:\.env(?:\..*)?|\.git|\.aws|\.ssh|\.azure|\.codex|\.npmrc|\.pypirc|credentials(?:\..*)?|secrets?(?:\..*)?|id_rsa|id_ed25519)$|\.(?:pem|pfx|p12|key|kokvault|sealed)$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant));}

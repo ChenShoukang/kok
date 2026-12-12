@@ -29,6 +29,52 @@ test('business: requested delivery of a DOCX report and PPT retains both actual 
  const contract=deriveContract(input('交付一份400-600汉字的DOCX活动报告，以及8页可编辑PPT（含封面）。'));
  assert.equal(contract.RequiresDocument,true);assert.equal(contract.RequiresPresentation,true);assert.equal(contract.RequiredDocumentFormat,'DOCX');assert.equal(contract.RequestedPages,8);assert.equal(contract.MinLength,400);assert.equal(contract.MaxLength,600);
 });
+test('business: a CSV checklist uses spreadsheet tools without demanding a DOCX artifact',()=>{
+ const goal='把所选 XLSX 的预算工作表 B2 改为 35，最后创建报价清单 CSV。';
+ const scenario=input(goal,{environment:{workspace:false,rendering:false,tools:[...names,'read_spreadsheet','edit_spreadsheet','create_spreadsheet','recalculate_sheet'],selectedFormats:['XLSX']}});
+ const plan=planTask(scenario);
+ assert.equal(plan.contract.RequiresDocument,false);
+ assert.equal(plan.contract.RequiresTargetedEdit,false);
+ for(const tool of ['read_spreadsheet','edit_spreadsheet','create_spreadsheet','recalculate_sheet'])assert(plan.tools.includes(tool));
+ assert(!plan.tools.includes('create_document'));
+ assert.equal(deriveContract(input('根据 CSV 生成一份活动报告。')).RequiresDocument,true);
+ assert.equal(deriveContract(input('创建一份 DOCX 报告，同时创建报价清单 CSV。')).RequiresDocument,true);
+});
+test('business: a linked weekly report can read workbook ranges alongside meeting notes', () => {
+ const goal = '根据所选资料生成客户周报 DOCX 和 PPTX。读取所需选区，把关键数字绑定到工作表。';
+ const scenario = input(goal);
+ scenario.environment.selectedFormats = ['XLSX', 'MD'];
+ const linked = deriveContract(scenario);
+ assert.equal(linked.RequiresDocument, true);
+ assert.equal(linked.RequiresPresentation, true);
+ assert.equal(linked.RequiresFullSourceCoverage, false);
+ assert.deepEqual(linked.RequiredSourceIds, scenario.allowed);
+ const explicit = deriveContract({ ...scenario, adjustments: ['完整阅读全部资料后再生成。'] });
+ assert.equal(explicit.RequiresFullSourceCoverage, true);
+ const ordinary = deriveContract({ ...scenario, goal: '根据所选会议纪要和资料生成报告，请说明工作表的来历。' });
+ assert.equal(ordinary.RequiresFullSourceCoverage, true);
+});
+test('business: an attached image project exposes scoped caption edits and supports read-only mode',()=>{
+ const scenario=input('把尺寸 2 的标题向上移动到 14%。',{environment:{workspace:true,rendering:true,imageProject:true,tools:[...names,'read_image_project','edit_image_project'],selectedFormats:['PNG']}});
+ const edit=planTask(scenario);
+ assert.equal(edit.contract.RequiresTargetedEdit,true);
+ assert.deepEqual(edit.tools,['read_image_project','update_plan','finish_task','edit_image_project']);
+ const readonly=planTask({...scenario,approvalPolicy:'read_only'});
+ assert.equal(readonly.contract.RequiresTargetedEdit,false);
+ assert.deepEqual(readonly.tools,['read_image_project','update_plan','finish_task']);
+});
+test('business: caption translation, export-only and read-only video sessions have distinct permissions', () => {
+ const reads = ['read_video_project', 'update_plan', 'finish_task'];
+ const translate = ['translate_video_subtitles', 'apply_video_subtitles'];
+ const output = 'export_video_project';
+ const environment = { videoProject: true, videoTranslation: true, videoExport: true, selectedFormats: ['MP4'],
+  tools: [...names, ...reads, ...translate, output, 'transcribe_video_project', 'edit_video_subtitle'] };
+ const scenario = input('翻译工程字幕并导出外挂 SRT', { environment });
+ assert.deepEqual(planTask(scenario).tools, [...reads, ...translate, output]);
+ assert.deepEqual(planTask({ ...scenario, environment: { ...environment, videoTranslation: false } }).tools, [...reads, output]);
+ assert.deepEqual(planTask({ ...scenario, approvalPolicy: 'read_only' }).tools, reads);
+ assert.deepEqual(planTask({ ...scenario, explicitTools: ['create_document', output] }).tools, [output]);
+});
 test('business: reading existing page counts never demands recreating the presentation',()=>{
  const read=deriveContract(input('完整读完所选DOCX报告和8页PPT的实际正文，检查结构，不新建、不修改文件。'));
  assert.equal(read.RequiresPresentation,false);assert.equal(read.RequiresDocument,false);assert.equal(read.RequiresTargetedEdit,false);
@@ -67,6 +113,12 @@ test('business: document review reports the requested native length unit without
  assert.equal(report.deliveryCheck.unit,'hanzi');assert.equal(report.deliveryCheck.value,485);assert.equal(report.deliveryCheck.withinBounds,true);assert.equal(report.deliveryCheck.formatMatches,true);
  const outside=reviewArtifact({id:'doc',kind:'document',format:'TXT',fileVersion:'v',text:'text',measurements:{hanzi:0,characters:4,words:1},requirement:{minChars:400,maxChars:600,lengthUnit:2,requiredFormat:'DOCX'}});
  assert.equal(outside.deliveryCheck.withinBounds,false);assert.equal(outside.deliveryCheck.formatMatches,false);
+});
+
+test('business: document purpose and audience remain unassessed content requirements after structural checks pass',()=>{
+ const report=reviewArtifact({id:'doc',kind:'document',format:'DOCX',fileVersion:'saved-v2',text:'# 活动决策\n事实待核对。',requirement:{minChars:0,maxChars:0,lengthUnit:1,requiredFormat:'DOCX',purpose:'决定是否启动',audience:'活动负责人'}});
+ assert.deepEqual(report.contentRequirements,{purpose:'决定是否启动',audience:'活动负责人',assessment:'not_assessed'});assert.equal(report.status,'checked');assert.equal(report.fileVersion,'saved-v2');assert.equal(report.visualReviewed,false);
+ assert.equal(reviewArtifact({id:'old',kind:'document',fileVersion:'old-v1',text:'正文'}).contentRequirements.assessment,'not_assessed');
 });
 test('business: PPT review locates actual page/shape defects without treating decoration as text overlap',()=>{
  const shape=(id,x,y,text)=>({id,x,y,w:4,h:1,fontSize:24,rotation:0,kind:'rect',text});

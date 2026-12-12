@@ -10,7 +10,4 @@ namespace kok {
   public List<Job> Snapshot(){return providers.Values.SelectMany(p=>p()).Concat(ManagedSnapshot()).ToList();}
   public void Changed(){notify("job.changed",null);}
  }
- public sealed partial class DownloadManager {
-  public List<Job> JobSnapshot(){lock(gate)return store.jobs.Select(j=>new Job{id="downloads:"+j.id,module="downloads",sourceId=j.id,title=String.IsNullOrWhiteSpace(j.title)?Source(j.url):j.title,state=j.status=="completed"?"done":j.status=="error"?"failed":j.status=="cancelled"?"cancelled":j.status=="paused"?"paused":j.status=="queued"?"queued":"running",done=j.received,total=j.total,unit="bytes",resumable=new[]{"paused","error"}.Contains(j.status),requires=Need.Network|Need.NormalLibrary,detail="downloads"}).ToList();}
- }
 }

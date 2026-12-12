@@ -1,35 +1,5 @@
 [
   {
-    "url": "https://api.nuget.org/v3-flatcontainer/smartreader/0.11.1/smartreader.0.11.1.nupkg",
-    "id": "SmartReader",
-    "version": "0.11.1",
-    "sha256": "6a9f80d3e9e48ea12ee8831fb01a01c0bbf28120535ac7f3b239fd09548f9441",
-    "dllSha256": "4fca67b95c66cdc10d5ed13962cb2e152c4ec6aac84f2404687abc3db68fb402",
-    "license": "Apache-2.0",
-    "project": "https://github.com/strumenta/smartreader",
-    "entry": "lib/netstandard2.0/SmartReader.dll"
-  },
-  {
-    "url": "https://api.nuget.org/v3-flatcontainer/anglesharp/1.5.2/anglesharp.1.5.2.nupkg",
-    "id": "AngleSharp",
-    "version": "1.5.2",
-    "sha256": "f35ac3b67c2f4744835cd3549cf8ab5886bbf36830920465cf515bce6db2c307",
-    "dllSha256": "2b02d1ab12f890891f193c853a79e332fb8a1f128cd55c3b0c231a4eb6b7bfa1",
-    "license": "MIT",
-    "project": "https://github.com/AngleSharp/AngleSharp",
-    "entry": "lib/net462/AngleSharp.dll"
-  },
-  {
-    "url": "https://api.nuget.org/v3-flatcontainer/system.text.encoding.codepages/10.0.10/system.text.encoding.codepages.10.0.10.nupkg",
-    "id": "System.Text.Encoding.CodePages",
-    "version": "10.0.10",
-    "sha256": "03c85f607f2976904d5f1c70f526fe66307917b94fbbc34e4b0e1ffe33a066a7",
-    "dllSha256": "e96a06619c5013d2d0ccdc955db536c0b2d5b52ec7ba143f8b3d6da7f2371e36",
-    "license": "MIT",
-    "project": "https://github.com/dotnet/runtime",
-    "entry": "lib/net462/System.Text.Encoding.CodePages.dll"
-  },
-  {
     "url": "https://api.nuget.org/v3-flatcontainer/ncrontab/3.4.0/ncrontab.3.4.0.nupkg",
     "id": "NCrontab",
     "version": "3.4.0",
@@ -48,5 +18,55 @@
     "license": "MIT",
     "project": "https://github.com/dmitry-brazhenko/SharpToken",
     "entry": "lib/netstandard2.0/SharpToken.dll"
+  },
+  {
+    "url": "https://api.nuget.org/v3-flatcontainer/system.threading.tasks.extensions/4.6.3/system.threading.tasks.extensions.4.6.3.nupkg",
+    "id": "System.Threading.Tasks.Extensions",
+    "version": "4.6.3",
+    "sha256": "1abc92c7517a021ead7e79d0b7f3c70be75bce0fac7cfe3b38e157d32245ff1a",
+    "dllSha256": "af4e13ef418fd89b432de20cd1dfb7fa10a7179c8dd049c9856316e50c5949ca",
+    "license": "MIT",
+    "project": "https://github.com/dotnet/runtime",
+    "entry": "lib/net462/System.Threading.Tasks.Extensions.dll"
+  },
+  {
+    "url": "https://api.nuget.org/v3-flatcontainer/system.buffers/4.6.1/system.buffers.4.6.1.nupkg",
+    "id": "System.Buffers",
+    "version": "4.6.1",
+    "sha256": "b00451e91d016fbec091ad1e361f3a7015e1d91d4047f7e48a74455b2a673d79",
+    "dllSha256": "2d78d770c9cb997199154ae8c018b9f1d1efbc86729f7264dde6dbad2a12cac3",
+    "license": "MIT",
+    "project": "https://github.com/dotnet/runtime",
+    "entry": "lib/net462/System.Buffers.dll"
+  },
+  {
+    "url": "https://api.nuget.org/v3-flatcontainer/system.memory/4.6.3/system.memory.4.6.3.nupkg",
+    "id": "System.Memory",
+    "version": "4.6.3",
+    "sha256": "26078aeb758c9ae985e8bf851f973026061da6a5eb4837204d0c2d2204c72955",
+    "dllSha256": "d5e8e4866f9cfa66f7765660f84b210198893e55335487afe5ebda342c0e913d",
+    "license": "MIT",
+    "project": "https://github.com/dotnet/runtime",
+    "entry": "lib/net462/System.Memory.dll"
+  },
+  {
+    "url": "https://api.nuget.org/v3-flatcontainer/system.runtime.compilerservices.unsafe/6.1.2/system.runtime.compilerservices.unsafe.6.1.2.nupkg",
+    "id": "System.Runtime.CompilerServices.Unsafe",
+    "version": "6.1.2",
+    "sha256": "5f6a7f53af3465f92beb6da873ebe0e496206c313313b98badee4355a6b25937",
+    "dllSha256": "08cbd7278b66f1e68425a82d4b97181a4130d93e3dd91831407aba7212ccdacf",
+    "license": "MIT",
+    "project": "https://github.com/dotnet/runtime",
+    "entry": "lib/net462/System.Runtime.CompilerServices.Unsafe.dll"
+  },
+  {
+    "url": "https://api.nuget.org/v3-flatcontainer/system.numerics.vectors/4.6.1/system.numerics.vectors.4.6.1.nupkg",
+    "id": "System.Numerics.Vectors",
+    "version": "4.6.1",
+    "sha256": "2bc500a86dcb02f2032d6d877f9e2d6e9e4a79080e57239b4198679d4031f2c7",
+    "dllSha256": "20c2fa81b8c70d651099d762954f285fd4f942e63b2d7217c145dab8d4b2f4c9",
+    "license": "MIT",
+    "project": "https://github.com/dotnet/runtime",
+    "entry": "lib/net462/System.Numerics.Vectors.dll"
   }
 ]

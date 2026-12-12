@@ -34,7 +34,7 @@ namespace kok {
             "  --budget 6000|14000|24000|48000|64000   上下文预算（默认 14000）\n"+
             "  --request-limit 1..24     模型请求上限（默认 6）\n"+
             "  --context-tokens 8000..128000   上下文窗口（默认 32000）\n"+
-            "  --protocol auto|tools|json      模型协议（默认 auto）\n"+
+            "  --protocol auto|tools           模型工具调用协议（默认 auto）\n"+
             "  --session <32hex>         指定会话 ID（默认随机；RPC 模式下所有 prompt 复用该会话）\n"+
             "  --title <文本>            会话标题（最多 64 字符）\n"+
             "  --timeout-seconds 1..3600 任务超时后停止并退出 1（默认 300）\n"+
@@ -94,7 +94,7 @@ namespace kok {
                     case "--budget":if(!Take(args,ref i,out value)||!TryInt(value,out options.budget)){error="--budget 需要 6000/14000/24000/48000/64000。";return false;}break;
                     case "--request-limit":if(!Take(args,ref i,out value)||!TryInt(value,out options.requestLimit)){error="--request-limit 需要 1-24 的整数。";return false;}break;
                     case "--context-tokens":if(!Take(args,ref i,out value)||!TryInt(value,out options.contextTokens)){error="--context-tokens 需要 8000-128000 的整数。";return false;}break;
-                    case "--protocol":if(!Take(args,ref i,out value)){error="--protocol 需要 auto|tools|json。";return false;}options.protocol=value.Trim();break;
+                    case "--protocol":if(!Take(args,ref i,out value)){error="--protocol 需要 auto 或 tools。";return false;}options.protocol=value.Trim();break;
                     case "--session":if(!Take(args,ref i,out value)){error="--session 需要 32 位十六进制会话 ID。";return false;}options.sessionId=value.Trim();break;
                     case "--title":if(!Take(args,ref i,out value)){error="--title 需要参数值。";return false;}options.title=value.Trim();break;
                     case "--timeout-seconds":if(!Take(args,ref i,out value)||!TryInt(value,out options.timeoutSeconds)){error="--timeout-seconds 需要 1-3600 的整数。";return false;}break;
@@ -133,7 +133,7 @@ namespace kok {
             if(!new[]{6000,14000,24000,48000,64000}.Contains(options.budget)){error="--budget 需要 6000/14000/24000/48000/64000。";return false;}
             if(options.requestLimit<1||options.requestLimit>AgentRules.MaxRounds){error="--request-limit 需要 1-24。";return false;}
             if(options.contextTokens<8000||options.contextTokens>128000){error="--context-tokens 需要 8000-128000。";return false;}
-            if(!new[]{"auto","tools","json"}.Contains(options.protocol)){error="--protocol 需要 auto、tools 或 json。";return false;}
+            if(!new[]{"auto","tools","json"}.Contains(options.protocol)){error="--protocol 需要 auto 或 tools。";return false;}
             if(options.sessionId!=""&&!AgentJournal.ValidId(options.sessionId)){error="--session 需要 32 位十六进制会话 ID。";return false;}
             if(options.title.Length>AgentSessionStore.MaxTitle){error="--title 最多 64 字符。";return false;}
             if(options.timeoutSeconds<1||options.timeoutSeconds>3600){error="--timeout-seconds 需要 1-3600。";return false;}

@@ -16,6 +16,9 @@ static class AgentVisionTests {
   string big=Path.Combine(root,"big.png");WriteImage(big,3000,2000);
   byte[] encoded=AgentVision.EncodeJpeg(big);
   using(var image=Image.FromStream(new MemoryStream(encoded)))check(image.Width<=AgentVision.MaxDimension&&image.Height<=AgentVision.MaxDimension&&encoded.Length<=AgentVision.MaxEncodedBytes,"vision downscales large images into a bounded JPEG before attaching them");
+  string bmp=Path.Combine(root,"old-scan.bmp");WriteImage(bmp,640,480,ImageFormat.Bmp);
+  using(var data=new MemoryStream(AgentVision.EncodeJpeg(bmp)))using(var image=Image.FromStream(data))
+   check(image.RawFormat.Equals(ImageFormat.Jpeg)&&image.Width==640&&image.Height==480,"Windows bitmap inputs remain readable through the shared JPEG encoder");
   var lib=new Library(Path.Combine(root,"library"));lib.SetAppMode("smart",true);
   var entry=new Entry{id=Guid.NewGuid().ToString("N").Substring(0,32),name="screenshot",path=small,kind="photo",ext=".png",added=DateTime.UtcNow.ToString("o"),size=new FileInfo(small).Length};lib.Db.items.Add(entry);lib.Save();
   var state=new AgentTaskState{id=Guid.NewGuid().ToString("N"),options=new AgentTaskOptions{sessionId=Guid.NewGuid().ToString("N"),goal="Read a screenshot",allowed=new List<string>{entry.id},vision=true}};
@@ -24,9 +27,11 @@ static class AgentVisionTests {
   check(AgentRules.ReadTools.Contains("read_image")&&!AgentRules.WriteTools.Contains("read_image"),"read_image is registered as an automatically running read tool");
   bool rejected=false;try{AgentRules.ValidateAction(new AgentAction{tool="read_image",args=new Dictionary<string,object>{{"id",new string('f',32)}}},id=>false);}catch(FormatException){rejected=true;}check(rejected,"read_image rejects out-of-scope ids before any file read");
   var result=spec.Read(lib,state,call,CancellationToken.None).GetAwaiter().GetResult();
-  check(Convert.ToString(result["imageId"])==entry.id&&result.ContainsKey("imageStamp"),"an enabled vision model records a scoped image receipt without copying image bytes into the journal");
+  check(Convert.ToString(result["imageId"])==entry.id&&result.ContainsKey("imageStamp")&&Convert.ToString(result["imageFrame"]).Length==32&&!Library.Json.Serialize(result).Contains("base64"),"an enabled vision model records a scoped image reference without copying image bytes into the journal");
   var parts=AgentVision.ImageParts(lib,new[]{new AgentCall{id=call.id,tool="read_image",status="done",result=result}});
   check(parts.Count==2&&Library.Json.Serialize(parts).Contains("data:image/jpeg;base64,"),"successful image reads become image_url content parts for the next model request");
+  var legacy=new Dictionary<string,object>{{"imageId",entry.id},{"imageStamp",lib.AgentSourceStamps(new[]{entry.id})[entry.id]}};
+  check(AgentVision.ImageParts(lib,new[]{new AgentCall{id=call.id,tool="read_image",status="done",result=legacy}}).Count==2,"older photo receipts still attach their unchanged source");
   File.SetLastWriteTimeUtc(small,DateTime.UtcNow.AddMinutes(5));
   var staleParts=AgentVision.ImageParts(lib,new[]{new AgentCall{id=call.id,tool="read_image",status="done",result=result}});
   check(staleParts.Count==0,"a changed image file no longer attaches stale visual evidence");
@@ -44,11 +49,16 @@ static class AgentVisionTests {
   bool pageRejected=false;try{AgentRules.ValidateAction(new AgentAction{tool="read_image",args=new Dictionary<string,object>{{"id",pdfEntry.id},{"page",0}}},id=>id==pdfEntry.id);}catch(FormatException){pageRejected=true;}check(pageRejected,"read_image rejects non-positive PDF page numbers before rendering");
   bool mixedRejected=false;try{AgentRules.ValidateAction(new AgentAction{tool="read_image",args=new Dictionary<string,object>{{"id",pdfEntry.id},{"page",1},{"time",3}}},id=>id==pdfEntry.id);}catch(FormatException){mixedRejected=true;}check(mixedRejected,"read_image rejects asking for a PDF page and a video frame at the same time");
   var pdfResult=spec.Read(lib,pdfState,pdfCall,CancellationToken.None).GetAwaiter().GetResult();
-  check(Convert.ToString(pdfResult["imageKind"])=="pdf"&&Convert.ToInt32(pdfResult["imagePage"])==1&&Convert.ToString(pdfResult["imageFrame"]).Length==32,"read_image rasterizes one bounded PDF page with the vendored PDFium renderer");
+  check(Convert.ToString(pdfResult["imageKind"])=="pdf"&&Convert.ToInt32(pdfResult["imagePage"])==1&&Convert.ToString(pdfResult["imageFrame"]).Length==32&&!pdfResult.ContainsKey("imageTime"),"read_image rasterizes and references the requested PDF page");
   byte[] sealedFrame=File.ReadAllBytes(Path.Combine(lib.DataDir,"vision-frames",Convert.ToString(pdfResult["imageFrame"])+".sealed"));
   check(sealedFrame.Length>2&&sealedFrame[0]!=0xFF&&sealedFrame[1]!=0xD8,"rendered PDF frames are stored as DPAPI-encrypted cache files, not loose JPEGs");
   var pdfParts=AgentVision.ImageParts(lib,new[]{new AgentCall{id=pdfCall.id,tool="read_image",status="done",result=pdfResult}});
   check(pdfParts.Count==2&&Library.Json.Serialize(pdfParts).Contains("data:image/jpeg;base64,")&&!Library.Json.Serialize(pdfResult).Contains("base64"),"PDF frames become image_url content parts without copying frame bytes into the task journal");
+  var legacyPdf=new Dictionary<string,object>(pdfResult){["imageStamp"]=lib.AgentSourceStamps(new[]{pdfEntry.id})[pdfEntry.id]};
+  var rebuilt=AgentVision.Attachments(lib,new[]{new AgentCall{id=pdfCall.id,tool="read_image",status="done",result=legacyPdf}},CancellationToken.None);
+  check(rebuilt.Count==1,"older PDF receipts reread their unchanged page with the corrected renderer");
+  if(rebuilt.Count==1)using(var data=new MemoryStream(Convert.FromBase64String(rebuilt[0].jpeg)))using(var image=Image.FromStream(data))
+   check(image.Width==600&&image.Height==400,"rendered PDF width and height match the native page dimensions");
   File.SetLastWriteTimeUtc(pdfPath,DateTime.UtcNow.AddMinutes(6));
   var stalePdf=AgentVision.ImageParts(lib,new[]{new AgentCall{id=pdfCall.id,tool="read_image",status="done",result=pdfResult}});
   check(stalePdf.Count==0,"a changed PDF no longer attaches its cached page frame");
@@ -58,7 +68,7 @@ static class AgentVisionTests {
   var videoEntry=new Entry{id=Guid.NewGuid().ToString("N").Substring(0,32),name="clip",path=videoPath,kind="video",ext=".mp4",added=DateTime.UtcNow.ToString("o"),size=new FileInfo(videoPath).Length};lib.Db.items.Add(videoEntry);lib.Save();
   var videoState=new AgentTaskState{id=Guid.NewGuid().ToString("N"),options=new AgentTaskOptions{sessionId=Guid.NewGuid().ToString("N"),goal="Read a video frame",allowed=new List<string>{videoEntry.id},vision=true}};
   try{
-   VideoFrame.ExtractOverride=(path,seconds,token)=>{using(var bitmap=new Bitmap(320,180))using(var graphics=Graphics.FromImage(bitmap)){graphics.Clear(Color.White);using(var font=new Font("Arial",20))graphics.DrawString("KOK FRAME "+seconds,font,Brushes.Black,10,70);return AgentVision.EncodeImageJpeg(bitmap);}};
+   VideoFrame.ExtractOverride=(path,seconds,token)=>{using(var bitmap=new Bitmap(320,180))using(var graphics=Graphics.FromImage(bitmap))using(var stream=new MemoryStream()){graphics.Clear(Color.White);using(var font=new Font("Arial",20))graphics.DrawString("KOK FRAME "+seconds,font,Brushes.Black,10,70);bitmap.Save(stream,ImageFormat.Jpeg);return stream.ToArray();}};
    var videoResult=spec.Read(lib,videoState,new AgentCall{id=Guid.NewGuid().ToString("N"),tool="read_image",args=new Dictionary<string,object>{{"id",videoEntry.id},{"time",7}}},CancellationToken.None).GetAwaiter().GetResult();
    check(Convert.ToString(videoResult["imageKind"])=="video"&&Convert.ToInt32(videoResult["imageTime"])==7&&Convert.ToString(videoResult["imageFrame"]).Length==32,"read_image extracts one video frame at the requested timestamp and caches it like a PDF page");
    var videoParts=AgentVision.ImageParts(lib,new[]{new AgentCall{id=Guid.NewGuid().ToString("N"),tool="read_image",status="done",result=videoResult}});
@@ -83,7 +93,7 @@ static class AgentVisionTests {
   builder.Append("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF");
   return Encoding.ASCII.GetBytes(builder.ToString());
  }
- static void WriteImage(string path,int width,int height){
-  using(var bitmap=new Bitmap(width,height))using(var graphics=Graphics.FromImage(bitmap)){graphics.Clear(Color.White);using(var font=new Font("Arial",Math.Max(8,width/20)))graphics.DrawString("KOK VISION",font,Brushes.Black,10,10);bitmap.Save(path,ImageFormat.Png);}
+ static void WriteImage(string path,int width,int height,ImageFormat format=null){
+  using(var bitmap=new Bitmap(width,height))using(var graphics=Graphics.FromImage(bitmap)){graphics.Clear(Color.White);using(var font=new Font("Arial",Math.Max(8,width/20)))graphics.DrawString("KOK VISION",font,Brushes.Black,10,10);bitmap.Save(path,format??ImageFormat.Png);}
  }
 }

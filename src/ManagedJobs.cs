@@ -16,15 +16,14 @@ namespace kok {
    {"importFolder",new JobRule{title="导入资料",resume=false}},
    {"importSamples",new JobRule{title="导入资料",resume=false}},
    {"translate",new JobRule{title="翻译",cancel="cancelTranslation",resume=true}},
-   {"organizeFiles",new JobRule{title="AI 整理",cancel="cancelOrganization",resume=true}},
-   {"scanSources",new JobRule{title="扫描文件夹",cancel="cancelSourceScan",resume=true}},
    {"generateSubtitles",new JobRule{title="生成字幕",cancel="cancelSpeech",resume=true}},
    {"installSpeech",new JobRule{title="准备语音组件",cancel="cancelSpeech",resume=true}},
+   {"organizeFiles",new JobRule{title="AI 整理",cancel="cancelOrganization",resume=true}},
+   {"scanSources",new JobRule{title="扫描文件夹",cancel="cancelSourceScan",resume=true}},
    {"exportMediaEdit",new JobRule{title="导出媒体",cancel="cancelMediaEdit",resume=false}},
    {"chatWithFile",new JobRule{title="资料问答",cancel="cancelFileChat",resume=false}},
    {"runStudyTask",new JobRule{title="学习任务",cancel="cancelFileChat",resume=false}},
    {"runVisualEdit",new JobRule{title="AI 修改",cancel="cancelFileChat",resume=false}},
-   {"runKnowledgeAnalysis",new JobRule{title="图谱分析",resume=false}},
    {"generateVideoOutline",new JobRule{title="视频大纲",resume=false}},
    {"recipeRun",new JobRule{title="运行配方",resume=true}},
    {"contentIndexBuild",new JobRule{title="Index source content",resume=true}},
@@ -43,7 +42,7 @@ namespace kok {
   public void StopScope(string module=null){lock(gate){bool changed=false;foreach(var row in managed.Where(r=>r.job.state=="running"&&(module==null||r.job.module==module))){row.stopping=true;row.pause=row.job.resumable;CancellationTokenSource token;if(tokens.TryGetValue(row.job.id,out token))token.Cancel();changed=true;}if(changed)try{Persist();}catch(IOException){}}}
   void Persist(){var bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(Library.Json.Serialize(managed)),Encoding.UTF8.GetBytes("kok.jobs.v1"),DataProtectionScope.CurrentUser);string temp=managedFilePath+".tmp";File.WriteAllBytes(temp,bytes);if(File.Exists(managedFilePath))File.Replace(temp,managedFilePath,managedFilePath+".bak");else File.Move(temp,managedFilePath);}
   public List<Job> ManagedSnapshot(){lock(gate){var rows=managed.Select(r=>Library.Json.Deserialize<Job>(Library.Json.Serialize(r.job))).ToList();if(loadProblem!=null)rows.Add(new Job{id="activity-unavailable",module="jobs",title=loadProblem,state="failed",detail="diagnostics",controllable=false,pausable=false});return rows;}}
-  public CancellationToken CurrentToken{get{lock(gate){CancellationTokenSource token;return scope.Value!=null&&tokens.TryGetValue(scope.Value,out token)?token.Token:CancellationToken.None;}}}
+  public CancellationToken CurrentToken{get{lock(gate){CancellationTokenSource token;return scope.Value!=null&&tokens.TryGetValue(scope.Value,out token)?token.Token:inheritedToken.Value;}}}
   public string OperationKey(){if(scope.Value==null)return null;var point=Checkpoint();string step=point.ContainsKey("next")?Convert.ToString(point["next"]):"0";using(var hash=SHA256.Create())return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(scope.Value+"|"+step))).Replace("-","").Substring(0,32).ToLowerInvariant();}
   public void RequestCancellation(string action,Dictionary<string,object> args){lock(gate){foreach(var row in managed.Where(r=>r.job.state=="running"&&!r.stopping&&JobRules.For(r.action).cancel==action)){if(args.ContainsKey("jobId")&&(!row.args.ContainsKey("jobId")||Convert.ToString(row.args["jobId"])!=Convert.ToString(args["jobId"])))continue;row.stopping=true;row.pause=false;CancellationTokenSource token;if(tokens.TryGetValue(row.job.id,out token))token.Cancel();}if(loadProblem==null)try{Persist();}catch(IOException){}}}
   public Dictionary<string,object> Checkpoint(){lock(gate){var row=managed.FirstOrDefault(r=>r.job.id==scope.Value);return row==null?new Dictionary<string,object>():Library.Json.Deserialize<Dictionary<string,object>>(Library.Json.Serialize(row.checkpoint));}}

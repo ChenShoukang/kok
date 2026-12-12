@@ -48,6 +48,7 @@ namespace kok {
         public List<Entry> items = new List<Entry>();
         public Dictionary<string, object> settings = new Dictionary<string, object>();
         public List<string> collections = new List<string>();
+        public List<CollectionLogo> collectionLogos = new List<CollectionLogo>();
         public List<FontAsset> fonts = new List<FontAsset>();
         public List<WatchFolder> watchFolders = new List<WatchFolder>();
         public List<string> ignoredAutoPaths = new List<string>();
@@ -59,10 +60,9 @@ namespace kok {
 
     public partial class Library {
         public readonly string DataDir;
-        readonly VaultSession vault;
         readonly LibraryStore store;
         public string StoragePath {get{return store.FilePath;}}
-        public bool IsPrivate {get{return vault!=null;}}
+        public bool IsPrivate {get{return false;}}
         public Database Db;
         private readonly object gate = new object();
         public static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 64 * 1024 * 1024, RecursionLimit = 100 };
@@ -72,28 +72,25 @@ namespace kok {
         }
         static void AddFormats(string kind, string extensions) { foreach (string x in extensions.Split(' ')) Formats["." + x] = kind; }
         public static string Classify(string path) { string kind; return Formats.TryGetValue(Path.GetExtension(path), out kind) ? kind : null; }
-        public Library(string dataDir,VaultSession privateVault=null) {
-            vault=privateVault;
+        public Library(string dataDir) {
             DataDir = dataDir;
             Directory.CreateDirectory(DataDir);
             Directory.CreateDirectory(Path.Combine(DataDir, "thumbs"));
-            store=new LibraryStore(DataDir,vault);
-            string file = Path.Combine(DataDir, vault==null?"library.json":"library.vault");
+            store=new LibraryStore(DataDir);
+            string file = Path.Combine(DataDir, "library.json");
             bool migrate=false;
-            if(store.Exists&&vault==null) {try{Db=store.Load();}catch(Exception ex){throw new InvalidDataException("资料库校验失败，原数据已保留。",ex);}}
-            else {
-            if (File.Exists(file)) {
-                try { var image=vault==null?null:vault.Unseal(File.ReadAllBytes(file),"library");if(image!=null&&image.Length>16&&Encoding.ASCII.GetString(image,0,15)=="SQLite format 3")Db=store.Load();else {Db=Json.Deserialize<Database>(image==null?File.ReadAllText(file,Encoding.UTF8):Encoding.UTF8.GetString(image));migrate=true;} if (Db == null || Db.items == null || Db.settings == null) throw new InvalidDataException(); }
-                catch (Exception ex) { throw new InvalidDataException(vault==null?"资料库无法读取。原文件已保留，请检查 data/library.json 或 library.json.bak 备份。":"私密资料库校验失败，原数据已保留。", ex); }
-            } else {if(vault!=null&&File.Exists(file+".bak"))throw new InvalidDataException("私密资料库索引缺失，请保留备份并恢复后再试。");Db = new Database();}
-            }
+            if(store.Exists) {try{Db=store.Load();}catch(Exception ex){throw new InvalidDataException("资料库校验失败，原数据已保留。",ex);}}
+            else if (File.Exists(file)) {
+                try { Db=Json.Deserialize<Database>(File.ReadAllText(file,Encoding.UTF8));migrate=true; if (Db == null || Db.items == null || Db.settings == null) throw new InvalidDataException(); }
+                catch (Exception ex) { throw new InvalidDataException("资料库无法读取。原文件已保留，请检查 data/library.json 或 library.json.bak 备份。", ex); }
+            } else {Db = new Database();}
             if(Db.workspace==null)Db.workspace=new WorkspaceState();
+            Db.collectionLogos=(Db.collectionLogos??new List<CollectionLogo>()).Where(logo=>CollectionLogo.Valid(logo)&&Db.collections.Contains(logo.name)).ToList();
             if(migrate){string backup=file+".pre-0.8.1";if(!File.Exists(backup))File.Copy(file,backup,false);}
             if(migrate||!store.Exists)store.Initialize(Db,migrate);
-            if(vault!=null)Db.settings["appMode"]="pure";
-            FinishPrivateMove();foreach(var item in Db.items.Where(x=>x.kind=="video"))item.hasCover=File.Exists(ThumbnailPath(item));RememberItems();
+            foreach(var item in Db.items.Where(x=>x.kind=="video"))item.hasCover=File.Exists(ThumbnailPath(item));RememberItems();
         }
-        public string Snapshot(bool includeOperations=true) { lock(gate) return includeOperations?Json.Serialize(new{Db.version,Db.items,Db.workspace,operations=store.AllOperations(),Db.settings,Db.collections,Db.fonts,Db.watchFolders,Db.ignoredAutoPaths}):Json.Serialize(new{Db.version,Db.items,Db.settings,Db.collections,Db.fonts,Db.watchFolders,Db.ignoredAutoPaths}); }
+        public string Snapshot(bool includeOperations=true) { lock(gate) return includeOperations?Json.Serialize(new{Db.version,Db.items,Db.workspace,operations=store.AllOperations(),Db.settings,Db.collections,Db.collectionLogos,Db.fonts,Db.watchFolders,Db.ignoredAutoPaths}):Json.Serialize(new{Db.version,Db.items,Db.settings,Db.collections,Db.collectionLogos,Db.fonts,Db.watchFolders,Db.ignoredAutoPaths}); }
         public Entry Find(string id) { lock(gate) return Db.items.FirstOrDefault(x => x.id == id); }
         public void Save(bool recordChanges=true,IEnumerable<string> itemIds=null,IEnumerable<string> operationIds=null,bool workspaceChanges=false) {
             lock(gate) {
@@ -198,10 +195,73 @@ namespace kok {
         }
         static string Limit(string value,int max) { if(value.Length>max)throw new InvalidDataException("内容过长。");return value; }
         public void AddCollection(string name) { name=Limit(name.Trim(),100);if(name=="")throw new InvalidDataException("请输入分类名称。");lock(gate){if(!Db.collections.Contains(name))Db.collections.Add(name);Save();} }
-        public void DeleteCollection(string name) { lock(gate){Db.collections.Remove(name);foreach(var item in Db.items)if(item.collection==name)item.collection="";Save();} }
+        public void DeleteCollection(string name) {
+            lock(gate){
+                var previousCollections=Db.collections.ToList();
+                var previousLogos=Db.collectionLogos.ToList();
+                var members=Db.items.Where(item=>item.collection==name).ToList();
+                Db.collections.Remove(name);
+                Db.collectionLogos.RemoveAll(logo=>logo.name==name);
+                foreach(var item in members)item.collection="";
+                try{Save();}
+                catch{
+                    Db.collections=previousCollections;
+                    Db.collectionLogos=previousLogos;
+                    foreach(var item in members)item.collection=name;
+                    throw;
+                }
+            }
+        }
         static double Clamp(double n,double a,double b) { return double.IsNaN(n) || double.IsInfinity(n) ? a : Math.Max(a,Math.Min(b,n)); }
         public void Remove(string id) { lock(gate) { var item=Find(id); if(item!=null&&!Db.ignoredAutoPaths.Contains(item.path))Db.ignoredAutoPaths.Add(item.path); Db.items.RemoveAll(x=>x.id==id); Save(); } }
-        public void Settings(Dictionary<string,object> value) { lock(gate) { var previousSettings=Db.settings;Db.settings=new Dictionary<string,object>(previousSettings);try{var clean=ValidateReadingAppearance(value);foreach(var pair in value) if(new[]{"theme","readerSize","readerTheme","volume","view","sort","loop","shuffle","fontFamily","videoRate","smartSpeed","uiLanguage","readerToc","videoVolume","readerFollowTheme","videoShortcutsEnabled","videoPlayKey","videoSeekKeys","videoSeekSeconds","videoVolumeKeys","videoDoubleClick","organizeMode"}.Contains(pair.Key)) Db.settings[pair.Key] = pair.Value;foreach(var pair in clean)Db.settings[pair.Key]=pair.Value;object skin;if(value.TryGetValue("skin",out skin)){string look=Convert.ToString(skin);if(look!="classic"&&look!="graphite")throw new InvalidDataException("界面风格无效。");Db.settings["skin"]=look;}object start;if(value.TryGetValue("startPage",out start)){string page=Convert.ToString(start);if(page!="agent"&&page!="overview"&&page!="today")throw new InvalidDataException("启动页无效。");Db.settings["startPage"]=page;}object density;if(value.TryGetValue("viewerDensity",out density)){var modes=Json.Deserialize<Dictionary<string,string>>(Json.Serialize(density));if(modes==null||modes.Count>5||modes.Any(p=>!new[]{"video","photo","music","document","book"}.Contains(p.Key)||!new[]{"work","immersion"}.Contains(p.Value)))throw new InvalidDataException("查看器模式无效。");Db.settings["viewerDensity"]=modes;}Save(false,new string[0],new string[0]);}catch{Db.settings=previousSettings;throw;} } }
+        const string ProjectDeliveryPreferenceKey = "projectDeliveryPreference";
+
+        internal string ProjectDeliveryPreference() {
+            lock (gate) {
+                return Db.settings.TryGetValue(ProjectDeliveryPreferenceKey, out var value) ? value as string ?? "" : "";
+            }
+        }
+
+        public void Settings(Dictionary<string,object> value) {
+            lock (gate) {
+                var previousSettings = Db.settings;
+                Db.settings = new Dictionary<string,object>(previousSettings);
+                try {
+                    var clean = ValidateReadingAppearance(value);
+                    var options = new[]{"theme","readerSize","readerTheme","volume","view","sort","loop","shuffle","fontFamily",
+                        "videoRate","smartSpeed","uiLanguage","readerToc","videoVolume","readerFollowTheme","videoShortcutsEnabled",
+                        "videoPlayKey","videoSeekKeys","videoSeekSeconds","videoVolumeKeys","videoDoubleClick","organizeMode"};
+                    foreach (var pair in value) if (options.Contains(pair.Key)) Db.settings[pair.Key] = pair.Value;
+                    foreach (var pair in clean) Db.settings[pair.Key] = pair.Value;
+                    if (value.TryGetValue("skin", out var skin)) {
+                        string look = Convert.ToString(skin);
+                        if (look != "classic" && look != "graphite") throw new InvalidDataException("界面风格无效。");
+                        Db.settings["skin"] = look;
+                    }
+                    if (value.TryGetValue("startPage", out var start)) {
+                        string page = Convert.ToString(start);
+                        if (page != "agent" && page != "overview" && page != "today") throw new InvalidDataException("启动页无效。");
+                        Db.settings["startPage"] = page;
+                    }
+                    if (value.TryGetValue("viewerDensity", out var density)) {
+                        var modes = Json.Deserialize<Dictionary<string,string>>(Json.Serialize(density));
+                        if (modes == null || modes.Count > 5 || modes.Any(p => !new[]{"video","photo","music","document","book"}.Contains(p.Key)
+                            || !new[]{"work","immersion"}.Contains(p.Value))) throw new InvalidDataException("查看器模式无效。");
+                        Db.settings["viewerDensity"] = modes;
+                    }
+                    if (value.TryGetValue(ProjectDeliveryPreferenceKey, out var preference)) {
+                        if (!(preference is string text) || text.Length > 1000)
+                            throw new InvalidDataException("个人交付偏好最多 1000 字。");
+                        if (String.IsNullOrWhiteSpace(text)) Db.settings.Remove(ProjectDeliveryPreferenceKey);
+                        else Db.settings[ProjectDeliveryPreferenceKey] = text.Trim();
+                    }
+                    Save(false,new string[0],new string[0]);
+                } catch {
+                    Db.settings = previousSettings;
+                    throw;
+                }
+            }
+        }
         public FontAsset ImportFont(string source) {
             var info=new FileInfo(source);if(info.Length>20*1024*1024)throw new InvalidDataException("字体文件不可超过 20 MB。");
             using(var stream=File.OpenRead(source)){byte[] head=new byte[4];if(stream.Read(head,0,4)!=4||!((head[0]==0&&head[1]==1&&head[2]==0&&head[3]==0)||Encoding.ASCII.GetString(head)=="OTTO"))throw new InvalidDataException("请选择有效的 TTF 或 OTF 字体。");}
@@ -209,17 +269,9 @@ namespace kok {
             Directory.CreateDirectory(Path.Combine(DataDir,"fonts"));font.path=Path.Combine(DataDir,"fonts",font.id+Path.GetExtension(source).ToLowerInvariant());File.Copy(source,font.path);
             lock(gate){Db.fonts.Add(font);Save();}return font;
         }
-        public void SaveEditedPhoto(string original,string target,byte[] bytes) {
-            if(Path.GetFullPath(target).Equals(Path.GetFullPath(original),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("请选择新的文件名，以保留原片。");
-            using(var input=new MemoryStream(bytes))using(var image=Image.FromStream(input)) {
-                if(image.Width>8192||image.Height>8192)throw new InvalidDataException("输出图片尺寸过大。");
-                image.Save(target,Path.GetExtension(target).ToLowerInvariant()==".jpg"?System.Drawing.Imaging.ImageFormat.Jpeg:System.Drawing.Imaging.ImageFormat.Png);
-            }
-            Import(new[]{target},null);
-        }
-        public string ThumbnailPath(Entry e) { return Path.Combine(DataDir,"thumbs",e.id + (vault==null?".jpg":".sealed")); }
-        public Stream OpenThumbnail(Entry e){return vault==null?(Stream)File.OpenRead(ThumbnailPath(e)):new MemoryStream(vault.Unseal(File.ReadAllBytes(ThumbnailPath(e)),"thumb/"+e.id),false);}
-        void WriteThumbnail(string file,Entry item,byte[] image){File.WriteAllBytes(file,vault==null?image:vault.Seal(image,"thumb/"+item.id));}
+        public string ThumbnailPath(Entry e) { return Path.Combine(DataDir,"thumbs",e.id + ".jpg"); }
+        public Stream OpenThumbnail(Entry e){return File.OpenRead(ThumbnailPath(e));}
+        void WriteThumbnail(string file,Entry item,byte[] image){File.WriteAllBytes(file,image);}
         public object SaveVideoCover(string id,string encoded) {
             var item=Find(id);if(item==null||item.kind!="video")throw new InvalidDataException("请选择资料库中的视频。");
             const string prefix="data:image/jpeg;base64,";
@@ -313,7 +365,7 @@ namespace kok {
                     var doc=ReadXml(zip.GetEntry("word/document.xml"));
                     book.chapters.Add(new Chapter { title=e.name, text=String.Join("\n\n",doc.Descendants(w+"p").Select(x=>String.Concat(x.Descendants(w+"t").Select(t=>t.Value)))) });
                 }
-            } else if(new[]{".txt",".md",".markdown",".csv",".json",".log",".html",".htm"}.Contains(ext)) {
+            } else if(new[]{".txt",".md",".markdown",".csv",".json",".log",".html",".htm",".srt"}.Contains(ext)) {
                 string text=ReadText(e.path);
                 const int chunk=16000;
                 while(text.Length>0) {

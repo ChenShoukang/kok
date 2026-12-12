@@ -1,9 +1,20 @@
 # kok changelog
 
-## v0.16.3 · Preview
+## v0.17.0 · Preview
+
+- The Windows ZIP launches the Electron desktop app. Projects and library data stay on this computer.
+- Resume recent projects from Agent Home. Weekly reports support spreadsheet links, change review, new editions, prior files and batch undo.
+- Reuse an existing Word or PowerPoint file through cell markers, and adjust worksheet names and ranges before creating an edition.
+- Preview and save a web table or a desktop Excel selection as the source for the next report edition.
+- Image projects support batch work and targeted revisions to poster variants. Video projects support caption translation, segment rendering, SRT export and MP4 with burned-in captions.
+- [Installation and release scope](docs/RELEASE_NOTES.md)
+
+## v0.16.3 · In development, unpublished
+
+- Publication is on hold at the user's request. The main branch disables publishing while the [v0.16 completion checklist](docs/archive/V016_COMPLETION_CHECKLIST.md) is implemented and verified.
 
 - OS01 first batch reuses existing LangChain tools and one Zod schema for optional typed refinements grounded in the latest user message, with independent revisions and no mandatory extra planner round.
-- The host validates quotation/revision/scope/bounds. Model updates cannot relax active delivery, length, section, reading or verification obligations, or change permissions, tools, scope or budgets. Explicit user steering is applied first.
+- Canceling or replacing an active deliverable requires individual confirmation of the host's before-and-after preview. A paused task restores the same proposal. Later refinements respect previously canceled files.
 - Requirements invalidate stale reviews and unstarted proposals while retaining work. A crash between the durable event and tool receipt resumes idempotently. Old tasks keep their feature version; additive event storage is now version 4.
 - Public SDK middleware hides scratch file writes for new tasks; deliverables use native kok writes/read-back. The UI shows the user quotation and current requirements.
 - See [implementation, validation and limits](docs/VALIDATION_0.16.3.md).
@@ -57,7 +68,7 @@
 - Add individually approved background command jobs with durable IDs, local waits, cancellation, actual exit codes and declared output assets. Results are encrypted; interrupted jobs never replay automatically after restart.
 - Show truthful status for all nine capability domains, including music. Engines that are still planned are not advertised as available.
 - Prevent delayed memory refreshes from reopening a closed dialog; wrap command output and show declared output paths in the job view.
-- Add migration, actual process execution, output asset and desktop integration coverage. See [validation and limits](docs/VALIDATION_0.14.0.md) and the [development plan](docs/PROJECT_PLAN_0.14_TO_1.0.md).
+- Add migration, actual process execution, output asset and desktop integration coverage. See [validation and limits](docs/VALIDATION_0.14.0.md) and the [development plan](docs/archive/PROJECT_PLAN_0.14_TO_1.0.md).
 
 ## v0.13.0 · Preview
 

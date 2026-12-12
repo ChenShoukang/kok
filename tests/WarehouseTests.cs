@@ -9,7 +9,38 @@ using kok;
 public static class WarehouseTests {
  static IEnumerable<string> CancelAfterFirst(string first,string second,CancellationTokenSource cancel){yield return first;cancel.Cancel();yield return second;}
  static bool Reject(Action action){try{action();return false;}catch(InvalidOperationException){return true;}catch(InvalidDataException){return true;}}
+ static void CheckResourceSnapshotOrder(string root, Action<bool,string> check) {
+  var lib = new Library(Path.Combine(root, "project-snapshot-order"));
+  var project = new SpaceRecord { id = Guid.NewGuid().ToString("N"), kind = "project", name = "A project", goal = "First draft",
+   members = new List<string> { Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N") } };
+  lib.OperationApply(lib.ProposeResource("space", project.id, Library.Json.Serialize(project)).id);
+  project.goal = "Second draft";
+  var proposal = lib.ProposeResource("space", project.id, Library.Json.Serialize(project));
+  var patch = proposal.resources.Single();
+  Func<string, string> reverseFields = json => "{" + String.Join(",", Library.Json.Deserialize<Dictionary<string,object>>(json)
+   .Reverse().Select(pair => Library.Json.Serialize(pair.Key) + ":" + Library.Json.Serialize(pair.Value))) + "}";
+  string previous = patch.before;
+  patch.before = reverseFields(previous);
+  patch.after = reverseFields(patch.after);
+  check(patch.before != previous, "the persisted snapshot fixture has a different property order");
+  lib.Save(false, new string[0], new[] { proposal.id });
+  lib = new Library(lib.DataDir);
+  lib.OperationApply(proposal.id);
+  check(lib.Db.workspace.spaces.Single().goal == "Second draft", "an older project snapshot with reordered properties can be applied after reopening");
+
+  var current = lib.Db.workspace.spaces.Single();
+  current.members.Reverse();
+  check(Reject(() => lib.OperationUndo(proposal.id)) && current.members[0] == project.members[1], "changing project member order still blocks a stale undo");
+  current.members.Reverse();
+  current.goal = "Concurrent edit";
+  check(Reject(() => lib.OperationUndo(proposal.id)) && current.goal == "Concurrent edit", "changing the goal still blocks undo and preserves the edit");
+  current.goal = "Second draft";
+  lib.OperationUndo(proposal.id);
+  var restored = new Library(lib.DataDir).Db.workspace.spaces.Single();
+  check(restored.goal == "First draft" && restored.members.SequenceEqual(project.members), "undo restores project values and member order across different JSON property orders");
+ }
  public static void Run(string root,Action<bool,string> check){
+  CheckResourceSnapshotOrder(root, check);
   Directory.CreateDirectory(root);string source=Path.Combine(root,"original.md");File.WriteAllText(source,"# 中文测试\n\n模块化仓库支持全文检索。",new UTF8Encoding(false));
   string data=Path.Combine(root,"data");Directory.CreateDirectory(data);var entry=new Entry{id=Guid.NewGuid().ToString("N"),name="原始资料",kind="document",ext="MD",path=source,notes="迁移的想法"};var old=new Database{items=new List<Entry>{entry}};string original=Library.Json.Serialize(old);File.WriteAllText(Path.Combine(data,"library.json"),original,new UTF8Encoding(false));
   var lib=new Library(data);check(File.ReadAllText(Path.Combine(data,"library.json"))==original&&File.ReadAllText(Path.Combine(data,"library.json.pre-0.8.1"))==original,"SQLite migration preserves both the original JSON and an exact named backup");
@@ -27,13 +58,12 @@ public static class WarehouseTests {
   string jobsDir=Path.Combine(root,"jobs");Directory.CreateDirectory(jobsDir);var jobs=new Jobs(jobsDir,null);var context=new ModuleContext(lib,null,new ModulePolicy(lib),null,CancellationToken.None,null,new Operations(lib,null),jobs);var started=new TaskCompletionSource<bool>();var spec=new ActionSpec{Name="indexLibrary",Module="workspace",Requires=Need.NormalLibrary,Writes=true,Kind="write",Schema=CapabilitySchema.Obj(),Execute=async(c,a)=>{started.TrySetResult(true);await Task.Delay(5000,c.Jobs.CurrentToken);return true;}};
   var running=jobs.RunAction(context,spec,new Dictionary<string,object>());started.Task.GetAwaiter().GetResult();var job=jobs.Snapshot().Single();jobs.Control(context,job.id,"pause").GetAwaiter().GetResult();try{running.GetAwaiter().GetResult();}catch(OperationCanceledException){}var restored=new Jobs(jobsDir,null);check(restored.Snapshot().Single().state=="paused","managed background work records a durable pause without auto-running on restart");
   int calls=0;var next=new ModuleContext(lib,null,new ModulePolicy(lib),null,CancellationToken.None,null,new Operations(lib,null),restored);var resume=new ActionSpec{Name="indexLibrary",Module="workspace",Requires=Need.NormalLibrary,Writes=true,Kind="write",Schema=CapabilitySchema.Obj(),Execute=(c,a)=>{calls++;return Task.FromResult((object)true);}};next.Invoke=(name,args)=>restored.RunAction(next,resume,args);restored.Control(next,job.id,"resume").GetAwaiter().GetResult();check(calls==1&&restored.Snapshot().Single().state=="done","explicit resume reuses the managed job and runs exactly once");
-  var linked=lib.CreateDocument("链接目标","md","","Target text");lib.Update(entry.id,new Dictionary<string,object>{{"notes","[["+linked.id+"]]"}});var graph=lib.BuildKnowledgeIndex();var relations=lib.RelatedLinks(linked.id);check(graph.links.Any(l=>l.source==entry.id&&l.target==linked.id)&&relations.Any(l=>l.source==entry.id&&l.target==linked.id),"graph and backlinks read the same durable relationship rows");lib.Update(entry.id,new Dictionary<string,object>{{"notes","Unlinked"}});check(!lib.RelatedLinks(linked.id).Any(l=>l.source==entry.id&&l.kind=="link"),"removing a note link refreshes the persisted backlink without leaving a stale edge");
+  var linked=lib.CreateDocument("链接目标","md","","Target text");lib.Update(entry.id,new Dictionary<string,object>{{"notes","[["+linked.id+"]]"}});var relations=lib.RelatedLinks(linked.id);check(relations.Any(l=>l.source==entry.id&&l.target==linked.id),"backlinks read durable relationship rows");lib.Update(entry.id,new Dictionary<string,object>{{"notes","Unlinked"}});check(!lib.RelatedLinks(linked.id).Any(l=>l.source==entry.id&&l.kind=="link"),"removing a note link refreshes the persisted backlink without leaving a stale edge");
   var recipe=new RecipeRecord{id=Guid.NewGuid().ToString("N"),name="Read to note",steps=new List<RecipeStep>{new RecipeStep{capability="documents.read",args=new Dictionary<string,object>{{"id",entry.id}}},new RecipeStep{capability="documents.createDocument",args=new Dictionary<string,object>{{"name","Recipe result"},{"format","md"},{"text","$previous.text"}}}}};var recipeOp=lib.ProposeResource("recipe",recipe.id,Library.Json.Serialize(recipe));lib.OperationApply(recipeOp.id);context.Invoke=(name,args)=>ModuleRegistry.Builtins.Dispatch(context,name,args);var plan=RecipePlans.Preview(context,recipe.id);check(plan.problems.Count==0&&plan.aiCalls==0,"recipe preflight validates every step and identifies a fully local workflow");
   context.Invoke("recipeRun",new Dictionary<string,object>{{"id",recipe.id},{"version",plan.version}}).GetAwaiter().GetResult();var output=lib.Db.items.Last(i=>i.name=="Recipe result");check(File.ReadAllText(output.path).Contains("模块化仓库")&&lib.OperationList().Any(o=>o.createdItemId==output.id&&o.source=="recipe:"+recipe.id),"recipe outputs retain readable source content and join global operation history");
   lib.Update(entry.id,new Dictionary<string,object>{{"notes","Changed since review"}});check(Reject(()=>context.Invoke("recipeRun",new Dictionary<string,object>{{"id",recipe.id},{"version",plan.version}}).GetAwaiter().GetResult())&&lib.Db.items.Count(i=>i.name=="Recipe result")==1,"a source change invalidates a reviewed plan before any additional output is written");
   lib.SetModuleEnabled("documents",false);check(RecipePlans.Preview(context,recipe.id).problems.Count>0,"recipe preflight blocks a disabled module before executing any steps");lib.SetModuleEnabled("documents",true);
   var importData=Path.Combine(root,"cancel-import");var partial=new Library(importData);using(var cancel=new CancellationTokenSource()){try{partial.Import(CancelAfterFirst(source,linked.path,cancel),null,cancel.Token);}catch(OperationCanceledException){}check(new Library(importData).Db.items.Count==1&&File.Exists(source)&&File.Exists(linked.path),"cancelling an import preserves committed entries across restart and never removes either original file");}
-  string privateDir=Path.Combine(root,"private-index");using(var vault=VaultSession.Create(privateDir,"warehouse-index-test-password")){var secured=new Library(privateDir,vault);secured.Import(new[]{source},null);var secret=secured.Db.items.Single();secured.IndexItem(secret,"私密正文检索测试");check(new Library(privateDir,vault).FullTextSearch("正文检索").Contains(secret.id)&&Directory.GetFiles(privateDir,"*",SearchOption.AllDirectories).All(f=>!Encoding.UTF8.GetString(File.ReadAllBytes(f)).Contains("私密正文检索测试"))&&!File.Exists(Path.Combine(privateDir,"library.sqlite")),"private full-text indexing survives reopen inside the encrypted in-memory database without plaintext SQLite files");}
   var searchable=lib.CreateDocument("检索更新","md","","原先正文标记");lib.IndexItem(searchable,"原先正文标记");lib.SaveDocument(searchable.id,"新正文标记",lib.DocumentSource(searchable.id).signature,new Dictionary<string,object>());check(lib.FullTextSearch("新正文标记").Contains(searchable.id)&&!lib.FullTextSearch("原先正文标记").Contains(searchable.id),"saving a managed document updates search atomically and removes the stale body index");
   var subtitleItem=lib.Find(entry.id);subtitleItem.generatedSubtitles=new SubtitleTrack{cues=new List<Cue>{new Cue{start=0,end=1,text="字幕独有检索内容"}}};lib.Save();check(lib.FullTextSearch("字幕独有检索").Contains(subtitleItem.id),"generated subtitle text participates in unified full-text search");
   lib.CacheRecipeSummary("stable-source","Cached result");check(new Library(data).CachedRecipeSummary("stable-source")=="Cached result"&&lib.CachedRecipeSummary("changed-source")==null,"recipe summaries persist under an exact input fingerprint and do not cross changed sources");

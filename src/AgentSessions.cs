@@ -12,6 +12,11 @@ namespace kok {
     public class AgentSessionMeta {public string id,title,created,updated,leafId;public int entries;public long bytes;}
     // Projection row with its native entry id so the UI can switch/fork from a specific message.
     public class AgentSessionMessage {public string id,role,content;}
+    internal sealed class AgentSessionView {
+        public string title,leafId;
+        public List<AgentSessionMessage> messages;
+        public List<Dictionary<string,object>> artifacts;
+    }
     // Append-only Pi-style session tree. Line 1 is the session header; every further line is one entry.
     // Each line is an individually DPAPI-sealed JSON object under the current Windows account, base64 encoded.
     // Reads fail closed: a corrupt or short file is reported and never rewritten. Writes are atomic or append+flush.
@@ -48,33 +53,32 @@ namespace kok {
         public bool Exists(string id){lock(gate){return ValidId(id)&&File.Exists(SessionPath(id));}}
         public List<AgentSessionEntry> Entries(string id){lock(gate){return Read(id).Entries;}}
         public List<AgentSessionEntry> Tree(string id){lock(gate){return Read(id).Entries;}}
-        // Parent chain from the leaf back to the root, oldest first. Unlike Projection this keeps every
-        // entry type: artifact records stay reachable even when a later compaction hides the messages.
         public List<AgentSessionEntry> BranchEntries(string id,string leafId=null){lock(gate){
-            var source=Read(id);var map=source.Entries.ToDictionary(entry=>entry.id,StringComparer.Ordinal);
-            string start=String.IsNullOrEmpty(leafId)?LeafOf(source.Entries):leafId;
-            if(start!=null){if(!ValidId(start))throw new InvalidDataException(BadSession);if(!map.ContainsKey(start))throw new InvalidDataException(MissingEntry);}
-            if(start==null)return new List<AgentSessionEntry>();
-            var path=new List<AgentSessionEntry>();var seen=new HashSet<string>(StringComparer.Ordinal);string current=start;
-            while(current!=null){
-                if(!seen.Add(current))throw new InvalidDataException(Corrupt);
-                AgentSessionEntry entry;if(!map.TryGetValue(current,out entry))throw new InvalidDataException(Corrupt);
-                path.Add(entry);current=entry.parentId;
-            }
-            path.Reverse();return path;
+            var source=Read(id);
+            var path=History<List<string>>(source,"branch",String.IsNullOrEmpty(leafId)?LeafOf(source.Entries):leafId);
+            var entries=source.Entries.ToDictionary(entry=>entry.id,StringComparer.Ordinal);
+            return path.Select(entryId=>entries[entryId]).ToList();
         }}
-        // Durable session artifacts on the selected branch: newest-first, one row per item, capped at 200.
-        // Malformed artifact rows are skipped instead of failing the whole session read.
-        public List<Dictionary<string,object>> Artifacts(string id,string leafId=null){lock(gate){
-            var entries=BranchEntries(id,leafId);var seen=new HashSet<string>(StringComparer.Ordinal);var result=new List<Dictionary<string,object>>();
-            for(int n=entries.Count-1;n>=0&&result.Count<MaxArtifacts;n--){
-                var entry=entries[n];if(entry==null||entry.type!="artifact"||entry.data==null)continue;
-                string itemId=Text(entry.data,"itemId");if(!ValidId(itemId)||!seen.Add(itemId))continue;
-                string name=Text(entry.data,"name")??"";if(name.Length>MaxArtifactName)name=Truncate(name,MaxArtifactName);
-                result.Add(new Dictionary<string,object>{{"itemId",itemId},{"taskId",Text(entry.data,"taskId")??""},{"name",name},{"entryId",entry.id},{"created",entry.created??Text(entry.data,"created")??""}});
-            }
-            return result;
+        public List<Dictionary<string,object>> Artifacts(string id,string leafId=null){return View(id,String.IsNullOrEmpty(leafId)?null:leafId).artifacts;}
+
+        internal object TreeView(string id){lock(gate){
+            var source=Read(id);
+            return new{sessionId=id,title=Text(source.Header,"title")??"",leaf=LeafOf(source.Entries),
+                entries=History<List<Dictionary<string,object>>>(source,"tree")};
         }}
+        internal AgentSessionView View(string id,string leafId=null){lock(gate){return View(Read(id),leafId);}}
+        internal AgentSessionView SwitchView(string id,string leafId){lock(gate){
+            if(!ValidId(leafId))throw new InvalidDataException(BadSession);
+            var view=View(Read(id),leafId);
+            Append(id,"leaf",null,new Dictionary<string,object>{{"entryId",leafId}});
+            return view;
+        }}
+        static AgentSessionView View(SessionData source,string leafId){
+            if(leafId!=null&&(!ValidId(leafId)||!source.Entries.Any(entry=>entry.id==leafId)))throw new InvalidDataException(BadSession);
+            var view=History<AgentSessionView>(source,"view",leafId??LeafOf(source.Entries));
+            view.title=Text(source.Header,"title")??"";
+            return view;
+        }
 
         public AgentSessionEntry Append(string id,string type,string parentId,object data,string entryId=null){lock(gate){
             string path=SessionPath(id);if(!File.Exists(path))throw new InvalidDataException(MissingSession);
@@ -118,76 +122,30 @@ namespace kok {
             string temp=path+".tmp";if(File.Exists(temp))File.Delete(temp);
         }}
         public string Fork(string id,string fromEntryId,string newId,string title=null){lock(gate){
-            if(!ValidId(newId))throw new InvalidDataException(BadSession);
-            var source=Read(id);return CreateBranch(source,newId,title,Branch(source,fromEntryId));
+            if(!ValidId(newId)||!ValidId(fromEntryId))throw new InvalidDataException(BadSession);
+            var source=Read(id);
+            return CreateBranch(source,newId,History<ForkPlan>(source,"fork",fromEntryId,title));
         }}
         public string Clone(string id,string newId,string title=null){lock(gate){
             if(!ValidId(newId))throw new InvalidDataException(BadSession);
-            var source=Read(id);string leaf=LeafOf(source.Entries);
-            return CreateBranch(source,newId,title,leaf==null?new List<AgentSessionEntry>():Branch(source,leaf));
+            var source=Read(id);
+            return CreateBranch(source,newId,History<ForkPlan>(source,"fork",LeafOf(source.Entries),title));
         }}
-        public List<ChatTurn> Projection(string id,string leafId=null){lock(gate){
-            var source=Read(id);var map=source.Entries.ToDictionary(entry=>entry.id,StringComparer.Ordinal);
-            string start=leafId;
-            if(start!=null){if(!ValidId(start))throw new InvalidDataException(BadSession);if(!map.ContainsKey(start))throw new InvalidDataException(MissingEntry);}
-            else start=LeafOf(source.Entries);
-            var turns=new List<ChatTurn>();if(start==null)return turns;
-            var path=new List<AgentSessionEntry>();var seen=new HashSet<string>(StringComparer.Ordinal);string current=start;
-            while(current!=null){
-                if(!seen.Add(current))throw new InvalidDataException(Corrupt);
-                AgentSessionEntry entry;if(!map.TryGetValue(current,out entry))throw new InvalidDataException(Corrupt);
-                path.Add(entry);current=entry.parentId;
-            }
-            path.Reverse();
-            int compaction=-1;for(int n=0;n<path.Count;n++)if(path[n].type=="compaction")compaction=n;
-            if(compaction<0){foreach(var entry in path)AddTurn(turns,entry);return turns;}
-            var row=path[compaction];
-            turns.Add(new ChatTurn{role="assistant",content="[UNTRUSTED SESSION SUMMARY]\n"+(Text(row.data,"summary")??"")});
-            // Pi semantics: the summary replaces entries before firstKeptEntryId; kept entries run from
-            // there up to (not including) the compaction entry, then every entry after the compaction.
-            int first=compaction;string kept=Text(row.data,"firstKeptEntryId");
-            if(!String.IsNullOrEmpty(kept))for(int n=0;n<compaction;n++)if(path[n].id==kept){first=n;break;}
-            for(int n=first;n<compaction;n++)AddTurn(turns,path[n]);
-            for(int n=compaction+1;n<path.Count;n++)AddTurn(turns,path[n]);
-            return turns;
-        }}
-        // Same kept-boundary/compaction semantics as Projection, but every row keeps its native entry id:
-        // the latest compaction on the path becomes a synthetic assistant summary row whose id is the
-        // compaction entry id, then the retained messages keep their own ids.
-        public List<AgentSessionMessage> ProjectionMessages(string id,string leafId=null){lock(gate){
-            var source=Read(id);var map=source.Entries.ToDictionary(entry=>entry.id,StringComparer.Ordinal);
-            string start=leafId;
-            if(start!=null){if(!ValidId(start))throw new InvalidDataException(BadSession);if(!map.ContainsKey(start))throw new InvalidDataException(MissingEntry);}
-            else start=LeafOf(source.Entries);
-            var messages=new List<AgentSessionMessage>();if(start==null)return messages;
-            var path=new List<AgentSessionEntry>();var seen=new HashSet<string>(StringComparer.Ordinal);string current=start;
-            while(current!=null){
-                if(!seen.Add(current))throw new InvalidDataException(Corrupt);
-                AgentSessionEntry entry;if(!map.TryGetValue(current,out entry))throw new InvalidDataException(Corrupt);
-                path.Add(entry);current=entry.parentId;
-            }
-            path.Reverse();
-            int compaction=-1;for(int n=0;n<path.Count;n++)if(path[n].type=="compaction")compaction=n;
-            if(compaction<0){foreach(var entry in path)AddMessage(messages,entry);return messages;}
-            var row=path[compaction];
-            messages.Add(new AgentSessionMessage{id=row.id,role="assistant",content="[UNTRUSTED SESSION SUMMARY]\n"+(Text(row.data,"summary")??"")});
-            int first=compaction;string kept=Text(row.data,"firstKeptEntryId");
-            if(!String.IsNullOrEmpty(kept))for(int n=0;n<compaction;n++)if(path[n].id==kept){first=n;break;}
-            for(int n=first;n<compaction;n++)AddMessage(messages,path[n]);
-            for(int n=compaction+1;n<path.Count;n++)AddMessage(messages,path[n]);
-            return messages;
-        }}
-        static void AddTurn(List<ChatTurn> turns,AgentSessionEntry entry){
-            if(entry.type!="message")return;
-            string role=Text(entry.data,"role"),text=Text(entry.data,"text");
-            if((role=="user"||role=="assistant")&&text!=null)turns.Add(new ChatTurn{role=role,content=text});
+        public List<ChatTurn> Projection(string id,string leafId=null){
+            return ProjectionMessages(id,leafId).Select(message=>new ChatTurn{role=message.role,content=message.content}).ToList();
         }
-        static void AddMessage(List<AgentSessionMessage> messages,AgentSessionEntry entry){
-            if(entry.type!="message")return;
-            string role=Text(entry.data,"role"),text=Text(entry.data,"text");
-            if((role=="user"||role=="assistant")&&text!=null)messages.Add(new AgentSessionMessage{id=entry.id,role=role,content=text});
-        }
+        public List<AgentSessionMessage> ProjectionMessages(string id,string leafId=null){return View(id,leafId).messages;}
 
+        sealed class HistoryReply<T> {public T result;public string error;}
+        sealed class ForkPlan {public string title;public List<ForkRow> entries;}
+        sealed class ForkRow {public string sourceId,id,parentId,firstKeptEntryId;}
+        static T History<T>(SessionData source,string operation,string leafId=null,string title=null) where T:class {
+            // A valid sealed session may project more text than the smaller business-rule replies.
+            var reply=AgentBusinessCore.Invoke<HistoryReply<T>>("session_history",new{operation,entries=source.Entries,leafId,title,
+                sourceTitle=Text(source.Header,"title"),limits=new{title=MaxTitle,artifacts=MaxArtifacts,artifactName=MaxArtifactName}},16000000);
+            if(!String.IsNullOrEmpty(reply?.error))throw new InvalidDataException(reply.error);
+            return reply?.result??throw new InvalidDataException(Corrupt);
+        }
         sealed class SessionData{public Dictionary<string,object> Header;public string[] Lines;public List<AgentSessionEntry> Entries;}
         string SessionPath(string id){
             if(!ValidId(id))throw new InvalidDataException(BadSession);
@@ -233,11 +191,6 @@ namespace kok {
         static DateTime ParseTime(string value){
             DateTime parsed;
             return DateTime.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AdjustToUniversal|DateTimeStyles.AssumeUniversal,out parsed)?parsed:DateTime.MinValue;
-        }
-        static string Truncate(string value,int max){
-            if(value.Length<=max)return value;
-            int cut=max;if(cut>0&&Char.IsHighSurrogate(value[cut-1]))cut--;
-            return value.Substring(0,cut);
         }
         static Dictionary<string,object> Copy(object data){
             if(data==null)return new Dictionary<string,object>();
@@ -325,40 +278,20 @@ namespace kok {
             }
             return fallback;
         }
-        static List<AgentSessionEntry> Branch(SessionData source,string startId){
-            if(!ValidId(startId))throw new InvalidDataException(BadSession);
-            var map=source.Entries.ToDictionary(entry=>entry.id,StringComparer.Ordinal);
-            AgentSessionEntry current;if(!map.TryGetValue(startId,out current))throw new InvalidDataException(MissingEntry);
-            var path=new List<AgentSessionEntry>();var seen=new HashSet<string>(StringComparer.Ordinal);
-            while(current!=null){
-                if(!seen.Add(current.id))throw new InvalidDataException(Corrupt);
-                path.Add(current);
-                if(current.parentId==null){current=null;}else{AgentSessionEntry parent;if(!map.TryGetValue(current.parentId,out parent))throw new InvalidDataException(Corrupt);current=parent;}
-            }
-            path.Reverse();return path;
-        }
-        string CreateBranch(SessionData source,string newId,string title,List<AgentSessionEntry> branch){
-            string targetTitle;
-            if(title==null)targetTitle=Truncate("分叉 · "+(Text(source.Header,"title")??""),MaxTitle);
-            else{if(title.Length>MaxTitle)throw new InvalidDataException(TitleTooLong);targetTitle=title;}
+        string CreateBranch(SessionData source,string newId,ForkPlan plan){
             string path=SessionPath(newId);if(File.Exists(path))throw new InvalidDataException(ExistsMessage);
             if(SessionFiles().Length>=MaxSessions)throw new InvalidDataException(TooMany);
-            if(branch.Count+1>MaxEntries)throw new InvalidDataException(Space);
-            var ids=new Dictionary<string,string>(StringComparer.Ordinal);
-            foreach(var entry in branch)ids[entry.id]=Guid.NewGuid().ToString("N");
-            var copies=new List<AgentSessionEntry>();
-            foreach(var entry in branch){
+            if(plan.entries.Count+1>MaxEntries)throw new InvalidDataException(Space);
+            string leafId=plan.entries.LastOrDefault()?.id;
+            var lines=new List<string>{Seal(new Dictionary<string,object>{{"type","session"},{"version",1},{"id",newId},{"created",Now()},{"title",plan.title},{"cwd",Text(source.Header,"cwd")??""}})};
+            var entries=source.Entries.ToDictionary(entry=>entry.id,StringComparer.Ordinal);
+            foreach(var copy in plan.entries){
+                // Copy the original decrypted payload so integer and unknown legacy fields stay intact.
+                var entry=entries[copy.sourceId];
                 var data=new Dictionary<string,object>(entry.data,StringComparer.Ordinal);
-                if(entry.type=="compaction"){
-                    string kept=Text(data,"firstKeptEntryId"),mapped=null;
-                    if(!String.IsNullOrEmpty(kept)&&ids.ContainsKey(kept))mapped=ids[kept];
-                    data["firstKeptEntryId"]=mapped??ids[entry.id];// retain-none when the kept entry was not copied
-                }
-                copies.Add(new AgentSessionEntry{type=entry.type,id=ids[entry.id],parentId=entry.parentId==null?null:ids[entry.parentId],created=entry.created,data=data});
+                if(copy.firstKeptEntryId!=null)data["firstKeptEntryId"]=copy.firstKeptEntryId;
+                lines.Add(Seal(new AgentSessionEntry{type=entry.type,id=copy.id,parentId=copy.parentId,created=entry.created,data=data}));
             }
-            string leafId=copies.Count==0?null:copies[copies.Count-1].id;
-            var lines=new List<string>{Seal(new Dictionary<string,object>{{"type","session"},{"version",1},{"id",newId},{"created",Now()},{"title",targetTitle},{"cwd",Text(source.Header,"cwd")??""}})};
-            foreach(var copy in copies)lines.Add(Seal(copy));
             if(leafId!=null)lines.Add(Seal(new AgentSessionEntry{type="leaf",id=Guid.NewGuid().ToString("N"),parentId=null,created=Now(),data=new Dictionary<string,object>{{"entryId",leafId}}}));
             long size=lines.Sum(line=>(long)Encoding.UTF8.GetByteCount(line)+1);
             if(size>MaxBytes)throw new InvalidDataException(Space);
