@@ -47,6 +47,9 @@ function videoAgentFixture() {
       assert(!['read_items', 'search_library', 'create_document', 'edit_presentation', 'generate_subtitles'].some(tool => tools.includes(tool)));
       assert(!JSON.stringify(body.messages).includes('recognizedTrack'), 'the full speech-engine result stays in the host journal');
       const action = actions[round++];
+      if (action && actions[round - 2] === null) {
+        assert.match(JSON.stringify(body.messages), /Host execution checkpoint/, 'continue unfinished work after premature finish');
+      }
       const delta = action ? { role: 'assistant', tool_calls: [{ index: 0, id: randomUUID(), type: 'function',
         function: { name: action[0], arguments: JSON.stringify(action[1]) } }] } : { role: 'assistant', content: generation?'已处理工程字幕。':'已处理第 3 条字幕的修改。' };
       const result = { id: randomUUID(), object: 'chat.completion.chunk', model: 'video-project-fixture',
@@ -156,7 +159,7 @@ async function verifyAgentTranscription({ page, modal, model, profile, ids, spee
   await run(replacement);
   const saved = await completed(replacement);
   assert.equal(saved.status, 'completed', JSON.stringify(saved.calls));
-  assert(saved.calls.some(call => call.tool === 'finish_task' && /请先确认识别结果/.test(call.error)), 'the host rejected completion before the track was saved');
+  assert(saved.plan.some(step => step.id === 'apply' && step.evidence.includes(replacement.id)), 'only the approved track proves completion');
   assert(saved.messages.find(row => row.id === replacement.id).result.readBackVerified);
   const updated = structuredClone(unchanged);
   updated.video.subtitles.cues[0].text = '时间线识别样句';
@@ -272,7 +275,7 @@ async function verifyAgentDelivery({ page, modal, model, profile, id, persisted,
     await page.waitForFunction(() => !AgentUi.state.job);
     const task = await page.evaluate(taskId => native('agentTaskRead', { taskId }), exp.taskId);
     assert.equal(task.status, 'completed', JSON.stringify(task.calls));
-    assert(task.calls.some(c => c.tool === 'finish_task' && /请先导出/.test(c.error)), 'completion requires a verified file');
+    assert(task.plan.some(step => step.id === 'verify' && step.evidence.includes(exp.id)), 'completion requires a verified file');
     const receipt = task.messages.find(m => m.id === exp.id).result;
     assert(receipt.readBackVerified && receipt.format === format);
     const open = page.locator('[data-agent-result] [data-agent-open-item="' + receipt.id + '"]');

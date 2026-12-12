@@ -50,7 +50,8 @@ namespace kok {
             var checkpoint=task.researchCheckpoint;
             var input=translations.ResearchConnection();input["type"]="step";input["taskId"]=task.id;
             input["progressFacts"]=ProgressFacts(task);
-            input["hold"]=task.calls.Any(c=>c.steering==task.steerVersion&&(c.status=="undone"||c.status=="skipped"&&!task.SupersededProposal(c)));
+            input["hold"]=task.calls.Any(c=>c.steering==task.steerVersion&&(c.status=="undone"||c.status=="skipped"&&!task.SupersededProposal(c)
+                ||c.tool=="browser_action"&&c.status=="failed"&&c.result!=null&&AgentTaskState.Get<bool>(c.result,"actionApplied")));
             input["contextTokens"]=task.options.contextTokens;input["outputLimit"]=Math.Min(8000,Math.Max(4000,ReserveTokens(task)));
             var spec=AgentContracts.Task(task);var capabilities=AgentContracts.Capabilities(normalLibrary,appDir);
             input["protocolVersion"]=1;input["taskSpec"]=spec;input["assets"]=AgentContracts.Assets(task,normalLibrary);input["capabilities"]=capabilities;
