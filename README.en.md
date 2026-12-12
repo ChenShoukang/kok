@@ -8,7 +8,7 @@ The top level is organized by what you are doing — Agent, My works and Library
 
 [Published releases](https://github.com/ChenShoukang/kok/releases) · [Help center (Chinese)](docs/help/index.md) · [User guide](docs/GUIDE.en.md) · [中文](README.md) · [Supported formats](docs/FORMATS.en.md)
 
-**v0.17.0 is in development.** The candidate includes an Electron desktop app, recurring client reports, multi-size poster projects and resumable caption edits. Publication follows completion of the roadmap scope. [Candidate notes](docs/RELEASE_NOTES.md) · [Roadmap](ROADMAP.en.md) · [Changelog](CHANGELOG.en.md)
+**Current preview: v0.17.0.** Includes the Electron desktop app, unified personal agent workspace, recurring client reports, multi-size poster projects, resumable caption edits and an optional per-user installer script. [Release notes](docs/RELEASE_NOTES.md) · [Roadmap](ROADMAP.en.md) · [Changelog](CHANGELOG.en.md)
 
 ![kok library home with continue-watching rows, using bundled original samples](docs/screenshots/library-en.png)
 
@@ -39,11 +39,11 @@ See the [kok help center (Chinese)](docs/help/index.md) and the [user guide](doc
 
 ## Get started
 
-1. Download the published `kok-0.16.2-win-x64.zip` and its SHA-256 checksum. Extract the full ZIP and run `kok.exe`. [Download v0.16.2](https://github.com/ChenShoukang/kok/releases/tag/v0.16.2)
+1. Download the published `kok-0.17.0-win-x64.zip` and its SHA-256 checksum (optionally with `kok-0.17.0-install.ps1` for per-user Start menu installation). Extract the full ZIP and run `kok.exe`. [Download v0.17.0](https://github.com/ChenShoukang/kok/releases/tag/v0.17.0)
 2. Choose **Pure** or **Smart**. Local essentials work without configuring AI.
 3. Explore the original samples or drop in your own files, then create a Space or save a Clip.
 
-Requires **Windows 10/11 x64 and .NET Framework 4.8**. The v0.16.2 release uses the system WebView2 Runtime. The v0.17.0 candidate ZIP includes Electron and Node.js.
+Requires **Windows 10/11 x64 and .NET Framework 4.8**. The v0.17.0 ZIP includes Electron and Node.js and no longer requires the system WebView2 Runtime.
 
 ## Local by default, AI by choice
 

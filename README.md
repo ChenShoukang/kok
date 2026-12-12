@@ -8,7 +8,7 @@ kok 是 Windows 本地个人 Agent。它能按目标选择工具、核对保存�
 
 [下载已发布版本](https://github.com/ChenShoukang/kok/releases) · [帮助中心](docs/help/index.md) · [使用指南](docs/GUIDE.md) · [English](README.en.md) · [格式支持](docs/FORMATS.md)
 
-**v0.17.0 开发中。** 当前候选已包含 Electron 桌面版、持续更新的客户周报、多尺寸海报工程和可重开的字幕工程。路线图各部分完成后一起发布。[候选说明](docs/RELEASE_NOTES.md) · [路线图](ROADMAP.md) · [版本记录](CHANGELOG.md)
+**当前预览版 v0.17.0。** 已包含 Electron 桌面版、个人 Agent 统一工作区、持续更新的客户周报、多尺寸海报工程、可重开的字幕工程及可选当前用户安装脚本。[发布说明](docs/RELEASE_NOTES.md) · [路线图](ROADMAP.md) · [版本记录](CHANGELOG.md)
 
 ![kok 我的作品，使用内置原创示例](docs/screenshots/works-zh.png)
 
@@ -39,11 +39,11 @@ kok 是 Windows 本地个人 Agent。它能按目标选择工具、核对保存�
 
 ## 开始使用
 
-1. 下载已公开的 `kok-0.16.2-win-x64.zip` 和对应的 SHA-256 校验文件，完整解压后运行 `kok.exe`。[v0.16.2 下载](https://github.com/ChenShoukang/kok/releases/tag/v0.16.2)
+1. 下载已公开的 `kok-0.17.0-win-x64.zip` 和对应的 SHA-256 校验文件（如需开始菜单快捷方式，可一并下载 `kok-0.17.0-install.ps1`），完整解压后运行 `kok.exe`。[v0.17.0 下载](https://github.com/ChenShoukang/kok/releases/tag/v0.17.0)
 2. 首次选择**纯净模式**或**智能模式**；不配置 AI 也能使用本地基础功能。
 3. 从「我的作品」点「用示例试一次」写一份笔记，或在资料库导入自己的文件。
 
-需要 **Windows 10 / 11 x64 和 .NET Framework 4.8**。v0.16.2 需要系统 WebView2 Runtime，v0.17.0 候选包内含 Electron 和 Node.js。[安装与升级](docs/help/getting-started/install.md)
+需要 **Windows 10 / 11 x64 和 .NET Framework 4.8**。v0.17.0 发布包内含 Electron 和 Node.js，不再依赖系统 WebView2 Runtime。[安装与升级](docs/help/getting-started/install.md)
 
 ## 本地使用，AI 由你选择
 

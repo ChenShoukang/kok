@@ -2,7 +2,7 @@
 
 [中文](ROADMAP.md) · English
 
-> Updated 2026-12-12. kok is a **local Windows personal agent designed around how you work and the quality of what you deliver**. Return to your files, projects and deliverables to pick up where you left off. v0.17.0 is a local candidate. Public release follows completion of the remaining roadmap scope and package acceptance. [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
+> Updated 2026-12-12. kok is a **local Windows personal agent designed around how you work and the quality of what you deliver**. Return to your files, projects and deliverables to pick up where you left off. v0.17.0 is now published as a public preview; remaining roadmap scope and polish continue in upcoming updates. [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
 
 ## Current priorities
 

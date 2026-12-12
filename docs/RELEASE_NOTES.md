@@ -1,4 +1,4 @@
-# kok v0.17.0 本地候选
+# kok v0.17.0 Preview
 
 kok 是 Windows 上的个人 Agent。选中一份可编辑文档，试试“核对活动安排，把周六签到改成周日，保留其他内容，改完再检查”。在工作区查看计划、工具记录、核对依据和成果。使用在线模型前请检查服务配置及允许发送的资料范围。
 
@@ -16,7 +16,7 @@ kok 是 Windows 上的个人 Agent。选中一份可编辑文档，试试“核�
 
 从 ZIP 中的 `samples/weekly-report` 开始练习。在 **我的作品 → 新建客户周报** 选第一周表格和纪要，确认 Agent 的首期文件。第二周从 **交付下一期** 换表，样例的预算合计从 30 更新到 55。[周报入门](help/getting-started/first-agent-project.md) · [继续交付和沿用模板](help/works/continue-editing.md)
 
-本地候选包附 SHA-256 校验。路线图各部分完成后一起公开发布。真实用户的两期交付和更广的 Office/WPS 模板兼容性仍在验证清单上。[安装与升级](help/getting-started/install.md) · [后续计划](LONG_TERM_PLAN_0.17_TO_1.0.md)
+本版为公开预览版，附 SHA-256 校验文件与可选当前用户安装脚本，功能和体验仍在持续优化。真实用户的两期交付和更广的 Office/WPS 模板兼容性仍在验证清单上。[安装与升级](help/getting-started/install.md) · [后续计划](LONG_TERM_PLAN_0.17_TO_1.0.md)
 
 ## English
 
@@ -26,4 +26,4 @@ Describe a goal and review the plan, tool receipts, checks and saved files in on
 - Populate linked copies of existing DOCX and PPTX templates using markers like `{{sheet:Sheet1!B4}}`. Adjust worksheet names and ranges when the source changes. The template feature fills text markers. Agent-generated decks can also contain linked editable charts.
 - Bring a table from the paired browser extension or a selected range in Microsoft Excel into the next edition. Review the selection before saving an XLSX with its source details.
 - Reopen poster projects and revise a single size. Edit or translate video captions and export SRT or MP4 with burned-in captions. Video export uses optional FFmpeg and FFprobe. Transcription uses a configured service or local recognizer.
-- Extract the whole Windows x64 ZIP, check its SHA-256, then run `kok.exe`. Electron and Node.js are included. The native helper requires .NET Framework 4.8. Back up your existing library before upgrading and keep the original source paths. [Install and upgrade](help/getting-started/install.md)
+- Extract the whole Windows x64 ZIP, check its SHA-256, then run `kok.exe` (or place `kok-0.17.0-install.ps1` beside the ZIP for optional per-user Start menu installation). Electron and Node.js are included. The native helper requires .NET Framework 4.8. This is a public preview under active refinement; back up your existing library before upgrading and keep the original source paths. [Install and upgrade](help/getting-started/install.md)
