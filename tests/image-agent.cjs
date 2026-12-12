@@ -121,7 +121,8 @@ async function main() {
     assert.deepEqual(modified, project);
     assert.deepEqual(await fs.readFile(source), originalSource);
 
-    await page.locator(`[data-agent-open-image-project="${proposal.id}"]`).click();
+    await page.locator('[data-agent-disclosure="outputs"] > summary').click();
+    await page.locator(`[data-work-project="${proposal.id}"]`).click();
     await field('size').waitFor();
     assert.equal(await field('size').inputValue(), '1');
     assert.equal(await field('titleY1').inputValue(), '14');

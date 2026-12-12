@@ -34,8 +34,13 @@ function renderWorkspace(task,tools){
  <footer><small>${t('请求')} ${task.usage.requests} / ${task.options.requestLimit}</small><small>${t('修复')} ${calls.filter(c=>c.resolved).length} · ${t('重试')} ${(task.metrics||[]).filter(r=>r.attempt>1).length}</small><small>${t('资料上下文')} ≈ ${Number(task.contextUpperBound||0).toLocaleString()}</small></footer>`;
  const outputs=[...files].map(([id,c])=>{
   const item=byId(id),file=messages.get(c.id)?.result;
-  const body=`${svg(item?.ext==='PPTX'?'slide':'document')}<span data-user-content>${esc(item?.name||file?.name||label(c))}</span>`;
-  return item?.ownedDocument&&['MD','TXT','DOCX','PPTX'].includes(item.ext)?`<button type="button" class="work-link work-file" data-pi-artifact="${esc(id)}">${body}<small>${t('预览')} ↗</small></button>`:jump(c,body,'work-file');
+  const image=c.tool==='edit_image_project'&&file?.imageProjectId;
+  const video=['edit_video_subtitle','apply_video_subtitles'].includes(c.tool)&&file?.videoProjectId;
+  const preview=item?.ownedDocument&&['MD','TXT','DOCX','PPTX'].includes(item.ext);
+  const body=`${svg(image?'photo':item?.ext==='PPTX'?'slide':'document')}<span data-user-content>${esc(item?.name||file?.name||label(c))}</span>`;
+  const action=image||video?'data-work-project':preview?'data-pi-artifact':item?'data-agent-open-item':'';
+  if(!action)return jump(c,body+'<small>'+tr('查看记录','Receipt')+' ↓</small>','work-file');
+  return `<button type="button" class="work-link work-file" ${action}="${esc(image||video?c.id:id)}">${body}<small>${t(preview?'预览':image||video?'打开新版':'打开')} ↗</small></button>`;
  }).join('');
  const tab=(id,name,value,content,open=false)=>`<details name="kok-work" data-agent-disclosure="${id}" ${open?'open':''}><summary class="agent-activity-summary">${name}<b>${value}</b>${svg('chevron')}</summary><div class="agent-activity-body">${content}</div></details>`;
  const reviewed=task.id===globalThis.AgentUi?.state?.learnedTask;
@@ -43,7 +48,7 @@ function renderWorkspace(task,tools){
  const learnLabel=additions.length?tr('建议更新技能','Review skill improvements')+' · '+additions.length:t('保存为技能');
  const learn=!reviewed&&canLearn(task)?`<button type="button" class="text-button" ${additions.length?'data-skill-upgrade':''} data-save-task-skill="${esc(task.id)}">${svg('bookmark')}${esc(learnLabel)}</button>`:'';
  return `<section class="agent-mission kok-work" data-task="${esc(task.id)}" data-review="${invalid?'invalid':'current'}" aria-label="${t('任务计划与核对')}">
- <header class="work-head">${horizon}<div><small>kok / ${task.running?pending.length?'REVIEW':'WORKING':invalid?'RECHECK':task.status==='completed'?'DONE':'PAUSED'}</small>
+ <header class="work-head">${horizon}<div><small>kok / ${task.running?pending.length?'REVIEW':'WORKING':invalid?'RECHECK':task.status==='completed'?'DONE':task.status==='failed'?'FAILED':task.status==='partial'?'PARTIAL':task.status==='needs_input'?'INPUT':'PAUSED'}${task.planRevision?' · r'+Number(task.planRevision):''}</small>
  <strong data-user-content>${esc(title)}</strong></div>${plan.length&&!stale?progressMark(done,plan.length):''}
  ${task.running&&pending.length?jump(pending[0],tr('查看改动','Review')+' · '+pending.length+' ↓','work-review'):learn}</header>
  <div class="work-switch">${plan.length?tab('plan',tr('计划','Plan'),done+' / '+plan.length,planView,task.running&&!pending.length):''}
@@ -67,7 +72,7 @@ export const AgentOperations={
   const body=fresh.querySelector('[open] .agent-activity-body');
   if(body&&top)body.scrollTop=top;
   if(!active)return;
-  const selector=['data-work-jump','data-agent-trace','data-save-task-skill','data-pi-artifact'].find(attr=>active.hasAttribute(attr));
+  const selector=['data-work-jump','data-agent-trace','data-save-task-skill','data-pi-artifact','data-work-project','data-agent-open-item'].find(attr=>active.hasAttribute(attr));
   const target=selector&&fresh.querySelector('['+selector+'="'+CSS.escape(active.getAttribute(selector))+'"]');
   (target||fresh.querySelector('[data-agent-disclosure="'+section+'"]>summary'))?.focus({preventScroll:true});
  },

@@ -110,7 +110,6 @@ function approval(command: Extract<Input, { operation: 'approval' }>) {
   }
   if (batch || grant || automatic) {
     if (review.project) return fail('approval', '项目中的修改需要逐项确认。');
-    if (review.planned || review.approvalPolicy === 'each') return fail('approval', '请逐项确认修改。');
     switch (approvalGroup(call)) {
       case 'requirements': return fail('approval', '需求变更需要单独确认。');
       case 'spreadsheet': return fail('approval', '表格修改需要单独确认。');
@@ -118,6 +117,7 @@ function approval(command: Extract<Input, { operation: 'approval' }>) {
       case 'video': return fail('approval', '字幕修改需要单独确认。');
       case 'external': if (batch) return fail('approval', '外部工具需要逐项确认。'); break;
     }
+    if (review.planned || review.approvalPolicy === 'each') return fail('approval', '请逐项确认修改。');
   }
   if (grant && (batch || automatic || !grantEligible(review, call) || !review.foreground)) {
     return fail('approval', '此操作不能授予本任务许可。');

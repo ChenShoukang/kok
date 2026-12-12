@@ -16,7 +16,7 @@ function terms(text){
 
 export function discoverSkill(goal,catalog){
  const request=normal(goal),query=terms(request);
- if(!query.size||/不要|别用|不使用|不用|无需|禁止|不执行|不调用|什么是|有哪些技能|解释一下|查看技能|请列出技能|[?？]$|\b(?:don't|without|never|explain|what is|do not)\b/i.test(request))return null;
+ if(!query.size||/不要|别(?:用|改|动|执行|调用)|不使用|不用|无需|禁止|不执行|不调用|只(?:看|读|解释|预览)|什么是|有哪些技能|解释一下|查看技能|请列出技能|[?？]$|\b(?:don['’]t|without|never|explain|what is|do not|read[ -]only|preview only)\b/i.test(request))return null;
  const ranked=[];
  for(const item of catalog){
   if(item.disabled)continue;

@@ -34,6 +34,18 @@ const operations={
  read_document:['阅读当前文档','Read the current document'],read_spreadsheet:['读取表格并核对数据','Read and check spreadsheet data'],
  inspect_document:['检查文档结构与格式','Inspect document structure and formatting'],inspect_presentation:['检查幻灯片布局和内容','Inspect slide layout and content'],
  read_image:['核对图片中的可见信息','Check visible image details'],recalculate_sheet:['重新计算并核对公式结果','Recalculate and verify formula results'],
+ create_spreadsheet:['按本次数据生成表格并回读','Create a spreadsheet and read back the saved data'],
+ read_image_project:['核对海报的尺寸、图层和文字','Check poster sizes, layers and text'],
+ edit_image_project:['只调整指定尺寸的海报，核对其余版本','Edit only the requested poster size and check the others'],
+ read_video_project:['检查视频时间线与字幕时间码','Check the video timeline and caption timings'],
+ edit_video_subtitle:['定位并修改指定字幕，保留其他片段','Edit the requested caption and preserve other clips'],
+ transcribe_video_project:['识别当前视频的带时间码字幕','Transcribe timed captions from this video'],
+ translate_video_subtitles:['按本次语言要求翻译字幕，保留时间码','Translate captions and preserve timecodes'],
+ apply_video_subtitles:['核对字幕差异，确认后保存','Review caption differences and save after approval'],
+ export_video_project:['核对导出格式，确认后导出并检查文件','Review the format, export after approval and check the file'],
+ open_browser:['确认后打开本次指定的本地页面','Open the selected local page after approval'],
+ browser_action:['重新定位控件，逐项确认页面操作','Locate current controls and confirm each action'],
+ read_browser:['回读页面，核对实际变化','Read the page and verify the result'],
  review_claims:['根据原始资料复核关键结论','Check key claims against the source material'],review_sources:['检查来源覆盖与遗漏','Check source coverage and gaps'],
  replace_document_text:['按本次要求修改文档并保留其余内容','Edit the document as requested, preserving unrelated content'],
  create_document:['根据本次资料创建文档','Create a document from current inputs'],edit_spreadsheet:['更新表格并重新核算','Edit and recalculate the spreadsheet'],
@@ -76,15 +88,18 @@ function draftSkill(task){
   for(const name of names)s=s.replaceAll(name,'…');
   return s.replace(/https?:\/\/\S+|(?:[a-z]:\\|\/)[^\n，。]+|[\w.+-]+@[\w.-]+|[\da-f]{20,}|[「《“"][^」》”"]+[」》”"]|[^\s，。]+\.(?:docx?|md|txt|pptx?|xlsx?|csv|pdf|png|jpg|mp4)|[￥¥$]?\d[\d.,:%/-]*[元年月日]?|(?:星期|周)[一二三四五六日天]/gi,'…').replace(/…+/g,'…').trim().slice(0,80);
  };
- const steps=(task.plan||[]).map(p=>clean(p.title)).filter(Boolean);
- if(!steps.length&&!task.options.personalSkillId){
+ const steps=task.automaticPlan?[]:(task.plan||[]).map(p=>clean(p.title)).filter(Boolean);
+ if(!steps.length&&!task.options.personalSkillId&&!task.automaticPlan){
   const summary=clean(task.options.goal).split(/[。\n!?！？]/)[0].replace(/(?:把|将).{1,48}(?:改成|改为|替换为).*/,'按本次要求替换对应内容');
   if(summary)steps.push(summary);
  }
- const tools=completedTools(task).map(tool=>operations[tool]?tr(...operations[tool]):tool);
+ const used=completedTools(task);
+ const tools=used.map(tool=>operations[tool]?tr(...operations[tool]):tool);
+ const purpose=used.find(tool=>operations[tool]&&/^(?:edit_|create_|replace_|translate_|transcribe_|browser_action|recalculate_|export_)/.test(tool));
+ const title=steps[0]||(purpose&&tr(...operations[purpose]))||tools.at(-1);
  const final=tr('回读本次结果，核对要求，列出未完成项。','Read back results, verify requirements and report gaps.');
  const body=[...new Set([...steps,...tools])].join('\n');
- return {kind:'skill',title:(steps[0]||tools.at(-1)).replace(/[「」\r\n]/g,' ').slice(0,40),text:body.slice(0,699-final.length)+'\n'+final};
+ return {kind:'skill',title:title.split(/[，,]/)[0].replace(/[「」\r\n]/g,' ').slice(0,40),text:body.slice(0,699-final.length)+'\n'+final};
 }
 async function verifiedTask(taskId){
  const task=await native('agentTaskRead',{taskId});

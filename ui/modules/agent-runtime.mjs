@@ -1588,10 +1588,15 @@ document.addEventListener('click',event=>{
  if(t.closest('[data-agent-settings]')){$('#settings-button').click();return;}
  const captionPreview=t.closest('[data-agent-preview-caption]');
  if(captionPreview){const message=agent.messages.find(row=>row.id===captionPreview.dataset.agentPreviewCaption&&row.status==='pending');if(message)previewAgentCaption(message).catch(fail);return;}
- const imageProject=t.closest('[data-agent-open-image-project]');
- if(imageProject){const message=agent.messages.find(row=>row.id===imageProject.dataset.agentOpenImageProject);if(message?.result?.imageProjectId)openSavedImageProject(message.result.imageProjectId,message.args.output).catch(fail);return;}
- const videoProject=t.closest('[data-agent-open-video-project]');
- if(videoProject){const message=agent.messages.find(row=>row.id===videoProject.dataset.agentOpenVideoProject);if(message?.result?.videoProjectId)openSavedVideoProject(message.result.videoProjectId,message.args.cue).catch(fail);return;}
+ const saved=t.closest('[data-work-project],[data-agent-open-image-project],[data-agent-open-video-project]')?.dataset;
+ if(saved){
+  const id=saved.workProject||saved.agentOpenImageProject||saved.agentOpenVideoProject;
+  const message=agent.messages.find(row=>row.id===id),result=message?.result;
+  if(result?.imageProjectId)openSavedImageProject(result.imageProjectId,message.args?.output).catch(fail);
+  else if(result?.videoProjectId)openSavedVideoProject(result.videoProjectId,message.args?.cue).catch(fail);
+  else toast(I18n.text('请重新打开任务。'));
+  return;
+ }
  if(t.closest('[data-agent-run]')){const id=t.closest('[data-agent-run]').dataset.agentRun,grant=document.querySelector(`[data-agent-grant="${id}"]`)?.checked||false;return agentDecide(id,true,false,grant);}
  if(t.closest('[data-agent-dock-run]')){const id=t.closest('[data-agent-dock-run]').dataset.agentDockRun,grant=document.querySelector(`[data-agent-grant="${id}"]`)?.checked||false;return agentDecide(id,true,false,grant);}
  if(t.closest('[data-agent-skip]'))return agentDecide(t.closest('[data-agent-skip]').dataset.agentSkip,false);
