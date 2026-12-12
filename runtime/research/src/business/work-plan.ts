@@ -78,7 +78,7 @@ export function automaticPlan(input: StepInput): Plan['steps'] | undefined {
       if (recalc) add('calculate','重新计算公式','Recalculate formulas',used('recalculate_sheet'));
       if (create) add('create','生成新表格','Create workbook',used('create_spreadsheet'));
       const saved=[...new Map(used('edit_spreadsheet','recalculate_sheet','create_spreadsheet').map(r=>[r.outputId,r])).values()];
-      add('verify','核对已保存的表格','Check saved spreadsheets',saved.every(r=>r.outputId && r.verified && r.current)?saved:[]);
+      add('verify','核对已保存的表格','Check saved spreadsheets',rows.every(r=>r.status==='done') && saved.every(r=>r.outputId && r.verified && r.current)?saved:[]);
       return rows;
     }
   }

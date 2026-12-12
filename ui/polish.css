@@ -385,7 +385,8 @@ body[data-theme=dark] .flat-cover-badge{background:color-mix(in srgb,var(--bg) 8
 .work-check{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-block:8px;overflow-wrap:anywhere}
 .work-check .work-proof{padding:2px 7px;background:var(--surface);color:var(--editorial-accent)}
 .agent-stream [data-agent-card]:focus{outline:2px solid var(--editorial-accent);outline-offset:2px}
-.agent-stream:has(.agent-pending:focus-within)+.agent-review:has(.agent-single-review){display:none}
+/* Keep the approval dock in flow between pointerdown and click. */
+.agent-stream:has(.agent-pending:focus-within)+.agent-review:has(.agent-single-review){visibility:hidden}
 .kok-repair-note,.kok-search-note{padding:5px 2px;color:var(--muted);font-size:12px;line-height:1.6}
 .kok-search-note,.kok-repair-note summary{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap}
 .kok-search-note span{background:var(--kok-panel);color:var(--ink);border-radius:5px;padding:2px 7px}
