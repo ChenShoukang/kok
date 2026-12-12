@@ -10,7 +10,7 @@ export interface PlanningInput {
   requirementsVersion?: number; requirementUpdates?: RequirementUpdate[];
   scope: { mode: string; ids?: string[] }; explicitTools: string[] | null;
   features: { memory: boolean; delegation: boolean; sandbox: boolean; search: boolean; parent: boolean };
-  environment: { workspace: boolean; rendering: boolean; imageProject?: boolean; videoProject?: boolean; videoSubtitleGeneration?: boolean; videoTranslation?: boolean; videoExport?: boolean; projectRevision?: string; tools: string[]; selectedFormats: string[] };
+  environment: { workspace: boolean; rendering: boolean; imageProject?: boolean; videoProject?: boolean; videoSubtitleGeneration?: boolean; videoTranslation?: boolean; videoExport?: boolean; projectRevision?: string; currentProject?: boolean; tools: string[]; selectedFormats: string[] };
   context: { taskId: string; goal: string; domain: string; workspaceId: string; files: string[] };
 }
 export const actions = (text: string): string => text.replace(/(?:不要|请勿|无需|无须|不必|不得|禁止|不再|避免|不用|不需要|不创建|不新建|不新增|不生成|不制作|不输出|不导出|不保存|不做|不写|不改|不修改|不编辑|不渲染|别(?=[做创写用生保改加删动])|\bdo\s+not\b|\bdon['’]t\b|\bnever\b|\bwithout\b|\bno\s+need\s+to\b)[^。！？；;，,\.\r\n]*?(?=而是|但是|但要|instead|\bbut\b|\bhowever\b|[。！？；;，,\.\r\n]|$)/gi, clause => ' '.repeat(clause.length));
@@ -209,13 +209,17 @@ export function planTask(input: PlanningInput) {
   const isDoc = contract.RequiresDocument || doc.test(text) || context.domain === 'document';
   const isEdit = contract.RequiresTargetedEdit || edit.test(text), isRead = /总结|概括|解释|分析|阅读|summar|explain|analy|compare|describe|read/i.test(text);
   const isMedia = /视频|字幕|音频|音乐|图片|照片|截图|video|subtitle|audio|music|image|photo|pdf/i.test(text), isOrganize = /整理|分类|标签|收藏|归档|collection|tag|organize|classify/i.test(text);
-  const readonly = input.intent === 'discuss' || input.approvalPolicy === 'read_only';
+  // A standalone instruction to check only narrows the automatic tool profile even in assist mode.
+  const inspectOnly = /(?:^|[，。；,;.!?！？\n])\s*(?:请)?(?:只检查|仅检查|只读不写|先别改|不要修改|check only|read[- ]only|do not modify)\s*(?:$|[，。；,;.!?！？\n])/i
+    .test(input.adjustments?.at(-1) || input.goal);
+  const readonly = input.intent === 'discuss' || input.approvalPolicy === 'read_only' || inspectOnly;
   const selected = new Set<string>(groups.core); const add = (names: readonly string[]) => names.forEach(name => selected.add(name));
   if (readonly) add(groups.read);
   else { if (isDeck) add(groups.presentation); if (isDoc) add(groups.document); if (isEdit) add(groups.edit); if (isMedia) add(groups.media); if (isOrganize) add(groups.organize); if (!isDeck && !isDoc && !isEdit && !isMedia && !isOrganize) add(isRead ? groups.read : [...groups.document, ...groups.read, 'set_collection', 'add_tags', 'write_note', 'open_item']); }
   if (isDoc) selected.add('inspect_document'); if (isDeck) selected.add('inspect_presentation');
   const pureCode = isCode && !contract.RequiresDocument && !contract.RequiresPresentation && !input.environment.selectedFormats.length && !isDeck && !/资料库|所选资料|所选文档|根据[^。\n]{0,50}(?:资料|报告|文档)/.test(text);
   if (pureCode) { selected.clear(); add(['calculate', 'recall_result', 'update_plan', 'finish_task']); }
+  if (!pureCode && !input.features.parent && (input.scope.mode === 'all' || input.environment.currentProject)) add(['search_projects', 'inspect_project']);
   if (spreadsheet.test(text) || input.environment.selectedFormats.some(format => format === 'XLSX' || format === 'CSV')) {
     selected.add('read_spreadsheet');
     if (!readonly && !contract.ChatOnly) add(['create_spreadsheet', 'edit_spreadsheet', 'recalculate_sheet']);
@@ -254,7 +258,7 @@ export function planTask(input: PlanningInput) {
     if (!readonly && !contract.ChatOnly && editTool) selected.add(editTool);
   }
   let tools = input.explicitTools ? [...new Set(input.explicitTools)] : [...selected];
-  tools = tools.filter(name => input.environment.tools.includes(name) && (!(revision || input.environment.videoProject) || selected.has(name)));
+  tools = tools.filter(name => input.environment.tools.includes(name) && (!(revision || input.environment.videoProject || inspectOnly) || selected.has(name)));
   return { version: 1, language: 'TypeScript', contract, tools, context, coding: pureCode, renderingRequired: renderingRequired([input.goal, ...input.adjustments]) };
 }
 export function renderingRequired(messages: string[]): boolean {

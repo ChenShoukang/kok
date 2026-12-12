@@ -43,7 +43,7 @@ namespace kok {
             internal Dictionary<string,string> sources;
         }
 
-        internal object ProjectArtifactHistory(string projectId, CancellationToken token) {
+        internal object ProjectArtifactHistory(string projectId, CancellationToken token, HashSet<string> allowed = null, bool restricted = false) {
             var project = normalLibrary.FindSpaceRecord(projectId);
             if (project?.kind != "project") throw new InvalidDataException("创作项目不存在。");
             var ids = new HashSet<string>(project.artifacts ?? new List<string>(), StringComparer.Ordinal);
@@ -94,7 +94,8 @@ namespace kok {
             var current = normalLibrary.AgentSourceStamps(records.Values.SelectMany(record => record.sources.Keys));
             return records.Select(pair => new {
                 id = pair.Key, pair.Value.revised,
-                sources = pair.Value.sources.Select(stamp => {
+                sources = pair.Value.sources.Where(stamp => allowed == null || allowed.Contains(stamp.Key) ||
+                    !restricted && normalLibrary.Find(stamp.Key) == null).Select(stamp => {
                     var item = normalLibrary.Find(stamp.Key);
                     bool available = item != null && File.Exists(item.path);
                     string version;

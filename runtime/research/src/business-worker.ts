@@ -7,6 +7,7 @@ import { reviewEvidence } from './business/evidence.ts';
 import { requirementConflict, RequirementValidationError } from './business/requirements.ts';
 import { sessionHistory, SessionHistoryError } from './session-history.ts';
 import { taskControl } from './task-control.ts';
+import { projectLookup } from './business/project-tools.ts';
 
 // Pure, local business rules. No model client, network, user plugins, file IO or secrets are loaded here.
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -19,6 +20,7 @@ lines.once('line', async line => {
     let value: unknown;
     switch (message.operation) {
       case 'plan': value = planTask(message.input as PlanningInput); break;
+      case 'project_lookup': value = projectLookup(message.input); break;
       case 'requirements_update': {
         const { validateRequirementUpdate, isRequirementValidationError } = await import('./business/requirement-schema.ts');
         try {

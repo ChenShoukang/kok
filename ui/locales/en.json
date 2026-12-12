@@ -1,5 +1,11 @@
 {
   "messages": {
+    "查找项目": "Find projects",
+    "检查项目影响": "Check project impact",
+    "受影响的成果": "Affected artifacts",
+    "当前资料范围不允许查询项目。": "Project lookup is unavailable in the current material scope.",
+    "请先在允许的范围内查找项目。": "Find a project within the permitted scope first.",
+    "未找到匹配的项目。": "No matching projects found.",
     "找不到可读的 Excel 工作簿窗口。请在 Excel 打开工作簿并退出编辑或弹窗状态。": "Open a workbook in Excel and exit cell editing or close any dialog, then try again.",
     "请在 Excel 选择一块连续的数据区域。": "Select one contiguous range in Excel.",
     "请选择不超过 500 行、64 列的 Excel 区域。": "Select up to 500 rows and 64 columns in Excel.",

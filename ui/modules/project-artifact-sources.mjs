@@ -1,3 +1,5 @@
+import { affectedArtifacts, sourceChanged } from './project-impact-graph.mjs';
+
 const t = (zh, en) => I18n.language === 'en' ? en : zh;
 export function artifactType(item) {
   if (item.ext === 'KOKIMAGE') return 'image';
@@ -50,35 +52,6 @@ const statusText = status => ({
   unknown: t('版本待核对', 'Version unverified')
 })[status];
 
-const sourceChanged = row => row.status === 'changed' || row.status === 'missing';
-
-function affectedArtifacts(sources) {
-  const dependents = new Map(), paths = new Map();
-  for (const [id, rows] of sources) {
-    if (rows.some(sourceChanged)) paths.set(id, []);
-    for (const source of rows) {
-      if (!sources.has(source.id)) continue;
-      if (!dependents.has(source.id)) dependents.set(source.id, []);
-      dependents.get(source.id).push({ id, source });
-    }
-  }
-  // Iterating the map also visits appended artifacts, in order of distance from a direct change.
-  for (const [id, path] of paths) {
-    for (const dependent of dependents.get(id) || []) {
-      if (!paths.has(dependent.id)) paths.set(dependent.id, [...path, dependent.source]);
-    }
-  }
-  return new Map([...paths.keys()].map(id => {
-    const rows = sources.get(id);
-    const indirect = rows.flatMap(row => {
-      const upstream = paths.get(row.id);
-      if (!upstream || sourceChanged(row) || upstream.some(source => source.id === id)) return [];
-      return [[...upstream, row]];
-    });
-    return [id, { rows, indirect }];
-  }));
-}
-
 function impactPathRows(artifact, paths) {
   return paths.map(path => {
     const names = [...path, artifact].map(source => esc(source.name)).join(' → ');
@@ -95,7 +68,15 @@ function availableSources(rows, indirect = []) {
     .sort((a, b) => priority(b) - priority(a));
 }
 
-async function reviseWithSources(project, artifact, rows, button, indirect = []) {
+export async function prepareArtifactRevision(project, artifact, button, active) {
+  const records = await projectArtifactHistory(project);
+  if (!active()) return;
+  const impact = affectedArtifacts(new Map(records.map(row => [row.id, row.sources]))).get(artifact.id);
+  if (!impact || !availableSources(impact.rows).length) throw Error(I18n.text('资料已变化，请重新预览。'));
+  await reviseWithSources(project, artifact, impact.rows, button, impact.indirect, active);
+}
+
+async function reviseWithSources(project, artifact, rows, button, indirect = [], active = () => panelIsOpen(button)) {
   if (button.disabled || !AgentUi.available()) return;
   if (AgentUi.state.job) { toast(I18n.text('请先停止当前任务。'), true); return; }
   const kind = artifactType(artifact);
@@ -123,9 +104,9 @@ async function reviseWithSources(project, artifact, rows, button, indirect = [])
     const image = kind === 'image' ? await native('imageProjectRead', { id: artifact.id }) : null;
     const required = image ? image.sources.map(row => row.id) : [artifact.id];
     if (required.some(id => !byId(id))) throw Error(t('成果所需的素材不可用。', 'Required artifact sources are unavailable.'));
-    if (!panelIsOpen(button)) return;
+    if (!active()) return;
     const target = { id: artifact.id, name: artifact.name };
-    await closeSmall();
+    if (button.closest('dialog')) await closeSmall();
     await AgentUi.openProject(project.id, { prompt, revision: {
       id: artifact.id, ids: [...required, ...sources.map(row => row.id)],
       imageProject: kind === 'image' ? target : null, videoProject: kind === 'video' ? target : null

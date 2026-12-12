@@ -15,6 +15,7 @@ async function verify() {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   let actions = [];
+  let reply = '已完成活动安排修订。';
   const read = id => ['read_document', { id, max_chars: 2000 }];
   const oldText = '周六签到', nextText = '周日签到';
   const model = input => {
@@ -22,7 +23,7 @@ async function verify() {
     const call = typeof action === 'function' ? action(input) : action;
     if (call && !input.tools.some(tool => tool.function.name === call[0])) errors.push('Missing tool ' + call[0]);
     const delta = call ? { role: 'assistant', tool_calls: [{ index: 0, id: randomUUID(), type: 'function',
-      function: { name: call[0], arguments: JSON.stringify(call[1]) } }] } : { role: 'assistant', content: '已完成活动安排修订。' };
+      function: { name: call[0], arguments: JSON.stringify(call[1]) } }] } : { role: 'assistant', content: reply };
     const chunk = { id: randomUUID(), object: 'chat.completion.chunk', model: 'project-fixture',
       choices: [{ index: 0, delta, finish_reason: call ? 'tool_calls' : 'stop' }],
       usage: { prompt_tokens: 100, completion_tokens: 30 } };
@@ -115,6 +116,43 @@ async function verify() {
           recipe: { kind: 'text', format: 'md', text, columns: 1, fontSize: 17 } });
       }, itemId);
       const targets = [doc, sheet, poster, video];
+      // Fresh conversation with no project pinned. Resolve the project ID only from the search result.
+      await page.evaluate(async () => {
+        await closeSmall();
+        await AgentUi.newSession();
+        AgentUi.state.project = null;
+        AgentUi.state.scope = 'all';
+        AgentUi.state.approvalPolicy = 'each';
+        AgentUi.render();
+      });
+      const lastResult = input => JSON.parse(input.messages.filter(m => m.role === 'tool').at(-1).content).result;
+      let inspection;
+      reply = '已核对活动安排，未写入修改。';
+      actions = [
+        ['search_projects', {query:'签到清单'}],
+        request => {
+          if (request.tools.some(t => ['edit_spreadsheet','replace_document_text','write_note','edit_image_project','edit_video_subtitle'].includes(t.function.name)))
+            errors.push('Write tool exposed for check-only request');
+          const projects = lastResult(request).projects;
+          if (projects?.length !== 1) { errors.push('Missing project candidates'); return null; }
+          return ['inspect_project', {project_id: projects[0].id}];
+        },
+        request => {
+          inspection = JSON.parse(lastResult(request).text);
+          return null;
+        }
+      ];
+      await input.fill('签到清单对应的活动改期了，帮我查查还有哪些成果受影响。只检查。');
+      await page.locator('.agent-send').click();
+      await page.waitForFunction(() => !AgentUi.state.job && AgentUi.state.messages.length > 0);
+      assert.equal(inspection?.affected, 4, JSON.stringify(errors));
+      assert.deepEqual(inspection.artifacts.filter(row => row.status === 'affected').map(row => row.id).sort(), [...targets].sort());
+      assert.deepEqual(await snapshot(), expected);
+      const checked = page.locator('[data-agent-card] [data-agent-open-project="' + projectId + '"]').filter({hasText:'受影响的成果'});
+      await checked.waitFor();
+      assert.equal(await page.locator('[data-chat-revise]').count(), 4);
+      await page.locator('.agent-project-changes').screenshot({ path: path.join(profile, 'chat-impact.png'), animations: 'disabled' });
+      reply = '已完成活动安排修订。';
       const steps = [
         [read(itemId), read(doc), ['replace_document_text', { id: doc, old_text: oldText, new_text: nextText }]],
         [read(itemId), ['read_spreadsheet', { id: sheet, sheet: '安排', range: 'A1:A1' }], input => {
@@ -128,11 +166,13 @@ async function verify() {
       const calls = [];
       for (const [index, target] of targets.entries()) {
         const row = impacts.locator('[data-project-affected-artifact="' + target + '"]');
-        await row.getByText('活动安排', { exact: true }).waitFor();
-        assert.equal(await impacts.locator('[data-project-affected-artifact]').count(), 4 - index);
-        if (!index) await impacts.screenshot({ path: path.join(profile, 'affected-artifacts.png'), animations: 'disabled' });
+        if (index) {
+          await row.getByText('活动安排', { exact: true }).waitFor();
+          assert.equal(await impacts.locator('[data-project-affected-artifact]').count(), 4 - index);
+        }
         const count = requests();
-        await row.locator('[data-project-impact-revise]').click();
+        if (!index) await page.locator('[data-chat-revise="' + target + '"]').click();
+        else await row.locator('[data-project-impact-revise]').click();
         await page.waitForFunction(target => AgentUi.state.revisionArtifactId === target && AgentUi.state.context.length > 0, target);
         assert.equal(requests(), count);
         const call = await send(steps[index], tools[index]);
@@ -176,13 +216,13 @@ async function verify() {
       assert.equal(await page.locator('[data-project-artifact-open-latest]').count(), 4);
       assert.deepEqual(errors, []);
       await fs.writeFile(path.join(profile, 'project-revisions.json'), JSON.stringify({
-        projectId, oldTaskId, calls, checkedDiffs: 4, batchApprovalsRejected: 4, openedLatest: 4, outstanding: 0
+        projectId, oldTaskId, calls, discoveredFromChat: inspection.affected, checkedDiffs: 4, batchApprovalsRejected: 4, openedLatest: 4, outstanding: 0
       }, null, 2));
       console.log('PASS: one legacy project, four separate diff previews, approvals and reopened revisions.');
     });
   } catch (error) {
     await page.screenshot({ path: path.join(profile, 'revision-failure.png') }).catch(() => {});
-    console.error(await page.evaluate(() => AgentUi.state.messages.slice(-5).map(m => [m.tool, m.status, m.error, m.text?.slice(0, 140)])), errors);
+    console.error(await page.evaluate(() => globalThis.AgentUi?.state.messages.slice(-5).map(m => [m.tool, m.status, m.error, m.text?.slice(0, 140)])), errors);
     throw error;
   } finally { await browser.close(); }
 }

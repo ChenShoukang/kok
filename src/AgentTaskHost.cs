@@ -141,6 +141,8 @@ namespace kok {
             keys.UnionWith(ShellAgentTools.ResultFields(call.tool));
             if(call.tool=="fetch_url")keys.UnionWith(new[]{"url","title","site","fetchedAt","bytes"});
             if(call.tool=="web_search")keys.UnionWith(new[]{"query","origin","fetchedAt"});
+            if(call.tool=="search_projects")keys.Add("projects");
+            if(call.tool=="inspect_project")keys.Add("project");
             if(SpreadsheetTools.Names.Contains(call.tool))keys.UnionWith(new[]{"sheet","signature","created","formulas","errorCount","diagnostics","verified","readBackVerified"});
             if(AgentImageProjectTools.IsTool(call.tool))keys.UnionWith(new[]{"imageProjectId","projectVersion","readBackVerified"});
             if(AgentVideoProjectTools.IsTool(call.tool))keys.UnionWith(new[]{"videoProjectId","projectVersion","readBackVerified","cueCount","format"});
@@ -169,6 +171,7 @@ return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??
         AgentTaskEngine MakeEngine(AgentTaskState t){AgentTaskEngine engine=null;engine=new AgentTaskEngine(t,TaskJournal,()=>ValidateTask(t),RunTaskModel,
             async(s,c,token)=>{
                 ValidateTask(s);if(!ToolAllowed(s,AgentRules.Tools.First(x=>x.Name==c.tool)))throw new AgentFailure("policy","此工具未获得当前任务授权。");if(AgentAdvancedTools.Names.Contains(c.tool))return await PlatformRead(s,c,token);var readSpec=AgentRules.Tools.First(tool=>tool.Name==c.tool);context.Policy.Ensure(readSpec.Requires.Value,readSpec.Module);if(c.tool=="load_skill")return LoadSkill(c);if(c.tool=="list_mcp_tools")return Mcp.Catalog(ModuleContext.Text(c.args,"serverId"),ModuleContext.Text(c.args,"tool"));var previous=s.calls.LastOrDefault(x=>x.id!=c.id&&x.status=="done"&&x.tool==c.tool&&Library.Json.Serialize(x.args)==Library.Json.Serialize(c.args)&&Library.Json.Serialize(x.sources)==Library.Json.Serialize(normalLibrary.AgentSourceStamps(x.sources.Keys)));
+                if(c.tool=="search_projects"||c.tool=="inspect_project")return await Task.Run(()=>ReadProjectLookup(s,c,token),token);
                 if(!c.hostGenerated&&previous!=null&&previous.result!=null&&c.tool=="read_items")return new Dictionary<string,object>{{"resultRef",previous.resultEventId}};
                 var sourceEngine=taskEngine;lock(childrenGate){if(s.id!=taskEngine.State.id)sourceEngine=children[s.id];}sourceEngine.Emit("tool.sources",new{callId=c.id,sources=normalLibrary.AgentSourceStamps(c.sources.Keys)});return await normalLibrary.ReadAgentTool(s,c,token,translations?.VisionEnabled==true);
             },

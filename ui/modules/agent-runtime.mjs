@@ -5,6 +5,7 @@ import {AgentArtifacts,piEditorKeyDown,piSplitStyle} from './pi-agent-view.mjs';
 import {openSavedImageProject,previewAgentCaption} from './image-projects.mjs';
 import {openSavedVideoProject} from './video-project.mjs';
 import {AgentProjectHome} from './agent-project-home.mjs';
+import {projectResultCard,prepareChatRevision} from './agent-project-results.mjs';
 import {addDeliveryPreferenceSetting} from './project-preferences.mjs';
 import {isWeeklyReportRequest, prepareWeeklyReport, readWeeklyReport, weeklyReportCard} from './agent-weekly-report.mjs';
 import {openAgentReport} from './project-reports.mjs';
@@ -227,6 +228,7 @@ Object.assign(paths,{
 });
 const AGENT_TOOLS={
  search_library:{icon:'search',label:'搜索资料库'},read_items:{icon:'document',label:'阅读资料'},review_sources:{icon:'check',label:'资料阅读状态'},list_collections:{icon:'folder',label:'查看分类'},
+ search_projects:{icon:'search',label:'查找项目'},inspect_project:{icon:'check',label:'检查项目影响'},
  inspect_document:{icon:'check',label:'检查文档成果'},inspect_presentation:{icon:'check',label:'检查演示文稿'},render_presentation:{icon:'slide',label:'渲染演示文稿'},
  read_document:{icon:'document',label:'读取文档原文'},replace_document_text:{icon:'edit',label:'修改文档正文'},read_presentation:{icon:'slide',label:'读取幻灯片'},copy_presentation:{icon:'copy',label:'复制演示文稿'},edit_presentation:{icon:'slide',label:'修改演示文稿'},
  read_spreadsheet:{icon:'document',label:'读取表格'},create_spreadsheet:{icon:'plus',label:'新建表格'},edit_spreadsheet:{icon:'edit',label:'修改表格单元格'},recalculate_sheet:{icon:'refresh',label:'重算工作簿'},
@@ -693,6 +695,8 @@ function agentSummary(tool,args){
  switch(tool){
   case 'search_library':return [args.query,args.kind&&labels[args.kind],args.collection,args.tag&&'#'+args.tag].filter(Boolean).join(' · ')||I18n.text('全部资料');
   case 'read_items':return names(args.ids);
+  case 'search_projects':return args.query||I18n.text('最近项目');
+  case 'inspect_project':return '';
   case 'read_document':case 'replace_document_text':case 'read_presentation':case 'edit_presentation':return agentItemName(args.id);
   case 'read_spreadsheet':case 'edit_spreadsheet':case 'recalculate_sheet':return [agentItemName(args.id),args.sheet,args.range].filter(Boolean).join(' · ');
   case 'create_spreadsheet':return args.name + (args.name?.toLowerCase().endsWith('.'+args.format)?'':'.'+args.format);
@@ -855,6 +859,7 @@ function agentMessage(m){
   return m.kind==='local'?agentLocalCard(m):agentResultCard(m);
  }
  const tool=AGENT_TOOLS[m.tool]||{icon:'info',label:m.tool},read=AGENT_READ.includes(m.tool);
+ if(m.status==='done'&&(m.tool==='search_projects'||m.tool==='inspect_project'))return projectResultCard(m,tool);
  const webSource=agentWebResult(m);
  const controls=m.status==='pending'?`${m.grantEligible?`<label class="agent-grant"><input type="checkbox" data-agent-grant="${m.id}">${I18n.text('本任务内允许同类修改（这些资料，后续最多四次）')}</label>`:''}<div class="agent-card-actions"><button class="button primary" data-agent-run="${m.id}">${svg('check')}${I18n.text('执行')}</button><button class="button secondary" data-agent-skip="${m.id}">${I18n.text('跳过')}</button></div>`
   :m.status==='done'?`<div class="agent-card-actions"><span class="agent-status ok">${svg('check')}${I18n.text('已完成')}</span>${m.result?.id&&byId(m.result.id)?.ownedDocument&&['MD','TXT','DOCX','PPTX'].includes(byId(m.result.id).ext)?`<button type="button" class="text-button" data-pi-artifact="${esc(m.result.id)}">${svg('panel')}${I18n.text('预览')}</button>`:''}${m.undo?`<button class="text-button" data-agent-undo="${m.id}">${svg('undo')}${I18n.text('撤销')}</button>`:''}${m.result?.id&&byId(m.result.id)?`<button class="text-button" data-agent-open-item="${esc(m.result.id)}">${svg('external')}${I18n.text(m.result.projectRevision?'打开新版':'打开')}</button>`:''}</div>`
@@ -1504,6 +1509,8 @@ document.addEventListener('click',event=>{
  if(t.closest('[data-agent-clear-skill]')){if(agent.job)return;agent.skill='';agentPaint({scroll:false});return;}
  if(t.closest('[data-agent-pick]')){if(!agent.job)agentPickItems();return;}
  const project=t.closest('[data-agent-open-project]');
+ const revision=t.closest('[data-chat-revise]');
+ if(revision){prepareChatRevision(revision).catch(fail);return;}
  if(project){Kok.emit('agentOpenProject',{id:project.dataset.agentOpenProject,sourceId:project.dataset.agentReportSource});return;}
  if(t.closest('[data-agent-project-clear]')){agent.project=null;clearRevisionTarget();agentSaveSoon();agentPaint({scroll:false});toast(I18n.text('已清除项目'));return;}
  if(t.closest('[data-agent-clear-image-project]')){if(!agent.job){agent.imageProject=null;clearRevisionTarget();agentSaveSoon();agentPaint({scroll:false});}return;}

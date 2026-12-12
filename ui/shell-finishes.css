@@ -580,6 +580,11 @@ body[data-theme=dark] .preview-answer>i{background:#655b77}
 .project-impact-sources>li,.project-impact-actions{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
 .project-impact-sources small{color:var(--kok-warn);font-size:inherit}
 .project-impact-actions{justify-content:flex-end;margin-top:10px}
+.agent-project-changes{list-style:none;margin:6px 0 10px;padding:0}
+.agent-project-changes li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.agent-project-changes li>div{display:grid;gap:3px;overflow-wrap:anywhere}
+.agent-project-changes small{color:var(--muted)}
+.agent-project-changes button{flex:none}
 .works-source-empty{margin:0;padding:30px 12px;border-bottom:1px solid var(--line);color:var(--muted);font-size:12px;text-align:center}
 @media(max-width:720px){.works-grid,.works-tool-grid{grid-template-columns:minmax(0,1fr)}.works-continue>h2,.works-tools>h2{font-size:16px}.works-empty{padding:32px 16px}}
 @media(prefers-reduced-motion:reduce){.work-card,.works-tool{transition:none}}
