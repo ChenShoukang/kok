@@ -39,8 +39,7 @@ namespace kok {
         internal static AgentArtifactReport Document(Library library,string id,IEnumerable<string> sections=null,AgentDeliveryRequirement requirement=null,AgentTaskState task=null) {
             var item=library.Find(id);if(item==null||!item.ownedDocument||!new[]{"MD","TXT","DOCX"}.Contains(item.ext))throw new InvalidDataException("检查仅支持资料库内可编辑的 MD、TXT、DOCX 文档。");
             var saved=library.DocumentSource(id);
-            return AgentBusinessCore.Invoke<AgentArtifactReport>("review_artifact",new{id=id,kind="document",format=item.ext,fileVersion=saved.signature,text=saved.text,recovery=saved.recovery,sections=(sections??Enumerable.Empty<string>()).ToArray(),wordHeadings=saved.wordHeadings,requirement=requirement,sources=ReadSources(library,task,id),userInstructions=UserInstructions(task),
-                measurements=new{hanzi=AgentDeliveryRules.MeasuredLength(saved.text,AgentMeasureUnit.Hanzi),characters=AgentDeliveryRules.MeasuredLength(saved.text,AgentMeasureUnit.Characters),words=AgentDeliveryRules.MeasuredLength(saved.text,AgentMeasureUnit.Words)}});
+            return AgentBusinessCore.Invoke<AgentArtifactReport>("review_artifact",new{id=id,kind="document",format=item.ext,fileVersion=saved.signature,text=saved.text,recovery=saved.recovery,sections=(sections??Enumerable.Empty<string>()).ToArray(),wordHeadings=saved.wordHeadings,requirement=requirement,sources=ReadSources(library,task,id),userInstructions=UserInstructions(task)});
         }
         internal static AgentArtifactReport Presentation(Library library,string id,AgentTaskState task=null) {
             var item=library.Find(id);if(item==null||item.ext!="PPTX")throw new InvalidDataException("请使用 PPTX 格式进行检查。");

@@ -21,10 +21,16 @@ namespace kok {
                     var review=AgentArtifactReview.Presentation(normalLibrary,id,task);
                     errors=review.findings.Where(finding=>finding.severity=="error").Select(finding=>"第 "+finding.page+" 页 / "+finding.shapeId+"："+finding.message).ToList();
                 }else{
-                    var source=normalLibrary.DocumentSource(id);readable=!source.recovery;
-                    length=AgentDeliveryRules.MeasuredLength(source.text,requirement.lengthUnit);
                     readBack=AgentReading.ReadBackSufficient(normalLibrary,task,id,after,8000,out detail);
-                    if(task.options.artifactReviewVersion>=2){var review=AgentArtifactReview.Document(normalLibrary,id,requirement.requiredSections,requirement,task);errors=review.findings.Where(finding=>finding.severity=="error").Select(finding=>finding.message).ToList();}
+                    if(task.options.artifactReviewVersion>=2){
+                        var review=AgentArtifactReview.Document(normalLibrary,id,requirement.requiredSections,requirement,task);
+                        length=Convert.ToInt32(review.deliveryCheck["value"]);
+                        readable=!normalLibrary.DocumentSource(id).recovery;
+                        errors=review.findings.Where(finding=>finding.severity=="error").Select(finding=>finding.message).ToList();
+                    }else{
+                        var source=normalLibrary.DocumentSource(id);readable=!source.recovery;
+                        length=AgentDeliveryRules.MeasuredLength(source.text,requirement.lengthUnit);
+                    }
                 }
             }catch(Exception error){readable=false;detail=AgentWorkspaceTools.Redact(error.Message);}
             return new{id=id,name=item==null?id:item.name,exists=exists,owned=owned,format=item==null?"":item.ext,length=length,pages=pages,readable=readable,readBack=readBack,detail=detail,qualityErrors=errors};

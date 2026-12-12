@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Collections.Generic;
 
 namespace kok {
@@ -87,44 +86,11 @@ namespace kok {
         // Body length in Chinese characters after removing Markdown markers (legacy meter, unit=Hanzi).
         internal static int MeasuredChars(string text){return MeasuredLength(text,AgentMeasureUnit.Hanzi);}
 
-        // Measure the delivered body with the requested unit (review #9): Hanzi counts CJK characters,
-        // Characters counts non-whitespace characters after removing Markdown markers, Words counts English
-        // word tokens.
+        // Older task journals and direct callers share the saved-body meter with review_artifact.
         internal static int MeasuredLength(string text,AgentMeasureUnit unit){
             if(String.IsNullOrWhiteSpace(text))return 0;
-            try{
-                string cleaned=StripMarkdown(text);
-                switch(unit){
-                    case AgentMeasureUnit.Characters:{
-                        int count=0;
-                        foreach(char c in cleaned)if(!Char.IsWhiteSpace(c))count++;
-                        return count;}
-                    case AgentMeasureUnit.Words:{
-                        return Regex.Matches(cleaned,@"[A-Za-z]+(?:['’\-][A-Za-z]+)*",RegexOptions.CultureInvariant).Count;}
-                    case AgentMeasureUnit.Hanzi:
-                    case AgentMeasureUnit.None:
-                    default:{
-                        int count=0;
-                        foreach(char c in cleaned)if(c>='\u4e00'&&c<='\u9fff')count++;
-                        return count;}
-                }
-            }catch{return 0;}
-        }
-        static string StripMarkdown(string text){
-            string value=text;
-            value=Regex.Replace(value,@"(?m)^\s*```[^\r\n]*$"," ");
-            value=Regex.Replace(value,@"(?m)^\s{0,3}(?:>\s?)+"," ");
-            value=Regex.Replace(value,@"(?m)^\s{0,3}#{1,6}\s*"," ");
-            value=Regex.Replace(value,@"(?m)^\s{0,3}(?:[-*+]|\d{1,3}[.)])\s+"," ");
-            value=Regex.Replace(value,@"(?m)^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$"," ");
-            value=Regex.Replace(value,@"!?\[([^\]]*)\]\([^)]*\)","$1");
-            value=Regex.Replace(value,@"\[([^\]]+)\]\[[^\]]*\]","$1");
-            value=Regex.Replace(value,@"<[^>\r\n]{1,120}>"," ");
-            value=Regex.Replace(value,@"`{1,3}"," ");
-            value=Regex.Replace(value,@"[*_~]{1,3}"," ");
-            value=Regex.Replace(value,@"\|"," ");
-            value=Regex.Replace(value,@"\\([\\`*_{}\[\]()#+\-.!|>~])","$1");
-            return value;
+            var counts=AgentBusinessCore.Invoke<Dictionary<string,int>>("measure_body",text);
+            return counts[unit==AgentMeasureUnit.Characters?"characters":unit==AgentMeasureUnit.Words?"words":"hanzi"];
         }
 
         internal static object GuidanceContext(AgentTaskOptions o){

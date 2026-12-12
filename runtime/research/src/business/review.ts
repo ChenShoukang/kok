@@ -13,6 +13,19 @@ export interface ReviewInput {
   deck?: { width: number; height: number; unsupported: number; slides: { shapes: Shape[] }[] };
   sources?: EvidenceSource[]; userInstructions?: string[];
 }
+// Match legacy document units, including UTF-16 character counts. Measure the saved body
+// once so inspection, final acceptance and reopened projects use identical numbers.
+export function measureBody(text: string) {
+  const body = text.replace(/^[ \t]*```[^\r\n]*$/gm, ' ')
+    .replace(/^[ \t]{0,3}(?:>[ \t]?)+/gm, ' ').replace(/^[ \t]{0,3}#{1,6}[ \t]*/gm, ' ')
+    .replace(/^[ \t]{0,3}(?:[-*+]|\d{1,3}[.)])\s+/gm, ' ')
+    .replace(/^(?=[ \t:|-]*-)[ \t:|-]+$/gm, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')
+    .replace(/<[^>\r\n]{1,120}>|[`*_~|]/g, ' ').replace(/\\([\\{}\[\]()#+\-.!>])/g, '$1');
+  return { hanzi: body.replace(/[^\u4e00-\u9fff]/g, '').length, characters: body.replace(/\s/g, '').length,
+    words: body.match(/[A-Za-z]+(?:['’\-][A-Za-z]+)*/g)?.length ?? 0 };
+}
+
 export function reviewArtifact(input: ReviewInput) {
   const report = { version: 1, id: input.id, kind: input.kind, fileVersion: input.fileVersion,
     method: input.kind === 'document' ? 'saved-document-source' : 'saved-pptx-ooxml',
@@ -32,8 +45,9 @@ export function reviewArtifact(input: ReviewInput) {
   };
   if (input.kind === 'document') {
     const text = input.text || ''; report.characters = text.length;
-    if (input.requirement && input.measurements) {
-      const r = input.requirement, unit = r.lengthUnit === 3 ? 'words' : r.lengthUnit === 2 ? 'characters' : 'hanzi', value = input.measurements[unit];
+    report.measurements = input.text === undefined && input.measurements ? input.measurements : measureBody(text);
+    if (input.requirement) {
+      const r = input.requirement, unit = r.lengthUnit === 3 ? 'words' : r.lengthUnit === 2 ? 'characters' : 'hanzi', value = report.measurements[unit];
       report.deliveryCheck = { unit, value, min: r.minChars, max: r.maxChars, withinBounds: (!r.minChars || value >= r.minChars) && (!r.maxChars || value <= r.maxChars), formatMatches: !r.requiredFormat || r.requiredFormat.toUpperCase() === input.format?.toUpperCase() };
     }
     report.words = (text.match(/[\p{L}\p{N}]+/gu) || []).length;

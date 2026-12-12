@@ -2,7 +2,7 @@ import { createInterface } from 'node:readline';
 import { planTask, type PlanningInput } from './business/planning.ts';
 import { deliveryGuidance, type DeliveryContext } from './business/delivery-guidance.ts';
 import type { Contract } from './business/planning.ts';
-import { reviewArtifact, reviewSources, type ReviewInput } from './business/review.ts';
+import { measureBody, reviewArtifact, reviewSources, type ReviewInput } from './business/review.ts';
 import { codeProblem, deliveryProblem, type CodeEvidence, type DeliveryEvidence } from './business/completion.ts';
 import { progressDecision } from './business/progress.ts';
 import { reviewEvidence } from './business/evidence.ts';
@@ -42,6 +42,7 @@ lines.once('line', async line => {
         } catch (error) { if (!isRequirementValidationError(error)) throw error; value = { valid: false, error: (error instanceof Error ? error.message : 'Invalid requirement update').slice(0, 1200) }; }
         break;
       }
+      case 'measure_body': value = measureBody(String(message.input ?? '')); break;
       case 'review_artifact': value = reviewArtifact(message.input as ReviewInput); break;
       case 'review_sources': value = reviewSources(message.input as Parameters<typeof reviewSources>[0]); break;
       case 'code_problem': value = codeProblem(message.input as CodeEvidence); break;
