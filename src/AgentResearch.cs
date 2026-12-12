@@ -42,7 +42,7 @@ namespace kok {
             int after=task.events.Where(e=>e.kind=="task.adjusted"||e.kind=="task.continued"||e.kind=="task.requirements_updated").Select(e=>e.sequence).DefaultIfEmpty(0).Max();
             var tail=task.calls.Where(c=>!c.hostGenerated&&(!AgentCognition.IsControl(c.tool)||AgentRequirementUpdates.IsTool(c.tool))&&c.sequence>after).Reverse().Take(8).ToArray();
             if(tail.Length<2||!tail.Skip(1).Take(3).Any(c=>c.tool==tail[0].tool))return new object[0];
-            return tail.Reverse().Select(c=>new{tool=c.tool??"",turnId=c.turnId??c.id,failed=c.status=="failed",
+            return Enumerable.Reverse(tail).Select(c=>new{tool=c.tool??"",turnId=c.turnId??c.id,failed=c.status=="failed",
                 current=c.status=="done"&&EvidenceCurrentFor(c,task),fingerprint=Library.StudyHash(new{c.args,c.result,c.sources,c.status,c.errorKind,c.error})}).ToArray();
         }
         async Task<AgentModelTurn> RunResearchModel(AgentTaskEngine engine,CancellationToken token){
