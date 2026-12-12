@@ -29,6 +29,11 @@ export async function resolveSkill(text,agent,automatic){
 }
 
 const operations={
+ web_search:['检索当前任务需要的来源','Search for relevant sources'],
+ fetch_url:['查阅原网页并保留来源链接','Read original pages and keep their source links'],
+ calculate:['根据已核实的数据计算，保留计算依据','Calculate from verified inputs and keep the calculation'],
+ copy_presentation:['复制演示文稿并保留原版','Copy the presentation and retain the original'],
+ render_presentation:['渲染当前幻灯片并检查排版','Render current slides and review their layout'],
  search_projects:['查找相关项目','Find relevant projects'],inspect_project:['核对项目资料和成果','Inspect project inputs and outputs'],
  search_library:['查找当前范围内的资料','Find material in scope'],read_items:['核对资料信息','Inspect source metadata'],
  read_document:['阅读当前文档','Read the current document'],read_spreadsheet:['读取表格并核对数据','Read and check spreadsheet data'],
@@ -54,7 +59,7 @@ const operations={
  set_collection:['按本次要求整理分类','Organize into the requested collection'],write_note:['整理并写入笔记','Write the notes']
 };
 function completedTools(task){
- return [...new Set(task.calls.filter(c=>c.status==='done'&&!c.hostGenerated&&!['update_plan','finish_task','update_task_spec','remember_memory','search_memory'].includes(c.tool)).map(c=>c.tool))];
+ return [...new Set(task.calls.filter(c=>c.status==='done'&&!c.hostGenerated&&!['update_plan','finish_task','update_task_spec','propose_task_spec','load_skill','remember_memory','search_memory'].includes(c.tool)).map(c=>c.tool))];
 }
 export function canLearn(task){
  return task?.status==='completed'&&!task.running&&task.verification?.level==='evidence_checked'&&

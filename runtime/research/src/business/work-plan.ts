@@ -69,38 +69,52 @@ export function automaticPlan(input: StepInput): Plan['steps'] | undefined {
     add('verify','核对页面实际响应','Inspect the page response',last?.conditionVerified ? [last] : observations);
     return rows;
   }
-  if (!files.length && available('edit_spreadsheet') && /工作簿|单元格|工作表|表格|xlsx|excel|csv|spreadsheet/i.test(goal)) {
-    const recalc = /重算|重新计算|recalculate/i.test(goal) && available('recalculate_sheet');
-    const create = /(?:创建|生成|新建|导出|create|export)[^。；;\n]{0,35}(?:表格|工作簿|xlsx|csv|spreadsheet)/i.test(goal) && available('create_spreadsheet');
-    if (changing || recalc) {
-      add('inputs','读取原表与选区','Inspect the workbook and range',used('read_spreadsheet'));
-      if (changing) add('edit','逐项核对单元格修改','Review cell changes',used('edit_spreadsheet'));
-      if (recalc) add('calculate','重新计算公式','Recalculate formulas',used('recalculate_sheet'));
-      if (create) add('create','生成新表格','Create workbook',used('create_spreadsheet'));
-      const saved=[...new Map(used('edit_spreadsheet','recalculate_sheet','create_spreadsheet').map(r=>[r.outputId,r])).values()];
-      add('verify','核对已保存的表格','Check saved spreadsheets',rows.every(r=>r.status==='done') && saved.every(r=>r.outputId && r.verified && r.current)?saved:[]);
-      return rows;
-    }
-  }
-  if (!edit && !compound) return;
+  // Compose independent stages. A workbook receipt cannot stand in for a saved slide deck
+  // and a prior, approved edit must not be repeated just to refresh its verification.
+  const web = available('web_search') && /联网搜索|网上搜索|上网查|搜索网页|检索网页|search (?:the )?web/i.test(goal);
+  const fetch = available('fetch_url') && /(?:打开|阅读|读取|查阅)(?:网页|链接|原网页)|(?:阅读|读取|分析|查阅|read|fetch)\s*https?:\/\//i.test(goal);
+  const workbook = /工作簿|单元格|工作表|表格|xlsx|excel|csv|spreadsheet/i.test(goal);
+  const sheetChanges = available('edit_spreadsheet') && (used('edit_spreadsheet').length > 0 ||
+    workbook && (changing && !files.length || /(?:修改|更新|编辑|更正|edit|update)\s*(?:所选|这个|原有|当前|the )?(?:工作簿|单元格|工作表|表格|xlsx|excel|csv|spreadsheet)|\b[A-Z]{1,3}\d+\s*(?:改为|改成)/i.test(goal)));
+  const recalc = workbook && /重算|重新计算|recalculate/i.test(goal) && available('recalculate_sheet');
+  const create = available('create_spreadsheet') && (used('create_spreadsheet').length > 0 ||
+    /(?:创建|生成|新建|导出|create|export)[^。；;，,\n]{0,26}(?:表格|工作簿|xlsx|csv|spreadsheet)/i.test(goal));
+  const sheetInput = available('read_spreadsheet') && (sheetChanges || recalc ||
+    files.length > 0 && workbook && selected && input.assets?.some(a=>a.role==='source' && /^(xlsx|csv)$/i.test(a.format)));
+  const sheet = sheetInput || create || recalc || sheetChanges;
+  if (!edit && !compound && !sheet && !(web || fetch && files.length)) return;
+  if (files.some(f=>!available('create_'+f.kind))) return;
+  if (web) add('search','检索相关来源','Search for sources',used('web_search'));
+  if (fetch) add('web','阅读原网页','Read source pages',used('fetch_url'));
   if (edit || spec.fullRead && selected) {
     const originals = spec.scope.ids.filter(id=>!writes.some(r=>r.outputId===id&&r.tool.startsWith('create_')));
     const reads = plan.receipts.filter(r => !r.hostGenerated && ['read_items','read_document','read_presentation','read_spreadsheet'].includes(r.tool)
       && r.sources?.some(id=>originals.includes(id)));
     const covered = !spec.fullRead || originals.every(id=>reads.some(r=>r.sources?.includes(id)));
     add('inputs','读取原件，核对本次范围','Check original inputs', covered ? reads : []);
-  }
-  if (edit) add('edit','保留无关内容，逐项确认修改','Review each targeted edit', writes.filter(r=>['replace_document_text','edit_presentation'].includes(r.tool)));
-  for (const file of files) {
-    if (file.kind === 'document') add('document','生成并保存文档','Save the document',writes.filter(r=>r.tool==='create_document'));
-    else add('slides','制作并保存演示文稿','Save the presentation',writes.filter(r=>['create_presentation','copy_presentation'].includes(r.tool)));
-  }
+  } else if (sheetInput) add('inputs','读取原表与选区','Inspect the workbook and range',used('read_spreadsheet'));
+  if (sheetChanges) add('cells','逐项核对单元格修改','Review cell changes',used('edit_spreadsheet'));
+  if (recalc) add('calculate','重新计算公式','Recalculate formulas',used('recalculate_sheet'));
+  if (create) add('workbook','生成新表格','Create workbook',used('create_spreadsheet'));
+  if (edit && (!sheet || /文档|演示|幻灯片|word|ppt/i.test(goal)))
+    add('edit','保留无关内容，逐项确认修改','Review each targeted edit',used('replace_document_text','edit_presentation'));
+  if (files.some(f=>f.kind==='document')) add('document','生成并保存文档','Save the document',used('create_document'));
+  if (files.some(f=>f.kind==='presentation')) add('slides','制作并保存演示文稿','Save the presentation',used('create_presentation','copy_presentation'));
+  if (!files.length && !edit && !sheet) return rows;
   const latest = [...new Map(writes.map(r=>[r.outputId!,r])).values()];
-  const readbacks = latest.map(w=>plan.receipts.findLast(r=>r.current && r.sources?.includes(w.outputId!) &&
-    plan.receipts.indexOf(r)>plan.receipts.indexOf(w) && ['read_items','read_document','read_presentation'].includes(r.tool)));
+  const readbacks = latest.map(w=>['edit_spreadsheet','recalculate_sheet','create_spreadsheet'].includes(w.tool)
+    ? w.current && w.verified ? w : undefined
+    : plan.receipts.findLast(r=>r.current && r.sources?.includes(w.outputId!) &&
+      plan.receipts.indexOf(r)>plan.receipts.indexOf(w) && ['read_items','read_document','read_presentation'].includes(r.tool)));
   const issues = inspectionGaps(Object.values(input.resume||{}).filter(isRecord));
   add('verify','回读已保存的版本','Read back saved versions',
     !issues.length && rows.every(s=>s.status==='done') && readbacks.every((r): r is Receipt=>!!r) ? [...new Set(readbacks)] : []);
+  // Preserve all proposed outcomes when a long plan exceeds the eight-step journal format.
+  if (rows.length>8) {
+    const group=rows.splice(0,rows.length-7);
+    rows.unshift({id:'prepare',kind:'tool',title:group.map(r=>r.title).join(' / '),
+      status:group.every(r=>r.status==='done')?'done':'in_progress',evidence:group.flatMap(r=>r.evidence).slice(-12)});
+  }
   return rows;
 }
 

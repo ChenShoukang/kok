@@ -19,6 +19,26 @@ export function toolDiscovery(tools: NativeTool[], deferred: string[], emit: Emi
     index: [f.name, aliases[f.name] || '', f.description].join(' ').toLowerCase()
   }));
   const hidden = new Set(catalog.filter(row => deferred.includes(row.name)).map(row => row.name));
+  // Reveal only readers already granted by this task. The regular host still validates
+  // every target. Do not pass a failed call's arguments or file contents to tool search.
+  function recover(receipts: Record<string,unknown>[]) {
+    const alternatives: Record<string,string[]> = {
+      read_document:['read_items'], read_items:['read_document','read_presentation','read_spreadsheet'],
+      read_presentation:['read_items'], read_spreadsheet:['read_items'],
+      inspect_document:['read_document'], inspect_presentation:['read_presentation']
+    };
+    const selected = new Set<string>();
+    for (const row of receipts) {
+      if (row.status!=='failed' || !['validation','source','missing_source','format'].includes(String(row.errorKind))) continue;
+      const name=String(row.tool);
+      if (!Object.hasOwn(alternatives,name)) continue;
+      for (const candidate of alternatives[name]) if (catalog.some(t=>t.name===candidate)) selected.add(candidate);
+    }
+    const names=[...selected].filter(name=>hidden.delete(name));
+    if (names.length) emit({type:'discovery',names});
+    return selected.size ? ' For failed reads, choose a compatible reader from '+[...selected].join(', ')+
+      ' for the same source only. Reuse a successful host fallback. Metadata cannot prove exact source coverage.' : '';
+  }
   const search = tool(async ({query}) => {
     const tokens = new Set(query.toLowerCase().match(/[a-z0-9_]+/g) ?? []);
     for (const match of query.matchAll(/(?=(\p{Script=Han}{2}))/gu)) tokens.add(match[1]);
@@ -37,7 +57,7 @@ export function toolDiscovery(tools: NativeTool[], deferred: string[], emit: Emi
     return JSON.stringify({ matches: hits, next: hits.length ? 'Use the named tools directly with their schemas. No action has been executed.' : 'Try another keyword or report the missing capability.' });
   }, { name: 'tool_search', description: 'Find available tools by name or a short English or Chinese capability query. Matching schemas become available on the next call.',
     schema: z.object({query:z.string().trim().min(1).max(120)}) });
-  const guidance = hidden.size ? '\nAdditional scoped tools: ' + [...hidden].join(', ') +
+  const guidance = () => hidden.size ? '\nAdditional scoped tools: ' + [...hidden].join(', ') +
     '. Use tool_search before declaring a capability unavailable or substituting a general tool. Then invoke the appropriate tool directly. For external services use list_mcp_tools when available.' : '';
-  return { hidden, search, guidance };
+  return { hidden, search, recover, get guidance(){return guidance();} };
 }

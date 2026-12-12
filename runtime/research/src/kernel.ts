@@ -104,6 +104,7 @@ export class ResearchKernel {
     }, { maxInputTokens: input.contextTokens || 64000, maxOutputTokens: input.outputLimit || 6000 });
     const selected = selectNativeTools(input.tools);
     const discovery = toolDiscovery(selected, input.deferredTools ?? [], this.emit);
+    if (!input.hold) work.advice += discovery.recover(Object.values(input.resume ?? {}).filter(isRecord));
     const retired = selectNativeTools(input.resumeTools || []).filter(spec => !selected.some(current => current.function.name === spec.function.name));
     const retiredNames = new Set(retired.map(spec => spec.function.name));
     const nativeTools = [...selected, ...retired].map(spec => {

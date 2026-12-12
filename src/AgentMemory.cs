@@ -23,6 +23,13 @@ namespace kok {
   static T Clone<T>(T value){return Library.Json.Deserialize<T>(Library.Json.Serialize(value));}
   public bool Fresh(AgentMemoryRecord record){return record.ids.All(id=>library.Find(id)!=null)&&Library.Json.Serialize(record.sources)==Library.Json.Serialize(library.AgentSourceStamps(record.ids));}
   public List<AgentMemoryRecord> List(){lock(gate){return Read().items.Where(r=>r.ids.All(id=>library.Find(id)!=null)).Select(Clone).ToList();}}
+  // Only fixed vocabulary leaves the store during discovery. A match never contains
+  // a source name, argument, prior permission or the saved procedure itself.
+  static readonly string[] SkillTopics={"表格","工作簿","公式","单元格","汇总","合同","会议","纪要","预算","发票","报价","翻译","字幕","视频","海报","演示文稿","幻灯片","图表","排版","网页","检索","核对","提取","分析","整理","修改","导出","workbook","spreadsheet","invoice","budget","presentation","slides","caption","poster","translate","summarize"};
+  public object SkillIndex(){
+   return List().Where(r=>r.kind=="skill").Select(r=>new{r.kind,r.id,r.title,r.revision,
+    description=String.Join(" ",SkillTopics.Where(term=>(r.text??"").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0).Take(10))}).ToArray();
+  }
   public string LastUndoToken(){lock(gate)return Read().history.LastOrDefault()?.token??"";}
   public bool Current(string id,string revision){lock(gate){return Read().items.Any(r=>r.id==id&&r.revision==revision&&Fresh(r));}}
   public AgentMemoryRecord Save(AgentMemoryRecord proposed,string expected){lock(gate){

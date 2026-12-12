@@ -99,7 +99,7 @@ namespace kok {
    if(action=="agentCommandJobRead")return AgentCommandJobs.For(normalLibrary).Read(ModuleContext.Text(a,"jobId"));
    if(action=="agentCommandJobCancel")return AgentCommandJobs.For(normalLibrary).Cancel(ModuleContext.Text(a,"jobId"));
    if(action=="agentRuntimeInfo")return new{capabilities=AgentContracts.Capabilities(normalLibrary,appDir),runtimeReady=AgentResearchKernel.Available(appDir),protocolVersion=1,runtimeLanguage="TypeScript",businessCoreLanguage="TypeScript",businessCoreVersion=1,businessCoreReady=AgentBusinessCore.Available(appDir),desktopHostLanguage="C#",defaultRuntime="research",memoryUndoToken=MemoryUndoToken(),semanticCompression=true,memory=true,subagents=true,sandbox="quickjs-wasm",sandboxLanguages=new[]{"javascript"},sharedBudget=true,maxDepth=1,maxChildren=4,tools=AgentRules.Tools.Select(t=>new{t.Name,t.Title,t.Write}).ToArray()};
-   if(action=="agentMemoryList"&&AgentTaskState.Get<bool>(a,"skillIndex"))return Memories.List().Where(r=>r.kind=="skill").Select(r=>new{r.kind,r.id,r.title,r.revision}).ToArray();
+   if(action=="agentMemoryList"&&AgentTaskState.Get<bool>(a,"skillIndex"))return Memories.SkillIndex();
    if(action=="agentMemoryList")return Memories.List().Select(r=>new{record=r,stale=!Memories.Fresh(r)}).ToArray();
    if(action=="agentMemorySave"){var record=Library.Json.Deserialize<AgentMemoryRecord>(Library.Json.Serialize(a["record"]));record.taskId="";record.callId="";return Memories.Save(record,ModuleContext.Text(a,"expected"));}
    if(action=="agentMemoryDelete")return new{token=Memories.Delete(ModuleContext.Text(a,"id"),ModuleContext.Text(a,"revision"))};
