@@ -28,7 +28,7 @@ foreach ($suite in $Suites) {
     if ($suite -eq 'agent-home-layout' -or $suite -eq 'works-navigation') { $preferences.Remove('startPage') }
     $database = @{ version = 1; items = @(); settings = $preferences; collections = @(); fonts = @(); watchFolders = @(); ignoredAutoPaths = @() }
     [IO.File]::WriteAllText((Join-Path $profile 'library.json'), ($database | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
-    if ($suite -eq 'agent-legacy-project') {
+    if ($suite -in @('agent-legacy-project', 'project-revisions')) {
         if (!$LegacyProjectHelper) { throw 'Pass -LegacyProjectHelper with the kok-agent.exe from an earlier build.' }
         $legacyHelper = (Resolve-Path -LiteralPath $LegacyProjectHelper).Path
         if ($legacyHelper -eq $bridgeExe) { throw 'The old project must be created by an earlier helper.' }

@@ -2,15 +2,15 @@
 
 [中文](ROADMAP.md) · English
 
-> Updated 2026-12-10. kok is a **local Windows personal agent designed around how you work and the quality of what you deliver**. Return to your files, projects and deliverables to pick up where you left off. v0.17.0 is a local candidate. Public release follows completion of the remaining roadmap scope and package acceptance. [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
+> Updated 2026-12-12. kok is a **local Windows personal agent designed around how you work and the quality of what you deliver**. Return to your files, projects and deliverables to pick up where you left off. v0.17.0 is a local candidate. Public release follows completion of the remaining roadmap scope and package acceptance. [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
 
 ## Current priorities
 
-The local candidate covers resuming from Agent Home, recurring client reports, image projects and caption delivery. Reports can reuse existing Word and PowerPoint files and take new figures from a paired browser extension or a selected range in Microsoft Excel. The remaining work includes the report pilot, browser and desktop migration in M5, project integration in M7, and migration and release acceptance in M8. [Milestone acceptance (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
+The next priority is to let people describe a goal in one conversation. Within the granted scope, kok should find relevant materials, choose tools and verify results. Show each proposed change for separate approval. Project details already support individual revisions to documents, spreadsheets, posters and videos. The next step is to let the agent coordinate these tools in a single task. Further report-specific workflows are on hold. [Milestone acceptance (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
 
 ## Personal agent and design
 
-Make Home, the project, change review and delivered files feel like one workflow. Keep recent work easy to find, the current project visible, and the layout and wording for review and undo consistent. Use the existing desktop design system to make files, sources and the next action easy to identify. Verify the weekly report flow in light and dark themes, at Windows display scaling, and with keyboard navigation.
+Keep conversation, pending decisions and resumable work in focus on Home. People can still use project details to trace sources, make individual edits or open earlier work. Support mid-task corrections, skipping an item and resuming after a pause. Summarize what changed, what stayed untouched and what still needs a decision.
 
 At M7, let users explicitly save the formats, templates and writing preferences they reuse, with controls to view, edit and clear them. At M8, review the application alongside sample reports, presentations and media as part of release acceptance. [Experience goals and design checks (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md#个人-agent-与设计)
 

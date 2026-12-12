@@ -1,7 +1,7 @@
 import {AgentUi} from './agent-runtime.mjs';
 import {firstReportProject,isReportWorkbook,loadProjectReports} from './project-reports.mjs';
 import {personalDeliveryPreference} from './project-preferences.mjs';
-import {openProjectArtifactSources,showProjectArtifactImpacts} from './project-artifact-sources.mjs';
+import {artifactLabel,artifactType,openProjectArtifact,openProjectArtifactSources,projectArtifacts,savedPosterArtifacts,showProjectArtifactImpacts} from './project-artifact-sources.mjs';
 'use strict';
 // 我的作品 is the creation and continuation area. It composes existing editors, routes and
 // warehouse data; creative projects are ordinary workspace records (kind="project") so the
@@ -134,14 +134,8 @@ function deliveryRow(row){
  return `<article class="project-delivery"><div class="project-delivery-head">${name}${row.available?`<button type="button" class="text-button" data-project-reveal="${esc(row.exportId)}">${t('在文件夹中显示')}</button>`:`<small>${t('文件可能已移动')}</small>`}</div><small data-user-content>${esc(row.source)} · ${esc(row.format)} · ${esc(dateText)} · <code title="${esc(row.sha256)}">${esc(row.sha256.slice(0,12))}</code></small><div class="project-delivery-path" data-user-content>${esc(row.path)}</div></article>`;
 }
 function projectDetailView(project){
- const counts=projectCounts(project),materials=(project.members||[]).map(byId).filter(Boolean),artifacts=(project.artifacts||[]).map(byId).filter(Boolean),sessions=(project.sessions||[]).filter(projectHex);
+ const counts=projectCounts(project),materials=(project.members||[]).map(byId).filter(Boolean),sessions=(project.sessions||[]).filter(projectHex);
  const id=esc(project.id);
- const addArtifact=`<button type="button" class="text-button" data-project-add-artifact="${id}">${svg('plus')}${t('添加成果')}</button>`;
- const artifactRow=item=>{
-  const open=projectMaterialRow(item,'data-project-artifact');
-  return AgentUi.available()&&sessions.length?`<div class="project-artifact-row">${open}
-    <button type="button" class="text-button" data-project-artifact-sources="${esc(item.id)}">${t('查看来源')}</button></div>`:open;
- };
  return `<div id="project-detail" data-project-detail="${id}">
  <h2 data-user-content>${esc(project.name||t('未命名项目'))}</h2>
  <p class="dialog-description">${esc(projectStatusLabel(project.status))} · ${t('资料')} ${counts.materials} · ${t('成果')} ${counts.artifacts}</p>
@@ -149,8 +143,8 @@ function projectDetailView(project){
  ${projectTextSection('目标',projectGoalText(project),'未填写目标')}
  ${projectPreferenceSection(project)}
  ${projectSectionBlock('资料',counts.materials,materials,item=>projectMaterialRow(item,'data-project-item'),'还没有资料')}
- ${AgentUi.available()&&artifacts.length&&sessions.length?'<section class="works-project-detail-section" data-project-artifact-impacts aria-live="polite"></section>':''}
- ${projectSectionBlock('成果',counts.artifacts,artifacts,artifactRow,'还没有成果',addArtifact)}
+ ${AgentUi.available()&&counts.artifacts?'<section class="works-project-detail-section" data-project-artifact-impacts aria-live="polite"></section>':''}
+ <div data-project-artifacts></div>
  <section class="works-project-detail-section"><h3>${t('交付记录')}</h3><div data-project-report-history></div><div id="project-delivery-list" aria-live="polite"></div></section>
  ${AgentUi.available()&&sessions.length?`<div data-project-session-list aria-busy="true">${projectSectionBlock('会话',sessions.length,[],projectSessionRow,'正在读取会话…')}</div>`:projectSectionBlock('会话',0,[],projectSessionRow,'暂无会话')}
  <div class="document-form-actions"><button type="button" class="text-button" data-close-small data-project-back>${t('返回')}</button><button type="button" class="button secondary" data-project-edit="${id}">${t('编辑项目')}</button><button type="button" class="button primary" data-project-continue="${id}">${t('继续创作')}</button></div></div>`;
@@ -166,14 +160,31 @@ async function openProjectDetail(id,project=projectById(id),requestedSourceId){
   if(globalThis.Warehouse)globalThis.Warehouse.data=snapshot;
   await openProjectDetail(id,snapshot.spaces.find(row=>row.id===id&&row.kind==='project')||null);
  };
- detail.addEventListener('click',event=>{
-  const button=event.target.closest('[data-project-artifact-sources]');
+ const artifactPanel=detail.querySelector('[data-project-artifacts]');
+ let artifactItems=new Map();
+ const paintArtifacts=(items,revisions=new Set())=>{
+  artifactItems=new Map(items.map(item=>[item.id,item]));
+  const add=`<button type="button" class="text-button" data-project-add-artifact="${esc(id)}">${svg('plus')}${t('添加成果')}</button>`;
+  const renderRow=item=>{
+   const open=projectMaterialRow({...item,ext:artifactLabel(item)},'data-project-artifact');
+   return `<div class="project-artifact-row">${open}
+    ${revisions.has(item.id)?`<button type="button" class="text-button" data-project-artifact-open-latest="${esc(item.id)}">${t('打开新版')}</button>`:''}
+    ${AgentUi.available()?`<button type="button" class="text-button" data-project-artifact-sources="${esc(item.id)}">${t('查看来源')}</button>`:''}</div>`;
+  };
+  artifactPanel.innerHTML=projectSectionBlock('成果',items.length,items,renderRow,'还没有成果',add);
+ };
+ paintArtifacts((project.artifacts||[]).map(byId).filter(Boolean));
+ artifactPanel.addEventListener('click',event=>{
+  const button=event.target.closest('[data-project-artifact],[data-project-artifact-sources],[data-project-artifact-open-latest]');
   if(!button||state.isPrivate)return;
-  const item=byId(button.dataset.projectArtifactSources);
-  if(item)openProjectArtifactSources(project,item,reopen).catch(fail);
+  const item=artifactItems.get(button.dataset.projectArtifactSources||button.dataset.projectArtifactOpenLatest||button.dataset.projectArtifact);
+  if(!item)return;
+  if(button.dataset.projectArtifactSources)openProjectArtifactSources(project,item,reopen).catch(fail);
+  else openProjectArtifact(item).catch(fail);
  });
  const impacts=detail.querySelector('[data-project-artifact-impacts]');
- if(impacts)showProjectArtifactImpacts(project,impacts,reopen);
+ if(impacts)showProjectArtifactImpacts(project,impacts,reopen,paintArtifacts);
+ else void projectArtifacts(project).then(items=>{if(detail.isConnected&&!state.isPrivate)paintArtifacts(items);}).catch(fail);
  const sessions=detail.querySelector('[data-project-session-list]');
  if(sessions)void loadProjectSessions(project,sessions);
  if(Kok.enabled('documents'))void loadProjectReports(project,detail,reopen,requestedSourceId);
@@ -192,10 +203,12 @@ function openProjectArtifactPicker(id){
  const linked=new Set(project.artifacts||[]);
  showSmall(`<h2>${t('添加成果')}</h2><input id="project-artifact-search" class="works-source-search" type="search" autocomplete="off" aria-label="${esc(t('搜索名称'))}" placeholder="${esc(t('搜索名称'))}"><div id="project-artifact-picker" class="works-source-list"></div><div class="document-form-actions"><button type="button" class="text-button" data-project-open="${esc(id)}">${t('返回')}</button></div>`);
  const search=$('#project-artifact-search'),list=$('#project-artifact-picker');
+ let posters=[];
  const paint=()=>{
   const query=search.value.trim().toLocaleLowerCase();
-  const rows=continueItems().filter(item=>item.ownedDocument&&!linked.has(item.id)&&item.name.toLocaleLowerCase().includes(query)).slice(0,SOURCE_LIMIT);
-  list.innerHTML=rows.map(item=>projectMaterialRow(item,'data-project-link-artifact')).join('')||`<p class="works-source-empty">${t('没有可添加的作品。')}</p>`;
+  const rows=[...posters,...state.items.filter(item=>item.ownedDocument||artifactType(item))]
+   .filter(item=>!linked.has(item.id)&&item.name.toLocaleLowerCase().includes(query)).slice(0,SOURCE_LIMIT);
+  list.innerHTML=rows.map(item=>projectMaterialRow({...item,ext:artifactLabel(item)},'data-project-link-artifact')).join('')||`<p class="works-source-empty">${t('没有可添加的作品。')}</p>`;
  };
  list.onclick=async event=>{
   const button=event.target.closest('[data-project-link-artifact]');
@@ -211,6 +224,7 @@ function openProjectArtifactPicker(id){
   }catch(error){fail(error);}finally{list.inert=false;}
  };
  paint();I18n.localize($('#small-dialog'));search.focus();
+ void savedPosterArtifacts().then(items=>{if(list.isConnected&&!list.inert&&!state.isPrivate){posters=items;paint();}}).catch(()=>{});
 }
 async function openProjectDialog(existing=null,weekly=false){
  const project=existing?structuredClone(existing):null,selected=new Set((project?.members||[]).filter(id=>byId(id))),projectId=project?.id||uid(),status=project?.status||'active';
@@ -336,7 +350,7 @@ function installWorksClicks(){
  if(worksClicksInstalled)return;worksClicksInstalled=true;
  document.addEventListener('click',async event=>{
   try{
-   const button=event.target.closest('[data-works-new],[data-work-open],[data-work-agent],[data-works-tool],[data-works-media],[data-works-source],[data-project-new],[data-project-weekly],[data-project-open],[data-project-continue],[data-project-session],[data-project-edit],[data-project-item],[data-project-artifact],[data-project-directory],[data-project-add-artifact],[data-project-reveal],[data-project-delivered]');
+   const button=event.target.closest('[data-works-new],[data-work-open],[data-work-agent],[data-works-tool],[data-works-media],[data-works-source],[data-project-new],[data-project-weekly],[data-project-open],[data-project-continue],[data-project-session],[data-project-edit],[data-project-item],[data-project-directory],[data-project-add-artifact],[data-project-reveal],[data-project-delivered]');
    if(!button)return;
    if(button.hasAttribute('data-works-new')){if(canCreate())await DocumentUi.open();return;}
    if(button.dataset.workAgent){if(AgentUi.available())AgentUi.open({ids:[button.dataset.workAgent]});return;}
@@ -362,8 +376,8 @@ function installWorksClicks(){
     if(!project){toast(t('找不到创作项目。'),true);return;}
     await closeSmall();await openProjectDialog(project);return;
    }
-   if(button.dataset.projectItem||button.dataset.projectArtifact){
-    const id=button.dataset.projectItem||button.dataset.projectArtifact,item=byId(id);
+   if(button.dataset.projectItem){
+    const id=button.dataset.projectItem,item=byId(id);
     await closeSmall();
     if(!item){toast(t('资料已移除'),true);return;}
     if(item.ownedDocument&&['MD','TXT','DOCX'].includes(item.ext))return await openCreativeEditor(id);

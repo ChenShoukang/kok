@@ -574,6 +574,8 @@ body[data-theme=dark] .preview-answer>i{background:#655b77}
 .project-impact-list,.project-impact-sources{list-style:none;padding:0}
 .project-impact-list{display:grid;gap:8px;margin:10px 0 0}
 .project-impact-list>li{padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--kok-panel);overflow-wrap:anywhere}
+.project-impact-title{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.project-impact-title small{color:var(--muted);font-size:12px}
 .project-impact-sources{display:grid;gap:5px;margin:7px 0 0;color:var(--muted);font-size:12px}
 .project-impact-sources>li,.project-impact-actions{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
 .project-impact-sources small{color:var(--kok-warn);font-size:inherit}

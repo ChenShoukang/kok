@@ -73,7 +73,7 @@ namespace kok {
      var project=Db.workspace.spaces.FirstOrDefault(space=>space.id==projectId);if(project==null||project.kind!="project")return false;
      var targets=session?(project.sessions??new List<string>()):(project.artifacts??new List<string>());
      if(targets.Contains(targetId)||session&&targets.Count>=50||!session&&targets.Count>=200)return false;
-     if(!session){var item=Find(targetId);if(item==null||!item.ownedDocument)return false;}
+     if(!session&&Find(targetId)?.ownedDocument!=true&&ProjectRevisionKind(targetId)=="")return false;
      var copy=Json.Deserialize<SpaceRecord>(Json.Serialize(project));
      if(session)(copy.sessions??(copy.sessions=new List<string>())).Add(targetId);else (copy.artifacts??(copy.artifacts=new List<string>())).Add(targetId);
      copy.updated=DateTime.UtcNow.ToString("o");
@@ -126,6 +126,11 @@ namespace kok {
    ModuleDefinitions.Action("workspaceState",Need.None,false,(c,a)=>Task.FromResult(c.Library.WorkspaceSnapshot()),CapabilitySchema.Obj()),
    ModuleDefinitions.Action("projectDeliveries",Need.NormalLibrary,false,async(c,a)=>{
     var rows=await Task.Run(()=>c.Library.ReadProjectDeliveries(ModuleContext.Text(a,"projectId")),c.Token);
+    c.Policy.Ensure(Need.NormalLibrary,"workspace");
+    return rows;
+   },CapabilitySchema.Obj(CapabilitySchema.Fields("projectId",CapabilitySchema.Str(32)),new[]{"projectId"})),
+   ModuleDefinitions.Action("projectArtifactHistory",Need.NormalLibrary,false,async(c,a)=>{
+    var rows=await Task.Run(()=>c.Agent.ProjectArtifactHistory(ModuleContext.Text(a,"projectId"),c.Token),c.Token);
     c.Policy.Ensure(Need.NormalLibrary,"workspace");
     return rows;
    },CapabilitySchema.Obj(CapabilitySchema.Fields("projectId",CapabilitySchema.Str(32)),new[]{"projectId"})),

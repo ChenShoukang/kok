@@ -41,6 +41,9 @@ namespace kok {
                     string tool=videoProject!=""?AgentVideoProjectTools.ExpectedSave(task.options):AgentImageProjectTools.Edit;
                     var projectEdit=task.calls.LastOrDefault(call=>call.tool==tool&&call.status=="done"&&EvidenceCurrentFor(call,task));
                     if(projectEdit!=null)editFacts=new{id=videoProject!=""?videoProject:imageProject,readBack=AgentTaskState.Get<bool>(projectEdit.result,"readBackVerified"),readable=true,qualityErrors=Array.Empty<string>()};
+                }else if(task.options.revisionArtifactId!="" && task.calls.Any(call=>call.tool=="edit_spreadsheet")){
+                    var edit=task.calls.LastOrDefault(call=>call.tool=="edit_spreadsheet"&&call.status=="done"&&EvidenceCurrentFor(call,task));
+                    if(edit!=null)editFacts=new{id=ResultId(edit),readBack=AgentTaskState.Get<bool>(edit.result,"readBackVerified"),readable=true,qualityErrors=Array.Empty<string>()};
                 }else{
                     var edit=LastCurrentEdit(task);if(edit!=null){var item=normalLibrary.Find(ResultId(edit));editFacts=BusinessArtifactFacts(task,edit,requirement,item!=null&&item.ext=="PPTX");}
                 }

@@ -224,6 +224,9 @@ async function verify(profile, stage) {
   });
 }
 
-const [mode, directory, helper] = process.argv.slice(2);
-(mode === '--seed' ? seed(directory, helper) : verify(process.env.KOK_TEST_PROFILE, process.env.KOK_TEST_LEGACY_STAGE))
-  .catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { withModel };
+if (require.main === module) {
+  const [mode, directory, helper] = process.argv.slice(2);
+  (mode === '--seed' ? seed(directory, helper) : verify(process.env.KOK_TEST_PROFILE, process.env.KOK_TEST_LEGACY_STAGE))
+    .catch(error => { console.error(error); process.exitCode = 1; });
+}

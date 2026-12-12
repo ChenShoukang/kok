@@ -66,7 +66,7 @@ namespace kok {
             builder.Append("状态：").Append(new[]{"draft","active","done"}.Contains(project.status)?project.status:"active").Append('\n');
             builder.Append("资料：").Append(materialCount).Append(" 份已加入项目").Append(truncated?"（资料与成果超出本次范围上限，优先选择近期成果，最多 24 份）":"").Append('\n');
             var artifacts=(project.artifacts??new List<string>()).Where(AgentJournal.ValidId).Distinct(StringComparer.Ordinal).Take(12).ToList();
-            if(artifacts.Count>0){builder.Append("已有成果（项目清单）：\n");foreach(var id in artifacts){var item=normalLibrary.Find(id);builder.Append("- ").Append(item==null?"[已移除]":ProjectText(item.name,80,"未命名")).Append(" [").Append(id).Append(']').Append('\n');}}
+            if(artifacts.Count>0){builder.Append("已有成果（项目清单）：\n");foreach(var id in artifacts){var item=normalLibrary.Find(id);builder.Append("- ").Append(item==null?normalLibrary.ProjectRevisionKind(id)=="image"?"海报工程":"[已移除]":ProjectText(item.name,80,"未命名")).Append(" [").Append(id).Append(']').Append('\n');}}
             builder.Append("请围绕该项目目标与要求继续创作，成果由宿主写入项目清单；需要更多资料时使用允许的读取工具。");
             string text=builder.ToString();return text.Length<=4000?text:text.Substring(0,3980)+"\n[项目说明过长，已截断]";
         }
@@ -82,14 +82,9 @@ namespace kok {
             lock(projectWritebacks){if(projectWritebacks.Contains(writeback))return;}
             try{
                 var project=normalLibrary.FindSpaceRecord(task.options.projectId);if(project==null||project.kind!="project")return;
-                var ids=new List<string>();var artifactTools=new[]{"create_document","create_presentation","copy_presentation","edit_presentation","replace_document_text"};
-                foreach(var call in task.calls.Where(call=>call.status=="done"&&artifactTools.Contains(call.tool)&&call.result!=null))
-                    foreach(var key in new[]{"id","itemId","artifactId"}){object value;if(call.result.TryGetValue(key,out value)){string id=Convert.ToString(value);if(AgentJournal.ValidId(id))ids.Add(id);}}
+                var ids=task.calls.Select(ProjectArtifactWriteId).Where(id=>id!=null).ToList();
                 foreach(var operation in normalLibrary.OperationList(0,512))if(operation.source=="agent:"+task.id&&!String.IsNullOrEmpty(operation.createdItemId))ids.Add(operation.createdItemId);
-                foreach(var id in ids.Distinct(StringComparer.Ordinal)){
-                    var item=normalLibrary.Find(id);if(item==null||!item.ownedDocument)continue;
-                    normalLibrary.ProjectLinkArtifact(task.options.projectId,id);
-                }
+                foreach(var id in ids.Distinct(StringComparer.Ordinal))normalLibrary.ProjectLinkArtifact(task.options.projectId,id);
                 lock(projectWritebacks)projectWritebacks.Add(writeback);
             }catch(Exception error){RuntimeLog.Write("agent-project-artifacts",error);}
         }
@@ -106,9 +101,7 @@ namespace kok {
                 string sessionId=task.options.sessionId;if(!AgentJournal.ValidId(sessionId))return;
                 var store=SessionStore;if(!store.Exists(sessionId))return;
                 SyncSession(sessionId);
-                var ids=new List<string>();var artifactTools=new[]{"create_document","create_presentation","copy_presentation","edit_presentation","replace_document_text"};
-                foreach(var call in task.calls.Where(call=>call.status=="done"&&artifactTools.Contains(call.tool)&&call.result!=null))
-                    foreach(var key in new[]{"id","itemId","artifactId"}){object value;if(call.result.TryGetValue(key,out value)){string id=Convert.ToString(value);if(AgentJournal.ValidId(id))ids.Add(id);}}
+                var ids=task.calls.Select(ProjectArtifactWriteId).Where(id=>id!=null).ToList();
                 foreach(var operation in normalLibrary.OperationList(0,512))if(operation.source=="agent:"+task.id&&!String.IsNullOrEmpty(operation.createdItemId))ids.Add(operation.createdItemId);
                 var items=new List<Entry>();
                 foreach(var id in ids.Distinct(StringComparer.Ordinal)){
@@ -141,7 +134,7 @@ namespace kok {
         static bool CanRespond(AgentTaskState task){return AgentTaskControl.Readiness(task).respondable;}
         void CheckReview(AgentTaskState task){if(task.verification==null)return;var memory=task.events.LastOrDefault(e=>e.kind=="memory.recalled");if(memory!=null&&AgentTaskState.Get<string>(memory.data,"signature")!=MemorySignature(task)){(taskEngine!=null&&taskEngine.State==task?taskEngine:MakeEngine(task)).Emit("task.review_invalidated",new{reason="memory_changed"});return;}var evidence=new HashSet<string>(task.verification.checks.SelectMany(c=>c.evidence));if(task.calls.Any(c=>!AgentCognition.IsControl(c.tool)&&c.status=="done"&&(evidence.Contains(c.id)||AgentRules.WriteTools.Contains(c.tool)&&!AgentVideoProjectTools.IsCandidate(c.tool))&&!EvidenceCurrentFor(c,task)))(taskEngine!=null&&taskEngine.State==task?taskEngine:MakeEngine(task)).Emit("task.review_invalidated",new{reason="source_changed"});}
         object TaskSnapshot(AgentTaskState t){return taskEngine!=null&&taskEngine.State==t?taskEngine.ReadSnapshot(()=>ProjectSnapshot(t)):ProjectSnapshot(t);}
-        static Dictionary<string,object> ToolResultView(AgentCall call){
+        static Dictionary<string,object> ToolResultView(AgentCall call,AgentTaskOptions options){
             if(call.result==null)return null;var keys=new HashSet<string>(new[]{"id","name","memoryId","revision","childTaskId","artifact","sandbox","artifactReview","sourceReview","claimReview","render","requirements","basis","changed","interpretation"});
             if(AgentWorkspaceTools.Names.Contains(call.tool))keys.UnionWith(new[]{"path","workspaceId","sha256","beforeHash","reused","readBackVerified","startLine","totalLines","nextLine","hasMore","assets"});
             if(AgentCommandJobTools.Names.Contains(call.tool))keys.UnionWith(new[]{"jobId","state","title","error","result"});
@@ -152,6 +145,7 @@ namespace kok {
             if(AgentImageProjectTools.IsTool(call.tool))keys.UnionWith(new[]{"imageProjectId","projectVersion","readBackVerified"});
             if(AgentVideoProjectTools.IsTool(call.tool))keys.UnionWith(new[]{"videoProjectId","projectVersion","readBackVerified","cueCount","format"});
             var view=call.result.Where(p=>keys.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
+            if(!String.IsNullOrEmpty(options.revisionArtifactId)&&ProjectArtifactWriteId(call)!=null)view["projectRevision"]=true;
 if(AgentCommandJobTools.Names.Contains(call.tool)&&view.ContainsKey("result")&&view["result"]!=null){var result=AgentTaskState.Get<Dictionary<string,object>>(call.result,"result");view["result"]=result.Where(p=>new[]{"exitCode","inputsCurrent","checkedInputs","assets","outputsVerified","missingOutputs"}.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);}
             return view;
         }
@@ -163,7 +157,7 @@ if(AgentCommandJobTools.Names.Contains(call.tool)&&view.ContainsKey("result")&&v
                 var imageProject=c.tool==AgentImageProjectTools.Edit&&c.projectSignature!=null?new{id=AgentImageProjectTools.Target(t.options),signature=c.projectSignature}:null;
                 bool undoImageProject=imageProject!=null&&c.status=="done"&&normalLibrary.OperationStatus(c.id)=="applied";
                 bool undoVideoProject=AgentVideoProjectTools.SavesDraft(c.tool)&&c.status=="done"&&normalLibrary.OperationStatus(c.id)=="applied";
-                entries.Add(new{sequence=c.sequence,message=(object)new{id=c.id,role="tool",tool=c.tool,args=c.args,why=c.why,status=c.status,childTaskId=c.childTaskId,taskId=t.id,nativeCall=true,hostGenerated=c.hostGenerated,changes=c.changes,beforeText=c.beforeText,afterText=c.afterText,imageProject,undoImageProject,undoVideoProject,readPreview=c.result==null?"":Convert.ToString(c.result.ContainsKey("text")?c.result["text"]:"").Substring(0,Math.Min(1600,Convert.ToString(c.result.ContainsKey("text")?c.result["text"]:"").Length)),resultEventId=c.resultEventId,sourceIds=refs.Select(r=>r.fileId).Where(x=>x!=null).ToArray(),result=ToolResultView(c),undoChanges=undo,undoMemory=c.tool=="remember_memory"?c.stamp:null,undoCreated=c.stamp==null||c.tool=="remember_memory"?null:new{id=c.result!=null&&c.result.ContainsKey("id")?Convert.ToString(c.result["id"]):"",stamp=c.stamp},error=c.error,errorKind=c.errorKind,retryable=c.retryable,grantEligible=live&&c.status=="pending"&&t.options.approvalPolicy=="task"&&AgentApproval.Eligible(t,c)}});
+                entries.Add(new{sequence=c.sequence,message=(object)new{id=c.id,role="tool",tool=c.tool,args=c.args,why=c.why,status=c.status,childTaskId=c.childTaskId,taskId=t.id,nativeCall=true,hostGenerated=c.hostGenerated,changes=c.changes,beforeText=c.beforeText,afterText=c.afterText,imageProject,undoImageProject,undoVideoProject,readPreview=c.result==null?"":Convert.ToString(c.result.ContainsKey("text")?c.result["text"]:"").Substring(0,Math.Min(1600,Convert.ToString(c.result.ContainsKey("text")?c.result["text"]:"").Length)),resultEventId=c.resultEventId,sourceIds=refs.Select(r=>r.fileId).Where(x=>x!=null).ToArray(),result=ToolResultView(c,t.options),undoChanges=undo,undoMemory=c.tool=="remember_memory"?c.stamp:null,undoCreated=c.stamp==null||c.tool=="remember_memory"?null:new{id=c.result!=null&&c.result.ContainsKey("id")?Convert.ToString(c.result["id"]):"",stamp=c.stamp},error=c.error,errorKind=c.errorKind,retryable=c.retryable,grantEligible=live&&c.status=="pending"&&t.options.approvalPolicy=="task"&&AgentApproval.Eligible(t,c)}});
             }
             if(t.status=="failed"||uncertainExternal)entries.Add(new{sequence=t.sequence+1,message=(object)new{id=t.id+"-error",role="error",text=error,goal=t.options.goal,errorKind=errorKind}});
             var messages=entries.OrderBy(x=>Convert.ToInt32(x.GetType().GetProperty("sequence").GetValue(x,null))).Select(x=>x.GetType().GetProperty("message").GetValue(x,null)).ToList();
@@ -242,6 +236,7 @@ return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??
                     o.projectBrief=BuildProjectBrief(project,materialCount,truncated);if(o.projectBrief.Length>4000)throw new InvalidDataException("任务设置无效。");
                 }
                 o.allowed=normalLibrary.ResolveAgentScope(o.scope);if(!new[]{"each","task","read_only"}.Contains(o.approvalPolicy))throw new InvalidDataException("Invalid approval policy.");if(String.IsNullOrEmpty(o.workflow))o.workflow=AgentTaskIntent.NormalizedWorkflow(o.goal);o.workflowGuidance=AgentWorkflows.Load(appDir,o.workflow);if(o.handoff!=null)ValidateHandoff(o.handoff,o.allowed);
+                PrepareProjectRevision(o,project);
                 if(AgentImageProjectTools.Target(o)!=""){
                     if(!AgentImageProjectTools.Available(appDir)||!normalLibrary.ModuleEnabled("photo"))throw new InvalidOperationException("图片工程工具不可用。");
                     normalLibrary.CheckImageProjectScope(o);
@@ -262,6 +257,7 @@ return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??
                 PrepareContinuation(o);
                 o.requirementsVersion=1;
                 AgentBusinessCore.Prepare(o,normalLibrary,appDir);var plan=AgentBusinessCore.Plan(o,null);
+                if(!String.IsNullOrEmpty(o.revisionArtifactId))o.allowedTools=plan.tools;
                 o.continuationTaskId=plan.context.taskId;o.continuationGoal=plan.context.goal;o.continuationDomain=plan.context.domain;o.continuationFiles=plan.context.files;
                 if(plan.coding&&AgentExecution.Configured(normalLibrary))o.workspaceVersion=1;
                 PrepareDelivery(o);

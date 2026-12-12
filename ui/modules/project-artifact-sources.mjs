@@ -1,69 +1,46 @@
 const t = (zh, en) => I18n.language === 'en' ? en : zh;
-const writes = new Set(['create_document', 'replace_document_text', 'create_presentation', 'copy_presentation', 'edit_presentation', 'create_spreadsheet']);
-const reads = new Set(['read_items', 'read_document', 'read_presentation', 'read_spreadsheet', 'read_image']);
-
-async function artifactWrites(project, itemIds, active) {
-  const sessions = new Set(project.sessions || []);
-  const remaining = new Set(itemIds);
-  const found = new Map();
-  if (!remaining.size || !sessions.size || !active()) return found;
-  const history = (await native('agentTaskList')).filter(task => sessions.has(task.sessionId));
-  if (!history.length || !active()) return found;
-  const taskIds = new Set(history.map(task => task.id));
-  const trees = await Promise.allSettled([...new Set(history.map(task => task.sessionId))]
-    .map(sessionId => native('agentSessionTree', { sessionId })));
-  const records = trees.flatMap(tree => tree.status === 'fulfilled' ? tree.value.entries : [])
-    .filter(entry => entry.type === 'artifact' && remaining.has(entry.itemId) && taskIds.has(entry.taskId))
-    .sort((a, b) => b.created.localeCompare(a.created));
-  const tasks = new Map();
-  for (const { taskId, itemId } of records) {
-    if (!remaining.size || !active()) break;
-    if (!remaining.has(itemId)) continue;
-    if (!tasks.has(taskId)) tasks.set(taskId, await native('agentTaskRead', { taskId }));
-    const task = tasks.get(taskId);
-    if (task.projectId !== project.id) continue;
-    const write = task.messages.findLast(message => writes.has(message.tool) && message.status === 'done' && message.result?.id === itemId);
-    if (write) { found.set(itemId, { task, write }); remaining.delete(itemId); }
-  }
-  return found;
+export function artifactType(item) {
+  if (item.ext === 'KOKIMAGE') return 'image';
+  if (item.kind === 'video' && item.editDraft?.kind === 'video') return 'video';
+  if (['XLSX', 'CSV'].includes(item.ext)) return 'spreadsheet';
+  if (item.ext === 'PPTX') return 'presentation';
+  return item.ownedDocument && ['MD', 'TXT', 'DOCX'].includes(item.ext) ? 'document' : '';
 }
 
-async function sourcesBeforeWrite(task, write, itemId, trace, sourceEvents, active) {
-  const proposal = trace.events.find(event => event.kind === 'tool.proposed' && event.callId === write.id);
-  if (!proposal || !active()) return [];
-  const earlier = trace.events.filter(event => event.sequence < proposal.sequence);
-  const completed = new Set(earlier.filter(({ kind }) => kind === 'tool.completed' || kind === 'tool.reused').map(event => event.callId));
-  const inputs = new Map(task.messages.filter(message => reads.has(message.tool) && message.status === 'done' && completed.has(message.id))
-    .map(message => [message.id, new Set(message.sourceIds?.length ? message.sourceIds : [message.args?.id])]));
-  const observed = await Promise.all(earlier.filter(event => event.kind === 'tool.sources' && inputs.has(event.callId)).map(event => {
-    if (!sourceEvents.has(event.id)) sourceEvents.set(event.id, native('agentTaskEvents', { taskId: task.id, eventId: event.id }));
-    return sourceEvents.get(event.id);
-  }));
-  const versions = new Map();
-  for (const event of observed) {
-    for (const [id, version] of Object.entries(event?.data?.sources || {})) {
-      if (id !== itemId && version && inputs.get(event.data.callId)?.has(id)) versions.set(id, version);
-    }
-  }
-  const current = new Map(task.assets.map(asset => [asset.id, asset]));
-  return [...versions].map(([id, version]) => {
-    const asset = current.get(id);
-    const item = byId(id);
-    const available = !!item && asset?.available !== false;
-    const status = !available ? 'missing' : !asset?.version ? 'unknown' : asset.version === version ? 'current' : 'changed';
-    return { id, name: item?.name || t('已移除的资料', 'Removed source'), available, status };
-  });
+export function artifactLabel(item) {
+  return {
+    document: t('文档', 'Document'), presentation: t('演示文稿', 'Presentation'), spreadsheet: t('表格', 'Spreadsheet'),
+    image: t('海报', 'Poster'), video: t('视频工程', 'Video project')
+  }[artifactType(item)] || item.ext;
 }
 
-async function projectArtifactSources(project, itemIds, active) {
-  const records = await artifactWrites(project, itemIds, active);
-  const traces = new Map(), sourceEvents = new Map(), sources = new Map();
-  for (const [id, { task, write }] of records) {
-    if (!active()) break;
-    if (!traces.has(task.id)) traces.set(task.id, await native('agentTaskTrace', { taskId: task.id }));
-    sources.set(id, await sourcesBeforeWrite(task, write, id, traces.get(task.id), sourceEvents, active));
+export async function savedPosterArtifacts() {
+  if (!Kok.enabled('photo')) return [];
+  return (await native('imageProjects')).map(project => ({ ...project, kind: 'photo', ext: 'KOKIMAGE' }));
+}
+
+export async function projectArtifacts(project) {
+  const ids = project.artifacts || [];
+  const posters = ids.some(id => !byId(id)) ? await savedPosterArtifacts().catch(() => []) : [];
+  return ids.map(id => byId(id) || posters.find(poster => poster.id === id)).filter(Boolean);
+}
+
+export async function openProjectArtifact(item) {
+  await closeSmall();
+  switch (artifactType(item)) {
+    case 'image': return (await import('./image-projects.mjs')).openSavedImageProject(item.id);
+    case 'video': return (await import('./video-project.mjs')).openSavedVideoProject(item.id);
+    case 'document': return openCreativeEditor(item.id);
+    default: return openItem(item.id, { play: false });
   }
-  return sources;
+}
+
+async function projectArtifactHistory(project) {
+  const records = await native('projectArtifactHistory', { projectId: project.id });
+  for (const record of records) for (const row of record.sources) {
+    row.name ||= t('已移除的资料', 'Removed source');
+  }
+  return records;
 }
 
 const statusText = status => ({
@@ -121,13 +98,20 @@ function availableSources(rows, indirect = []) {
 async function reviseWithSources(project, artifact, rows, button, indirect = []) {
   if (button.disabled || !AgentUi.available()) return;
   if (AgentUi.state.job) { toast(I18n.text('请先停止当前任务。'), true); return; }
+  const kind = artifactType(artifact);
   const sources = availableSources(rows, indirect);
-  if (!byId(artifact.id) || !sources.length) return;
+  if (!kind) return;
   button.disabled = true;
   let prompt = t(
     `请对照现有资料检查「${artifact.name}」，指出受影响的位置，只为这份成果准备局部修改供我确认。`,
     `Compare “${artifact.name}” with the current sources. Show the affected parts and prepare targeted changes to this artifact for review.`
   );
+  const guidance = {
+    spreadsheet: t('请指出要改的工作表与单元格。', 'Identify the worksheet and cells to revise.'),
+    image: t('请选择受影响的海报尺寸，并预览标题的改动。', 'Choose the affected poster size and preview the caption change.'),
+    video: t('请选择受影响的字幕，按条目编号和时间码预览改动。', 'Preview changes for the affected subtitles by cue number and timecode.')
+  }[kind];
+  if (guidance) prompt += '\n' + guidance;
   if (indirect.length) {
     const upstream = indirect.map(path => path.at(-1).name);
     prompt += t(
@@ -136,8 +120,16 @@ async function reviseWithSources(project, artifact, rows, button, indirect = [])
     );
   }
   try {
+    const image = kind === 'image' ? await native('imageProjectRead', { id: artifact.id }) : null;
+    const required = image ? image.sources.map(row => row.id) : [artifact.id];
+    if (required.some(id => !byId(id))) throw Error(t('成果所需的素材不可用。', 'Required artifact sources are unavailable.'));
+    if (!panelIsOpen(button)) return;
+    const target = { id: artifact.id, name: artifact.name };
     await closeSmall();
-    if (await AgentUi.openProject(project.id, { prompt, reviewWrites: true })) AgentUi.attachItems([artifact.id, ...sources.map(row => row.id)]);
+    await AgentUi.openProject(project.id, { prompt, revision: {
+      id: artifact.id, ids: [...required, ...sources.map(row => row.id)],
+      imageProject: kind === 'image' ? target : null, videoProject: kind === 'video' ? target : null
+    } });
   } catch (error) { fail(error); }
   finally { if (button.isConnected) button.disabled = false; }
 }
@@ -155,18 +147,19 @@ function refreshProjectImpacts() {
 Kok.on('libraryRefreshed', refreshProjectImpacts, { module: 'workspace', normalOnly: true });
 window.addEventListener('focus', refreshProjectImpacts);
 
-export function showProjectArtifactImpacts(project, panel, back) {
+export function showProjectArtifactImpacts(project, panel, back, onArtifacts) {
   const active = () => panelIsOpen(panel) && AgentUi.available();
   const heading = `<h3>${t('受影响的成果', 'Affected artifacts')}</h3>`;
   const status = label => heading + `<p class="dialog-description">${label}</p>`;
-  let scanning = false, queued = false, current = project, affected = new Map();
+  let scanning = false, queued = false, current = project, affected = new Map(), artifacts = new Map();
   panel.onclick = event => {
-    const button = event.target.closest('[data-project-impact-revise],[data-project-impact-sources]');
+    const button = event.target.closest('[data-project-impact-revise],[data-project-impact-sources],[data-project-impact-open]');
     if (!button || !active() || !current) return;
-    const id = button.dataset.projectImpactRevise || button.dataset.projectImpactSources;
-    const item = byId(id), impact = affected.get(id);
+    const id = button.dataset.projectImpactRevise || button.dataset.projectImpactSources || button.dataset.projectImpactOpen;
+    const item = artifacts.get(id), impact = affected.get(id);
     if (!item || !impact) return;
-    if (button.hasAttribute('data-project-impact-revise')) reviseWithSources(current, item, impact.rows, button, impact.indirect);
+    if (button.hasAttribute('data-project-impact-open')) openProjectArtifact(item).catch(fail);
+    else if (button.hasAttribute('data-project-impact-revise')) reviseWithSources(current, item, impact.rows, button, impact.indirect);
     else openProjectArtifactSources(current, item, back, impact.indirect).catch(fail);
   };
   async function update(initial) {
@@ -181,8 +174,11 @@ export function showProjectArtifactImpacts(project, panel, back) {
       }
       if (!active()) return;
       if (!current) { affected.clear(); panel.hidden = true; return; }
-      const sources = await projectArtifactSources(current, (current.artifacts || []).filter(byId), active);
+      const [items, records] = await Promise.all([projectArtifacts(current), projectArtifactHistory(current)]);
       if (!active() || queued) return;
+      artifacts = new Map(items.map(item => [item.id, item]));
+      const sources = new Map(records.filter(record => artifacts.has(record.id)).map(record => [record.id, record.sources]));
+      onArtifacts(items, new Set(records.filter(record => record.revised).map(record => record.id)));
       affected = affectedArtifacts(sources);
       if (!affected.size) {
         panel.innerHTML = status([...sources.values()].some(rows => rows.some(row => row.status === 'current'))
@@ -191,18 +187,19 @@ export function showProjectArtifactImpacts(project, panel, back) {
         return;
       }
       panel.innerHTML = heading + `<ul class="project-impact-list">${[...affected].map(([id, { rows, indirect }]) => {
-        const item = byId(id);
+        const item = artifacts.get(id);
         if (!item) return '';
         const changed = rows.filter(sourceChanged);
         return `<li data-project-affected-artifact="${esc(id)}">
-          <strong data-user-content>${esc(item.name)}</strong>
+          <div class="project-impact-title"><strong data-user-content>${esc(item.name)}</strong><small>${esc(artifactLabel(item))}</small></div>
           <ul class="project-impact-sources">
             ${changed.map(row => `<li><span data-user-content>${esc(row.name)}</span><small>${statusText(row.status)}</small></li>`).join('')}
             ${impactPathRows(item, indirect)}
           </ul>
           <div class="project-impact-actions">
+            <button type="button" class="text-button" data-project-impact-open="${esc(id)}">${t('打开成果', 'Open artifact')}</button>
             <button type="button" class="text-button" data-project-impact-sources="${esc(id)}">${t('查看来源', 'View sources')}</button>
-            ${availableSources(rows).length ? `<button type="button" class="button secondary" data-project-impact-revise="${esc(id)}">${t('带资料继续修改', 'Revise with these sources')}</button>` : ''}
+            ${artifactType(item) && availableSources(rows).length ? `<button type="button" class="button secondary" data-project-impact-revise="${esc(id)}">${t('准备修订', 'Prepare revision')}</button>` : ''}
           </div>
         </li>`;
       }).join('')}</ul>`;
@@ -227,21 +224,22 @@ export async function openProjectArtifactSources(project, artifact, back, indire
     <p class="dialog-description" data-user-content>${esc(artifact.name)}</p>
     <div data-project-artifact-source-list aria-live="polite"><p role="status">${t('正在核对创作记录…', 'Checking the creation record…')}</p></div>
     <div class="document-form-actions"><button type="button" class="text-button" data-artifact-sources-back>${t('返回项目', 'Back to project')}</button>
-      <button type="button" class="button primary" data-artifact-sources-revise hidden>${t('带资料继续修改', 'Revise with these sources')}</button></div>`);
+      <button type="button" class="button primary" data-artifact-sources-revise hidden disabled>${t('准备修订', 'Prepare revision')}</button></div>`);
   const panel = $('[data-project-artifact-source-list]');
   const active = () => panelIsOpen(panel);
   $('[data-artifact-sources-back]').onclick = () => active() && back(panel).catch(fail);
   const revise = $('[data-artifact-sources-revise]');
   try {
-    const sources = await projectArtifactSources(project, [artifact.id], active);
+    const records = await projectArtifactHistory(project);
     if (!active()) return;
-    const rows = sources.get(artifact.id);
-    if (!rows) {
-      panel.textContent = t('没有找到这份成果的 Agent 创作记录。', 'No Agent creation record was found for this artifact.');
-      return;
-    }
-    if (!rows.length) {
-      panel.textContent = t('这次创作没有可核对的本地资料读取记录。', 'This creation has no recorded local source reads to check.');
+    const rows = records.find(record => record.id === artifact.id)?.sources;
+    if (!rows?.length) {
+      panel.textContent = t('暂无来源记录。准备修订时会带上项目资料，你可以在发送前调整。', 'No source history yet. Review the project materials before sending your revision request.');
+      if (artifactType(artifact)) {
+        const materials = (project.members || []).filter(id => id !== artifact.id && byId(id)).map(id => ({ id, available: true }));
+        revise.hidden = revise.disabled = false;
+        revise.onclick = () => active() && reviseWithSources(project, artifact, materials, revise);
+      }
       return;
     }
     const paths = indirect.length ? `<ul class="project-impact-sources">${impactPathRows(artifact, indirect)}</ul>` : '';
@@ -251,8 +249,8 @@ export async function openProjectArtifactSources(project, artifact, back, indire
           : `<span data-user-content>${esc(row.name)}</span>`}
         <small>${statusText(row.status)}</small>
       </li>`).join('')}</ul>`;
-    if (!availableSources(rows).length || !byId(artifact.id)) return;
-    revise.hidden = false;
+    if (!artifactType(artifact) || !availableSources(rows).length) return;
+    revise.hidden = revise.disabled = false;
     revise.onclick = () => active() && reviseWithSources(project, artifact, rows, revise, indirect);
   } catch (error) {
     if (active()) panel.textContent = t('暂时无法核对成果来源。', 'Could not check the artifact sources.');

@@ -10,7 +10,7 @@ export interface PlanningInput {
   requirementsVersion?: number; requirementUpdates?: RequirementUpdate[];
   scope: { mode: string; ids?: string[] }; explicitTools: string[] | null;
   features: { memory: boolean; delegation: boolean; sandbox: boolean; search: boolean; parent: boolean };
-  environment: { workspace: boolean; rendering: boolean; imageProject?: boolean; videoProject?: boolean; videoSubtitleGeneration?: boolean; videoTranslation?: boolean; videoExport?: boolean; tools: string[]; selectedFormats: string[] };
+  environment: { workspace: boolean; rendering: boolean; imageProject?: boolean; videoProject?: boolean; videoSubtitleGeneration?: boolean; videoTranslation?: boolean; videoExport?: boolean; projectRevision?: string; tools: string[]; selectedFormats: string[] };
   context: { taskId: string; goal: string; domain: string; workspaceId: string; files: string[] };
 }
 export const actions = (text: string): string => text.replace(/(?:不要|请勿|无需|无须|不必|不得|禁止|不再|避免|不用|不需要|不创建|不新建|不新增|不生成|不制作|不输出|不导出|不保存|不做|不写|不改|不修改|不编辑|不渲染|别(?=[做创写用生保改加删动])|\bdo\s+not\b|\bdon['’]t\b|\bnever\b|\bwithout\b|\bno\s+need\s+to\b)[^。！？；;，,\.\r\n]*?(?=而是|但是|但要|instead|\bbut\b|\bhowever\b|[。！？；;，,\.\r\n]|$)/gi, clause => ' '.repeat(clause.length));
@@ -195,6 +195,11 @@ const groups = {
   organize: ['read_document', 'create_document', 'set_collection', 'add_tags', 'write_note', 'open_item', 'load_skill'],
   workspace: ['workspace_info', 'search_workspace', 'read_workspace_file', 'git_workspace', 'list_folder', 'run_command', 'apply_workspace_patch', 'start_command_job', 'read_command_job', 'wait_command_job', 'cancel_command_job'],
 };
+const revisionTools = new Map([
+  ['document', 'replace_document_text'], ['presentation', 'edit_presentation'],
+  ['spreadsheet', 'edit_spreadsheet'], ['image', 'edit_image_project'], ['video', 'edit_video_subtitle']
+]);
+
 export function planTask(input: PlanningInput) {
   const contract = deriveContract(input), text = actions([input.goal, ...(input.adjustments || [])].join('\n'));
   const context = { ...input.context, files: [...(input.context.files || [])] };
@@ -239,8 +244,17 @@ export function planTask(input: PlanningInput) {
       if (input.environment.videoExport) selected.add('export_video_project');
     }
   }
+  const revision = input.environment.projectRevision;
+  if (revision) {
+    selected.clear();
+    add(['read_items', 'read_document', 'read_presentation', 'read_spreadsheet', 'read_image', 'update_plan', 'finish_task']);
+    if (revision === 'image') selected.add('read_image_project');
+    if (revision === 'video') selected.add('read_video_project');
+    const editTool = revisionTools.get(revision);
+    if (!readonly && !contract.ChatOnly && editTool) selected.add(editTool);
+  }
   let tools = input.explicitTools ? [...new Set(input.explicitTools)] : [...selected];
-  tools = tools.filter(name => input.environment.tools.includes(name) && (!input.environment.videoProject || selected.has(name)));
+  tools = tools.filter(name => input.environment.tools.includes(name) && (!(revision || input.environment.videoProject) || selected.has(name)));
   return { version: 1, language: 'TypeScript', contract, tools, context, coding: pureCode, renderingRequired: renderingRequired([input.goal, ...input.adjustments]) };
 }
 export function renderingRequired(messages: string[]): boolean {

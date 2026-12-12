@@ -171,7 +171,7 @@ const { chromium } = require('./browser.cjs');
       const edit = await pendingCall('replace_document_text');
       assert.equal(edit.args.id, target);
       const diff = page.locator('[data-agent-card="' + edit.id + '"] .agent-diff');
-      await diff.locator('summary').click();
+      await diff.locator('.agent-diff-unified').waitFor();
       const preview = await diff.innerText();
       assert(preview.includes(previousLine));
       assert(preview.includes(nextLine));
