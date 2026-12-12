@@ -28,6 +28,8 @@ namespace kok {
         public AgentBusinessEnvironment businessEnvironment;
         internal string businessCacheKey;
         internal string legacyGuidanceKey,legacyGuidance;
+        internal string legacyContractKey;
+        internal AgentTaskContract legacyContract;
         internal AgentBusinessPlan businessCache;
         // Set once by the host (AgentDelivery.PrepareDelivery) from the goal/scope; nullable for replay of older tasks.
         public AgentDeliveryRequirement delivery;

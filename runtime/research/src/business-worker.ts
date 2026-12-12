@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline';
-import { planTask, type PlanningInput } from './business/planning.ts';
+import { deriveContract, planTask, type PlanningInput } from './business/planning.ts';
 import { deliveryGuidance, type DeliveryContext } from './business/delivery-guidance.ts';
 import type { Contract } from './business/planning.ts';
 import { measureBody, reviewArtifact, reviewSources, type ReviewInput } from './business/review.ts';
@@ -22,6 +22,7 @@ lines.once('line', async line => {
     let value: unknown;
     switch (message.operation) {
       case 'plan': value = planTask(message.input as PlanningInput); break;
+      case 'legacy_contract': value = deriveContract(message.input as PlanningInput); break;
       case 'delivery_guidance': {
         const { contract, context } = message.input as { contract: Contract; context: DeliveryContext };
         value = deliveryGuidance(contract, context);

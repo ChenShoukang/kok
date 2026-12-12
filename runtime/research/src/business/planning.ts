@@ -7,6 +7,7 @@ export interface Contract {
   RequiredSourceIds: string[]; RequiredSections: string[]; ForbiddenArtifacts: string[]; ChatOnly: boolean; RequiredCount: number; CodeVerification: boolean | null; Purpose: string; Audience: string;
 }
 export interface PlanningInput {
+  legacy?: {format:string; sources:string[] | null; length:{min:number;max:number;unit:number} | null}[];
   goal: string; procedure?: string; adjustments: string[]; allowed: string[]; intent: string; approvalPolicy: string;
   deliveryContext?: DeliveryContext;
   requirementsVersion?: number; requirementUpdates?: RequirementUpdate[];
@@ -102,7 +103,8 @@ export function deriveContract(input: PlanningInput): Contract {
   let result = empty(input.allowed), fullRead: boolean | undefined;
   const forbid = (kind: string) => { if (input.requirementsVersion === 1 && !result.ForbiddenArtifacts.includes(kind)) result.ForbiddenArtifacts.push(kind); };
   const allow = (kind: string) => { result.ForbiddenArtifacts = result.ForbiddenArtifacts.filter(value => value !== kind); };
-  const messages = [input.procedure || '', input.goal, ...(input.adjustments || [])].filter(Boolean);
+  // Skills are defaults, not a user turn. Journal revisions start at the actual goal.
+  const messages = [...(input.procedure ? [input.procedure] : []), input.goal, ...(input.adjustments || [])];
   for (const [messageIndex, raw] of messages.entries()) {
     if (!raw) continue;
     const positive = actions(raw).replace(/(?:已经|刚刚|刚才|上次|之前|此前|已)(?:生成|创建|制作|保存|导出|写好|写完)|\b(?:already|previously)\s+(?:created|generated|saved|exported|written)\b/gi, reference => ' '.repeat(reference.length));
@@ -143,9 +145,12 @@ export function deriveContract(input: PlanningInput): Contract {
     }
     for (const match of raw.matchAll(/取消.{0,6}(?:字数|长度)|不限(?:制)?(?:字数|长度)|字数不限|长度不限|字数随意|篇幅随意|无字数要求|不限制字数|不要(?:限制)?字数/gi)) lengthEvents.push({ index: match.index, min: 0, max: 0, unit: 0 });
     const length = lengthEvents.sort((a, b) => a.index - b.index).at(-1);
-    if (length) { result.MinLength = length.min; result.MaxLength = length.max; result.LengthUnit = length.unit; }
+    const legacy = input.legacy?.[messageIndex];
+    const bounds = legacy ? legacy.length : length;
+    if (bounds) { result.MinLength = bounds.min; result.MaxLength = bounds.max; result.LengthUnit = bounds.unit; }
     const format = [...positive.matchAll(/(?<![A-Za-z])(DOCX|Markdown|MD|TXT)(?![A-Za-z])/gi)].at(-1)?.[1].toUpperCase();
     if (format) result.RequiredDocumentFormat = format === 'MARKDOWN' ? 'MD' : format;
+    if (legacy?.format) result.RequiredDocumentFormat = legacy.format;
     if (result.RequiresDocument) for (const event of sectionEvents(raw)) result.RequiredSections = event.sections;
     const count = [...positive.matchAll(/([一二三四五六七八九十两\d]{1,3})\s*份\s*(?:报告|文档|总结|文章)/g)].at(-1);
     if (count) result.RequiredCount = Math.max(1, number(count[1]));
@@ -153,6 +158,7 @@ export function deriveContract(input: PlanningInput): Contract {
     const only = [...raw.matchAll(/(?:只|仅|only)[^。；;，,\n]{0,24}(?:第\s*([一二三四五六七八九十两\d]{1,3})\s*(?:份|个|篇)|\b(first|second|third|fourth)\s+(?:source|document|file))/gi)].at(-1);
     if (only && (!all || only.index >= all.index)) { const ordinal = only[1] ? number(only[1]) : ['first', 'second', 'third', 'fourth'].indexOf(only[2].toLowerCase()) + 1; if (ordinal >= 1 && ordinal <= input.allowed.length) result.RequiredSourceIds = [input.allowed[ordinal - 1]]; }
     else if (all) result.RequiredSourceIds = [...input.allowed];
+    if (legacy?.sources) result.RequiredSourceIds = legacy.sources;
     const fullEvents: { index: number; value: boolean }[] = [];
     for (const match of positive.matchAll(new RegExp(full.source, 'gi'))) if (source.test(positive) || /通读|精读|全文|full[- ]?text/i.test(match[0])) fullEvents.push({ index: match.index, value: true });
     for (const match of raw.matchAll(/只看开头|只看前面|只读开头|只读前\s*\d*\s*页|不用通读|不需要通读|不要通读|不用全文|无需全文|不要全文|不用读全|不用读完|不必读全|只看摘要|只看结论|粗略浏览|初步意见/gi)) fullEvents.push({ index: match.index, value: false });
@@ -169,7 +175,8 @@ export function deriveContract(input: PlanningInput): Contract {
     if (!result.RequiresDocument && !result.ChatOnly) { result.MinLength = 0; result.MaxLength = 0; result.LengthUnit = 0; result.RequiredCount = 1; }
     const hint = [...raw.matchAll(/最终修订|最终版|最新版|旧版|新版|原版|第\s*\d+\s*版/g)].at(-1); if (hint && result.RequiresTargetedEdit) result.EditVersionHint = hint[0];
     const verification = verificationDirective(raw, positive); if (input.requirementsVersion === 1 && verification !== undefined) result.CodeVerification = verification;
-    if (input.requirementsVersion === 1) for (const update of input.requirementUpdates || []) if (update.userRevision === messageIndex) {
+    const userRevision = messageIndex - (input.procedure ? 1 : 0);
+    if (input.requirementsVersion === 1 && userRevision >= 0) for (const update of input.requirementUpdates || []) if (update.userRevision === userRevision) {
       result = applyRequirementChanges(result, update.changes); if (update.changes.fullRead !== undefined) fullRead = update.changes.fullRead;
     }
   }
@@ -212,7 +219,7 @@ export function planTask(input: PlanningInput) {
   const isEdit = contract.RequiresTargetedEdit || edit.test(text), isRead = /总结|概括|解释|分析|阅读|summar|explain|analy|compare|describe|read/i.test(text);
   const isMedia = /视频|字幕|音频|音乐|图片|照片|截图|video|subtitle|audio|music|image|photo|pdf/i.test(text), isOrganize = /整理|分类|标签|收藏|归档|collection|tag|organize|classify/i.test(text);
   // A standalone instruction to check only narrows the automatic tool profile even in assist mode.
-  const inspectOnly = /(?:^|[，。；,;.!?！？\n])\s*(?:请)?(?:只检查|仅检查|只读不写|先别改|不要修改|check only|read[- ]only|do not modify)\s*(?:$|[，。；,;.!?！？\n])/i
+  const inspectOnly = /(?:^|[，。；,;.!?！？\n])\s*(?:请)?(?:只检查|仅检查|只读不写|先别改|不要修改|只预览|仅预览|check only\b|preview only\b|read[- ]only\b|do not modify\b)/i
     .test(input.adjustments?.at(-1) || input.goal);
   const readonly = input.intent === 'discuss' || input.approvalPolicy === 'read_only' || inspectOnly;
   const selected = new Set<string>(groups.core); const add = (names: readonly string[]) => names.forEach(name => selected.add(name));
