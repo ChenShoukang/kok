@@ -439,7 +439,6 @@ namespace kok {
             }
             return String.Join("\n",parts);
         }
-        static string AgentNormalizeText(string text){return String.IsNullOrEmpty(text)?"":text.Replace("\r\n","\n").Replace('\r','\n').TrimEnd();}
         sealed class AgentPageSlice {public int start,end,total;public bool more;}
         // Deterministic page windows. offset is a per-source character offset, so one next_offset can
         // continue every requested source. A single-source page backs up to a line break (at most 160

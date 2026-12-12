@@ -1,5 +1,6 @@
 import {AgentPlatformUi} from './agent-platform.mjs';
 import {AgentOperations} from './agent-operations.mjs';
+import {habitRequest,editPersonal,learnTask,openPersonal,resolvePersonalSkill} from './agent-personal.mjs';
 import {agentWebResult, openWebSearchResults, readWebCapture} from './agent-web-sources.mjs';
 import {AgentArtifacts,piEditorKeyDown,piSplitStyle} from './pi-agent-view.mjs';
 import {openSavedImageProject,previewAgentCaption} from './image-projects.mjs';
@@ -950,6 +951,7 @@ function agentAttachItems(ids){
 }
 function agentMore(anchor){
  GlassMenu.open(anchor,[
+  {key:'personal',label:I18n.text('工作习惯与技能'),icon:'bookmark',action:()=>openPersonal().catch(fail)},
   {key:'tasks',label:I18n.text('任务记录'),icon:'list',action:()=>agentTaskRecords()},
   {key:'memory',label:I18n.text('长期记忆'),icon:'bookmark',action:()=>AgentPlatformUi.memories()},
   {key:'command-jobs',label:I18n.text('后台作业'),icon:'list',action:()=>AgentPlatformUi.commandJobs()},
@@ -1218,10 +1220,26 @@ async function agentRunPromptCommand(name,args){
 }
 async function agentAddInput(value,queued=false){
  const text=value.trim();if(!text||agent.inputFlight)return;
+ const habit=habitRequest(text);
+ if(habit&&agentAvailable()){
+  clearTimeout(agent.saveTimer);
+  return editPersonal({kind:'habit',title:habit.replace(/[「」\r\n]/g,' ').slice(0,24),text:habit},{input:text});
+ }
  if(text==='/tree'){if(agent.job){toast(I18n.text('请先停止当前任务。'),true);return;}return agentOpenTree();}
  const promptCommand=agentPromptCommand(text);if(promptCommand)return agentRunPromptCommand(promptCommand.name,promptCommand.args);
  const command=agentSkillCommand(text);if(command)return agentRunSkillCommand(command.name,command.rest);
- if(!agent.job)return agent.recovery?.respondable?agentRespond(text):runAgent(text);
+ if(!agent.job){
+  if(!agentAvailable())return;
+  const session=agent.sessionId;
+  let personal;
+  agent.inputFlight=true;
+  try{personal=await resolvePersonalSkill(text);}
+  finally{agent.inputFlight=false;agentSyncInput();}
+  if(session!==agent.sessionId||!agentAvailable())return;
+  if(agent.recovery?.respondable&&!personal)return agentRespond(text);
+  if(personal&&(agent.revisionArtifactId||agent.imageProject||agent.videoProject))throw Error(I18n.language==='en'?'Start a new task to run this skill.':'请新建任务调用个人技能。');
+  return runAgent(text,null,false,personal);
+ }
  const job=agent.job,session=agent.sessionId,mode=queued?'follow':'steer';
  const clearSent=()=>{if(session!==agent.sessionId)return;const input=$('#agent-input');if(agent.draft===value){agent.draft='';if(input&&input.value===value)input.value='';}};
  // The native task id only exists after agentTaskStart resolves; agentTrack flushes this hold list.
@@ -1297,7 +1315,7 @@ async function agentRunWeeklyReport(project,job){
 }
 // skillOverride comes only from an explicit `/skill:name` command: it bypasses the local planner and
 // asks the model to load the discovered skill body through the read-only load_skill tool.
-async function runAgent(goal,skillOverride=null,weeklySkillCommand=false){
+async function runAgent(goal,skillOverride=null,weeklySkillCommand=false,personal=null){
  if(agent.job||agentLocalFlight||agentProjectHydrating||!agentAvailable()||!goal.trim())return;
  if(agent.storageBlocked)throw Error(I18n.text('Agent 会话无法读取，原记录已保留。'));
  let scope=agentScope();
@@ -1322,20 +1340,26 @@ async function runAgent(goal,skillOverride=null,weeklySkillCommand=false){
  // Built-in presets and imported custom skills keep their exact previous behavior. A discovered
  // (native) skill is only used when the selection is not shadowed by a local skill with that name;
  // an explicit native skill (picker or /skill command) always goes to the model, never the local planner.
- const skill=AgentModel.skill(agent.skill,goal,AgentSkills.custom()),preset=!!skill&&AgentModel.presets.includes(skill);
- const nativeSkill=skillOverride||(skill||!agent.skill||agent.skill==='auto'?null:agent.nativeSkills.find(s=>s.name===agent.skill)||null);
- if(!agent.revisionArtifactId&&(weeklySkillCommand||agentCanUseWeeklyReport()&&!nativeSkill&&isWeeklyReportRequest(job.goal))){
+ const skill=personal?null:AgentModel.skill(agent.skill,goal,AgentSkills.custom()),preset=!!skill&&AgentModel.presets.includes(skill);
+ const nativeSkill=skillOverride||(personal||skill||!agent.skill||agent.skill==='auto'?null:agent.nativeSkills.find(s=>s.name===agent.skill)||null);
+ if(!personal&&!agent.revisionArtifactId&&(weeklySkillCommand||agentCanUseWeeklyReport()&&!nativeSkill&&isWeeklyReportRequest(job.goal))){
   await agentRunWeeklyReport(agent.project,job);
   return;
  }
  // Local deterministic answers never reach the model and never consume the request budget.
- const local=skillOverride||nativeSkill||agent.revisionArtifactId||agent.imageProject||agent.videoProject?null:await agentLocalPlan(goal.trim(),scope);
+ const local=personal||skillOverride||nativeSkill||agent.revisionArtifactId||agent.imageProject||agent.videoProject?null:await agentLocalPlan(goal.trim(),scope);
  if(job.cancelled){if(agent.job===job)agent.job=null;agentSetPhase('任务已停止');agentPaint();renderNav();return;}
  if(local?.handled){if(agent.job===job)agent.job=null;await agentLocalAnswer(goal.trim(),local);return;}
  const scopeKey=agentScopeKey();if(agent.lastScope!==scopeKey){agent.history=[];agent.lastScope=scopeKey;}
  const instruction=skillOverride?agentNativeSkillInstruction(skillOverride.name):nativeSkill?agentNativeSkillInstruction(nativeSkill.name):skill&&!preset?('[Skill: '+skill.name+'] '+skill.instructions).slice(0,800):'';
  const options={approvalPolicy:agent.approvalPolicy,semanticCompression:agent.semanticCompression,contextTokens:agent.contextTokens,reserveTokens:agentCompactionSetting('reserveTokens'),keepRecentTokens:agentCompactionSetting('keepRecentTokens'),useMemory:agent.useMemory,allowDelegation:agent.allowDelegation,allowSandbox:agent.allowSandbox,...(agent.allowedTools?{allowedTools:agent.allowedTools}:{}),sessionId:agent.sessionId,sessionLeafId:[...agent.messages].reverse().find(m=>['user','agent'].includes(m.role)&&/^[a-f0-9]{32}$/.test(String(m.id||'')))?.id||'',goal:goal.trim(),intent:agent.intent,protocol:agent.protocol,handoff:agent.handoff,...(agent.project?.id?{projectId:agent.project.id}:{}),workflow:!skillOverride&&preset?skill.name:'',instruction,scope,history:AgentModel.history(agent.history,Math.min(6000,Math.floor(agent.budget/3))).slice(-10),budget:agent.budget,requestLimit:agent.requestLimit,costLimit:agent.costLimit,inputRate:agent.inputRate,outputRate:agent.outputRate};
  options.runtime='auto';
+ if(personal){
+  options.personalSkillId=personal.id;options.personalSkillRevision=personal.revision;
+  options.history=[];options.handoff=null;
+  if(options.approvalPolicy!=='read_only')options.approvalPolicy='each';
+  agent.messages.push({id:uid(),role:'agent',meta:true,text:I18n.text('使用技能')+' · '+personal.title});
+ }
  if(agent.project?.id&&agent.revisionArtifactId)options.revisionArtifactId=agent.revisionArtifactId;
  if(agent.imageProject?.id)options.imageProjectId=agent.imageProject.id;
  if(agent.videoProject?.id){options.videoProjectId=agent.videoProject.id;if(agent.videoProject.generate)options.videoSubtitleGeneration=true;if(agent.videoProject.language)options.videoTranslationLanguage=agent.videoProject.language;if(agent.videoProject.format)options.videoExportFormat=agent.videoProject.format;}
@@ -1508,6 +1532,8 @@ document.addEventListener('click',event=>{
  if(t.closest('[data-agent-clear-mode]')){if(agent.job)return;agent.intent='assist';agentPaint({scroll:false});return;}
  if(t.closest('[data-agent-clear-skill]')){if(agent.job)return;agent.skill='';agentPaint({scroll:false});return;}
  if(t.closest('[data-agent-pick]')){if(!agent.job)agentPickItems();return;}
+ const learn=t.closest('[data-save-task-skill]');
+ if(learn){learnTask(learn.dataset.saveTaskSkill).catch(fail);return;}
  const project=t.closest('[data-agent-open-project]');
  const revision=t.closest('[data-chat-revise]');
  if(revision){prepareChatRevision(revision).catch(fail);return;}

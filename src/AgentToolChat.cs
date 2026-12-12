@@ -14,12 +14,6 @@ namespace kok {
     // The model called tools with invalid arguments. Messages answer every call with an error so the next round can repair it.
     public sealed class AgentRepair:Exception {
         public readonly List<object> messages;public AgentRepair(string problem,List<object> messages):base(problem){this.messages=messages;}
-        public static AgentRepair ForTurn(AgentModelTurn turn,string[] problems){
-            var rows=new List<object>();if(turn.protocol=="tools"){
-                rows.Add(new{role="assistant",content=turn.reply.reply,tool_calls=turn.reply.actions.Select((action,n)=>{var args=new Dictionary<string,object>(action.args);if(!String.IsNullOrEmpty(action.why))args["why"]=action.why;return new{id=turn.providerIds[n],type="function",function=new{name=action.tool,arguments=Library.Json.Serialize(args)}};}).ToArray()});
-                for(int n=0;n<turn.reply.actions.Count;n++)rows.Add(new{role="tool",tool_call_id=turn.providerIds[n],content=problems[n]==null?"Not executed because another call was invalid. Repeat it if needed.":"Error: "+problems[n]+". Nothing was executed. Inspect list_mcp_tools for the approved schema and correct the call."});
-            }return new AgentRepair(String.Join("; ",problems.Where(p=>p!=null)),rows.Count==0?null:rows);
-        }
     }
     public partial class TranslationService {
         sealed class ToolCallDraft {public string id="",name="";public StringBuilder arguments=new StringBuilder();}

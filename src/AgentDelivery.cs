@@ -153,7 +153,6 @@ namespace kok {
             if(requirement.maxChars>0)return "不超过 "+requirement.maxChars+" 个"+unit;
             return "";
         }
-        internal static string LengthRangeText(AgentDeliveryRequirement requirement){return RangeText(requirement);}
 
         // Compact guidance appended to the task instructions. It reads the SAME current contract as the
         // acceptance layer, so it never hints at replaced/cancelled requirements (review #2/#3).

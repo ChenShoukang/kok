@@ -168,7 +168,7 @@ if(AgentCommandJobTools.Names.Contains(call.tool)&&view.ContainsKey("result")&&v
             var readiness=!live&&String.IsNullOrEmpty(t.options.parentTaskId)?AgentTaskControl.Readiness(t):new AgentTaskReadiness();
 return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??"",continuation=new{taskId=t.options.continuationTaskId,goal=t.options.continuationGoal,domain=t.options.continuationDomain,files=t.options.continuationFiles},status=t.status,phase=t.phase,error=error,errorKind=errorKind,retryable=t.retryable,running=live,resumable=readiness.resumable,respondable=readiness.respondable,messages=messages,sequence=t.sequence,options=t.options,taskSpec=AgentContracts.Task(t),assets=AgentContracts.Assets(t,normalLibrary),plan=t.plan,planCurrent=t.PlanCurrent,planInvalidation=t.planInvalidation,reviewInvalidation=t.reviewInvalidation,verification=t.verification,contextCheckpoint=t.checkpoint==null?null:new{id=t.checkpoint.id,through=t.checkpoint.through,current=CheckpointCurrent(t),summary=t.checkpoint.summary},contextUpperBound=ContextUpperBound(t),contextUsage=new{tokens=contextTokens,window=contextWindow,reserveTokens=reserveTokens,keepRecentTokens=keepRecentTokens,percent=contextWindow>0?Math.Round(100.0*contextTokens/contextWindow,1):0,source=t.lastUsageInputTokens>0&&!t.lastUsageEstimated?"usage":"estimate",lastCompaction=t.checkpoint==null?null:new{id=t.checkpoint.id,through=t.checkpoint.through,reason=t.checkpoint.reason,tokensBefore=t.checkpoint.tokensBefore,summary=t.checkpoint.summary,current=CheckpointCurrent(t)}},children=t.calls.Where(c=>c.childTaskId!=null).Select(c=>new{callId=c.id,taskId=c.childTaskId,status=c.status}).ToArray(),metrics=AgentTrace.Requests(t),usage=new{inputTokens=t.inputTokens,outputTokens=t.outputTokens,cachedTokens=t.cachedTokens,estimated=t.estimated,cost=t.cost,requests=t.requests,repairs=t.repairs},calls=t.calls.Select(c=>new{id=c.id,tool=c.tool,status=c.status,resultEventId=c.resultEventId,errorKind=c.errorKind,error=c.error,hostGenerated=c.hostGenerated}).ToArray(),queue=t.QueuedInputs.Select(i=>new{id=i.id,text=i.text,mode=i.mode,created=i.created}).ToArray(),restoredInputs=t.RestoredInputs.Select(i=>new{id=i.id,text=i.text,mode=i.mode}).ToArray(),protocol=t.protocol};
         }
-        AgentTaskEngine MakeEngine(AgentTaskState t){AgentTaskEngine engine=null;engine=new AgentTaskEngine(t,TaskJournal,()=>ValidateTask(t),RunTaskModel,
+        AgentTaskEngine MakeEngine(AgentTaskState t){AgentTaskEngine engine=null;engine=new AgentTaskEngine(t,TaskJournal,()=>ValidateTask(t),RunResearchModel,
             async(s,c,token)=>{
                 ValidateTask(s);if(!ToolAllowed(s,AgentRules.Tools.First(x=>x.Name==c.tool)))throw new AgentFailure("policy","此工具未获得当前任务授权。");if(AgentAdvancedTools.Names.Contains(c.tool))return await PlatformRead(s,c,token);var readSpec=AgentRules.Tools.First(tool=>tool.Name==c.tool);context.Policy.Ensure(readSpec.Requires.Value,readSpec.Module);if(c.tool=="load_skill")return LoadSkill(c);if(c.tool=="list_mcp_tools")return Mcp.Catalog(ModuleContext.Text(c.args,"serverId"),ModuleContext.Text(c.args,"tool"));var previous=s.calls.LastOrDefault(x=>x.id!=c.id&&x.status=="done"&&x.tool==c.tool&&Library.Json.Serialize(x.args)==Library.Json.Serialize(c.args)&&Library.Json.Serialize(x.sources)==Library.Json.Serialize(normalLibrary.AgentSourceStamps(x.sources.Keys)));
                 if(c.tool=="search_projects"||c.tool=="inspect_project")return await Task.Run(()=>ReadProjectLookup(s,c,token),token);
@@ -240,6 +240,13 @@ return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??
                 }
                 o.allowed=normalLibrary.ResolveAgentScope(o.scope);if(!new[]{"each","task","read_only"}.Contains(o.approvalPolicy))throw new InvalidDataException("Invalid approval policy.");if(String.IsNullOrEmpty(o.workflow))o.workflow=AgentTaskIntent.NormalizedWorkflow(o.goal);o.workflowGuidance=AgentWorkflows.Load(appDir,o.workflow);if(o.handoff!=null)ValidateHandoff(o.handoff,o.allowed);
                 PrepareProjectRevision(o,project);
+                if(!String.IsNullOrEmpty(o.personalSkillId)){
+                    if(!String.IsNullOrEmpty(o.revisionArtifactId)||AgentImageProjectTools.Target(o)!=""||AgentVideoProjectTools.Target(o)!="")throw new InvalidDataException("任务设置无效。");
+                    var skill=Memories.List().FirstOrDefault(r=>r.kind=="skill"&&r.id==o.personalSkillId&&r.revision==o.personalSkillRevision);
+                    if(skill==null)throw new AgentConflictException("记忆已被修改，请重新打开后再操作。");
+                    o.instruction=skill.text;o.workflow="";o.workflowGuidance="";
+                    if(o.approvalPolicy!="read_only")o.approvalPolicy="each";
+                }
                 if(AgentImageProjectTools.Target(o)!=""){
                     if(!AgentImageProjectTools.Available(appDir)||!normalLibrary.ModuleEnabled("photo"))throw new InvalidOperationException("图片工程工具不可用。");
                     normalLibrary.CheckImageProjectScope(o);
@@ -257,7 +264,7 @@ return new{id=t.id,sessionId=t.options.sessionId,projectId=t.options.projectId??
                 // An explicit caller allow-list always wins over the automatic profile; an automatic profile is
                 // marked so a later task.adjusted can re-derive both delivery and tools (#12/#13).
                 o.delivery=new AgentDeliveryRequirement();
-                PrepareContinuation(o);
+                if(String.IsNullOrEmpty(o.personalSkillId))PrepareContinuation(o);
                 o.requirementsVersion=1;
                 AgentBusinessCore.Prepare(o,normalLibrary,appDir);var plan=AgentBusinessCore.Plan(o,null);
                 if(!String.IsNullOrEmpty(o.revisionArtifactId))o.allowedTools=plan.tools;

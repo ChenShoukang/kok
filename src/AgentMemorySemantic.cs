@@ -46,7 +46,7 @@ namespace kok {
             if (config == null || !config.enabled || String.IsNullOrWhiteSpace(config.model)) return lexical;
             var scope = new HashSet<string>(allowed ?? Enumerable.Empty<string>());
             List<AgentMemoryRecord> fresh;
-            lock (gate) fresh = Read().items.Where(r => r.ids.All(scope.Contains) && Fresh(r)).Select(Clone).ToList();
+            lock (gate) fresh = Read().items.Where(r => String.IsNullOrEmpty(r.kind) && r.ids.All(scope.Contains) && Fresh(r)).Select(Clone).ToList();
             if (fresh.Count == 0) return lexical;
             try {
                 embedder = embedder ?? new LocalEmbedder();

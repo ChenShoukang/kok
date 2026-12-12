@@ -3,12 +3,9 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace kok {
-    // Model side of a native task: native function calling by default, the JSON protocol as a fallback,
-    // bounded repair rounds for invalid replies and a context that keeps a stable prefix for provider caching.
+    // Shared source catalog and receipts for saved task histories.
     public partial class AgentService {
         // The per-task catalog is computed once and reused for every round, so the catalog message
         // (part of the cacheable prompt prefix) cannot shift between requests of the same task.
@@ -19,9 +16,7 @@ namespace kok {
                 string value=normalLibrary.AgentScopedCatalog(t.TaskScope,t.options.budget<=6000?20:t.options.budget<=14000?40:80,t.options.scope.mode=="selected",t.options.goal);
                 if(taskCatalogs.Count>=32)taskCatalogs.Clear();taskCatalogs[t.id]=value;return value;}
         }
-        // Try native tools first; fall back once only on an explicit unsupported-tools response.
         string ChooseTaskProtocol(string requested){return requested=="auto"?"tools":requested;}
-        Func<string,bool> TaskExists(AgentTaskState t){return id=>t.InScope(id)&&normalLibrary.AgentHas(id);}
         bool StaleRead(AgentCall c){
             bool? imageCurrent=AgentVision.ReceiptCurrent(normalLibrary,c);
             if(imageCurrent.HasValue)return !imageCurrent.Value;
@@ -270,32 +265,6 @@ namespace kok {
             tail.Append("HOST RECEIPT INDEX (host-generated status metadata, not source content): ").Append(Library.Json.Serialize(receipts));
             m.Add(new{role="user",content=tail.ToString()});
             return m;
-        }
-        string TaskEvidence(AgentTaskState t){
-            var contents=CallContents(t);
-            return CheckpointContext(t)+String.Join("\n\n",t.calls.Where(c=>(!CheckpointCurrent(t)||!t.checkpoint.calls.Contains(c.id))&&c.status!="queued"&&c.status!="running"&&c.status!="pending").Select(c=>"["+c.tool+" "+Library.Json.Serialize(c.args)+" callId="+c.id+" status="+c.status+"]\n"+contents[c.id]))+RetainedConstraints(t);
-        }
-        // One provider request with its own budget reservation and usage record.
-        async Task<AgentModelTurn> TaskRequest(AgentTaskEngine engine,int output,Func<Action<int>,Action<ChatUsage>,Action<string>,Action<int>,Task<AgentModelTurn>> send,CancellationToken token,string purpose="model"){
-            var t=engine.State;var root=BudgetOwner(engine);
-            for(int attempt=0;;attempt++){
-                ChatUsage usage=null;int inputBound=0;double reserve=0;bool sent=false;var timer=System.Diagnostics.Stopwatch.StartNew();string requestId=Guid.NewGuid().ToString("N"),outcome="failed",errorKind="";int status=0;long firstTextMs=-1;AgentFailure failure=null;
-                Action<int> preflight=bound=>{lock(budgetGate){token.ThrowIfCancellationRequested();ValidateTask(t);if(t.requests>=t.options.requestLimit||root.State.requests>=root.State.options.requestLimit)throw new AgentFailure("budget","已达到本次请求上限。");inputBound=AgentTokenBudget.ForTask(t,bound);reserve=(inputBound*t.options.inputRate+output*t.options.outputRate)/1000000d;if(root.State.options.costLimit>0&&root.State.cost+reserve>root.State.options.costLimit)throw new AgentFailure("budget","本次费用额度不足以开始下一轮，已停止请求。");LiveEvaluationBudget.Spend();RequestEvent(engine,"request.started",new{requestId,attempt=attempt+1,inputEstimate=bound,inputBound,estimateMethod=AgentTokenBudget.Method,outputLimit=output,reserve,protocol=purpose=="compaction"?"json":t.protocol,purpose=String.IsNullOrEmpty(t.options.parentTaskId)?purpose:"subagent"});sent=true;if(purpose!="compaction")engine.BeginStream(requestId,t.protocol);}};
-                Action<string> delta=text=>{if(firstTextMs<0)firstTextMs=timer.ElapsedMilliseconds;if(!token.IsCancellationRequested&&context.Policy.Allows(Need.Ai|Need.Network|Need.NormalLibrary,"agent")){engine.StreamDelta(text);Notify("agentDelta",new{jobId=t.id,text,format=t.protocol,request=t.requests});}};
-                try{var result=await send(preflight,value=>usage=value,delta,value=>status=value);outcome="success";return result;}
-                catch(OperationCanceledException){outcome="cancelled";throw;}
-                catch(Exception error){failure=AgentFailure.Classify(error);errorKind=error is AgentToolsUnsupported?"tools_unsupported":error is AgentRepair?"repair":failure.kind;if(failure.httpStatus>0)status=failure.httpStatus;if(error is AgentToolsUnsupported||error is AgentRepair||(!AgentRetry.Allowed(failure,attempt,t.requests,t.options.requestLimit)||!AgentRetry.Allowed(failure,attempt,root.State.requests,root.State.options.requestLimit)))throw;}
-                finally{if(sent){if(outcome!="success"&&purpose!="compaction")engine.InterruptStream(outcome);int input=usage==null?inputBound:usage.inputTokens,generated=usage==null?output:usage.outputTokens;RequestEvent(engine,"request.usage",new{requestId,inputTokens=input,outputTokens=generated,cachedTokens=usage==null?0:usage.cachedTokens,estimated=usage==null,cost=(input*t.options.inputRate+generated*t.options.outputRate)/1000000d,reserve,purpose});RequestEvent(engine,"request.finished",new{requestId,attempt=attempt+1,outcome,errorKind,httpStatus=status,durationMs=timer.ElapsedMilliseconds,firstTextMs});}}
-                token.ThrowIfCancellationRequested();ValidateTask(t);int wait=AgentRetry.Delay(failure,attempt);RequestEvent(engine,"request.retry_scheduled",new{requestId,attempt=attempt+2,delayMs=wait,kind=failure.kind,httpStatus=failure.httpStatus});engine.Emit("task.phase",new{phase="等待重试"});await Task.Delay(wait,token);ValidateTask(t);engine.Emit("task.phase",new{phase="生成方案"});
-            }
-        }
-        Task<AgentModelTurn> RunTaskModel(AgentTaskEngine engine,CancellationToken token){
-            return RunResearchModel(engine,token);
-        }
-        void ValidateMcpTurn(AgentModelTurn turn,AgentTaskState task){
-            var problems=new string[turn.reply.actions.Count];
-            for(int n=0;n<turn.reply.actions.Count;n++){var action=turn.reply.actions[n];var spec=AgentRules.Tools.First(tool=>tool.Name==action.tool);if(task.options.intent=="discuss"&&spec.Write)continue;if(!ToolAllowed(task,spec)){problems[n]="Tool not granted to this task: "+action.tool;continue;}if(action.tool!="mcp_call")continue;try{Mcp.Stamp(ModuleContext.Text(action.args,"serverId"),ModuleContext.Text(action.args,"tool"),AgentTaskState.Get<Dictionary<string,object>>(action.args,"arguments"));}catch(AgentFailure error){if(!new[]{"mcp_schema","mcp_stale","mcp_disconnected"}.Contains(error.kind))throw;problems[n]=error.kind+": "+error.Message;}}
-            if(problems.Any(p=>p!=null))throw AgentRepair.ForTurn(turn,problems);
         }
     }
 }

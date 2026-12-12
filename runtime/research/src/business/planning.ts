@@ -6,7 +6,7 @@ export interface Contract {
   RequiredSourceIds: string[]; RequiredSections: string[]; ForbiddenArtifacts: string[]; ChatOnly: boolean; RequiredCount: number; CodeVerification: boolean | null; Purpose: string; Audience: string;
 }
 export interface PlanningInput {
-  goal: string; adjustments: string[]; allowed: string[]; intent: string; approvalPolicy: string;
+  goal: string; procedure?: string; adjustments: string[]; allowed: string[]; intent: string; approvalPolicy: string;
   requirementsVersion?: number; requirementUpdates?: RequirementUpdate[];
   scope: { mode: string; ids?: string[] }; explicitTools: string[] | null;
   features: { memory: boolean; delegation: boolean; sandbox: boolean; search: boolean; parent: boolean };
@@ -100,7 +100,7 @@ export function deriveContract(input: PlanningInput): Contract {
   let result = empty(input.allowed), fullRead: boolean | undefined;
   const forbid = (kind: string) => { if (input.requirementsVersion === 1 && !result.ForbiddenArtifacts.includes(kind)) result.ForbiddenArtifacts.push(kind); };
   const allow = (kind: string) => { result.ForbiddenArtifacts = result.ForbiddenArtifacts.filter(value => value !== kind); };
-  const messages = [input.goal, ...(input.adjustments || [])];
+  const messages = [input.procedure || '', input.goal, ...(input.adjustments || [])].filter(Boolean);
   for (const [messageIndex, raw] of messages.entries()) {
     if (!raw) continue;
     const positive = actions(raw).replace(/(?:已经|刚刚|刚才|上次|之前|此前|已)(?:生成|创建|制作|保存|导出|写好|写完)|\b(?:already|previously)\s+(?:created|generated|saved|exported|written)\b/gi, reference => ' '.repeat(reference.length));
@@ -201,7 +201,7 @@ const revisionTools = new Map([
 ]);
 
 export function planTask(input: PlanningInput) {
-  const contract = deriveContract(input), text = actions([input.goal, ...(input.adjustments || [])].join('\n'));
+  const contract = deriveContract(input), text = actions([input.procedure, input.goal, ...(input.adjustments || [])].filter(Boolean).join('\n'));
   const context = { ...input.context, files: [...(input.context.files || [])] };
   if (context.domain === 'coding' && (contract.RequiresDocument || contract.RequiresPresentation || /所选资料|所选文档|资料库/.test(text))) { context.taskId = ''; context.domain = ''; context.files = []; }
   const isCode = coding(text) || context.domain === 'coding';

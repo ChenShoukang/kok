@@ -1,0 +1,127 @@
+const tr=(zh,en)=>I18n.language==='en'?en:zh;
+const title=()=>I18n.text('工作习惯与技能');
+const command=name=>tr('用技能「'+name+'」','Use skill 「'+name+'」');
+const personalRows=async()=>(await native('agentMemoryList')).map(row=>row.record).filter(r=>r.kind==='habit'||r.kind==='skill');
+
+export function habitRequest(text){
+ return /^(?:请)?(?:帮我)?(?:记住(?:(?:我的)?(?:工作习惯|习惯|偏好)(?:是)?)?|remember)(?:[：:，,]\s*|\s+|(?=我|以后|下次|每次))(.+)$/is.exec(text)?.[1]?.trim();
+}
+
+// Only a direct invocation loads a procedure. Mentions in attachments or history never trigger it.
+export async function resolvePersonalSkill(text){
+ const match=/^(?:请)?(?:帮我)?(?:使用|用|调用|运行|执行|按|use\s+|run\s+)(?:\s*)(技能|skill\s+)?\s*(.+)$/is.exec(text);
+ if(!match)return null;
+ const rest=match[2].trim(),quoted=/^「([^」]+)」/.exec(rest);
+ const candidates=(await personalRows()).filter(r=>{
+  if(r.kind!=='skill')return false;
+  const name=r.title.toLowerCase();
+  return quoted?quoted[1].toLowerCase()===name:rest.toLowerCase().startsWith(name)&&/^(?:$|[\s，,。！!]|来|处理)/.test(rest.slice(name.length));
+ });
+ if(candidates.length===1)return candidates[0];
+ if(match[1]||candidates.length)throw Error(tr('请在工作习惯与技能里选择要调用的技能。','Choose a saved skill in Preferences and skills.'));
+ return null;
+}
+
+const operations={
+ search_projects:['查找相关项目','Find relevant projects'],inspect_project:['核对项目资料和成果','Inspect project inputs and outputs'],
+ search_library:['查找当前范围内的资料','Find material in scope'],read_items:['核对资料信息','Inspect source metadata'],
+ read_document:['阅读当前文档','Read the current document'],read_spreadsheet:['读取表格并核对数据','Read and check spreadsheet data'],
+ replace_document_text:['按本次要求修改文档并保留其余内容','Edit the document as requested, preserving unrelated content'],
+ create_document:['根据本次资料创建文档','Create a document from current inputs'],edit_spreadsheet:['更新表格并重新核算','Edit and recalculate the spreadsheet'],
+ create_presentation:['根据本次资料创建演示文稿','Create a presentation from current inputs'],edit_presentation:['修改演示文稿并保留其他页面','Edit the presentation, preserving other slides'],
+ read_presentation:['阅读演示文稿','Read the presentation'],add_tags:['按本次要求添加标签','Add the requested tags'],
+ set_collection:['按本次要求整理分类','Organize into the requested collection'],write_note:['整理并写入笔记','Write the notes']
+};
+function completedTools(task){
+ return [...new Set(task.calls.filter(c=>c.status==='done'&&!c.hostGenerated&&!['update_plan','finish_task','update_task_spec','remember_memory','search_memory'].includes(c.tool)).map(c=>c.tool))];
+}
+export function canLearn(task){
+ return task?.status==='completed'&&!task.running&&task.verification?.level==='evidence_checked'&&
+  (!task.plan?.length||task.planCurrent!==false&&task.plan.every(step=>step.status==='done'))&&
+  !!task.calls?.length&&!task.calls.some(c=>['undone','pending','failed','skipped'].includes(c.status))&&completedTools(task).length>0;
+}
+
+function draftSkill(task){
+ // Never replay arguments, receipts, grants or source IDs.
+ const names=[...new Set([...(task.options.allowed||[]),...task.messages.flatMap(m=>m.sourceIds||[])].map(id=>byId(id)?.name).filter(Boolean))].sort((a,b)=>b.length-a.length);
+ const clean=value=>{
+  let s=String(value||'');
+  for(const name of names)s=s.replaceAll(name,'…');
+  return s.replace(/https?:\/\/\S+|(?:[a-z]:\\|\/)[^\n，。]+|[\w.+-]+@[\w.-]+|[\da-f]{20,}|[「《“"][^」》”"]+[」》”"]|[^\s，。]+\.(?:docx?|md|txt|pptx?|xlsx?|csv|pdf|png|jpg|mp4)|[￥¥$]?\d[\d.,:%/-]*[元年月日]?|(?:星期|周)[一二三四五六日天]/gi,'…').replace(/…+/g,'…').trim().slice(0,80);
+ };
+ const steps=(task.plan||[]).map(p=>clean(p.title)).filter(Boolean);
+ if(!steps.length&&!task.options.personalSkillId){
+  const summary=clean(task.options.goal).split(/[。\n!?！？]/)[0].replace(/(?:把|将).{1,48}(?:改成|改为|替换为).*/,'按本次要求替换对应内容');
+  if(summary)steps.push(summary);
+ }
+ const tools=completedTools(task).map(tool=>operations[tool]?tr(...operations[tool]):tool);
+ const final=tr('回读本次结果，核对要求，列出未完成项。','Read back results, verify requirements and report gaps.');
+ const body=[...new Set([...steps,...tools])].join('\n');
+ return {kind:'skill',title:(steps[0]||tools.at(-1)).replace(/[「」\r\n]/g,' ').slice(0,40),text:body.slice(0,699-final.length)+'\n'+final};
+}
+async function verifiedTask(taskId){
+ const task=await native('agentTaskRead',{taskId});
+ if(!canLearn(task))throw Error(tr('请先完成任务并核对最新结果。','Complete the task and verify current results first.'));
+ return task;
+}
+export async function learnTask(taskId){
+ const task=await verifiedTask(taskId);
+ if(AgentUi.available())editPersonal(draftSkill(task),{taskId});
+}
+
+export function editPersonal(record,{taskId='',input=''}={}){
+ const habit=record.kind==='habit',session=AgentUi.state.sessionId;
+ const heading=habit?tr('工作习惯','Work preference'):record.id?tr('编辑技能','Edit skill'):I18n.text('保存为技能');
+ const tip=habit?tr('开启长期记忆后，工作习惯会随任务发送给模型。请勿填写敏感信息。','With memory on, preferences are sent to the model. Leave out sensitive data.'):
+  tr('请把具体文件、人名和数值改成通用步骤。下次用当前资料重新执行，每项修改仍需确认。','Generalize names, files and values. Reruns use current inputs and require approval for each change.');
+ const enable=habit&&!AgentUi.state.useMemory;
+ const save=enable?tr('保存并启用长期记忆','Save and enable memory'):I18n.text('保存');
+ showSmall('<h2>'+heading+'</h2><p class="dialog-description">'+tip+'</p><form id="agent-personal-form" class="agent-platform-form">'+
+  '<label class="form-label">'+I18n.text('标题')+'<input name="title" required maxlength="40" value="'+esc(record.title)+'"></label>'+
+  '<label class="form-label">'+(habit?I18n.text('内容'):tr('复用步骤','Steps'))+'<textarea name="text" required rows="'+(habit?3:8)+'" maxlength="'+(habit?240:700)+'">'+esc(record.text)+'</textarea></label>'+
+  '<div class="document-form-actions"><button type="button" class="text-button" data-close-small>'+I18n.text('取消')+'</button><button class="button primary" type="submit">'+save+'</button></div></form>');
+ const form=$('#agent-personal-form');
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const button=form.querySelector('[type=submit]');button.disabled=true;
+  try{
+   const name=form.elements.title.value.trim(),text=form.elements.text.value.trim();
+   if(taskId)await verifiedTask(taskId);
+   if(!form.isConnected||!$('#small-dialog').open||!AgentUi.available()||session!==AgentUi.state.sessionId)return;
+   await native('agentMemorySave',{record:{id:record.id||'',title:name,text,kind:record.kind,ids:[]},expected:record.revision||''});
+   if(!AgentUi.available()||session!==AgentUi.state.sessionId)return;
+   if(enable)AgentUi.state.useMemory=true;
+   const composer=$('#agent-input');
+   if(input&&composer?.value.trim()===input){composer.value='';AgentUi.state.draft='';}
+   await closeSmall();AgentUi.render();await AgentUi.save();
+   toast(habit?tr('已记住工作习惯','Preference saved'):tr('下次输入 ','Next time type ')+command(name));
+  }catch(error){button.disabled=false;fail(error);}
+ };
+}
+
+export async function openPersonal(){
+ const rows=await personalRows();
+ if(!AgentUi.available())return;
+ const button=(key,label)=>'<button type="button" class="text-button" data-personal="'+key+'">'+label+'</button>';
+ const hint=AgentUi.state.useMemory?tr('长期记忆已开启，工作习惯会发送给模型。','Memory is on. Preferences are shared with the model.'):tr('长期记忆已关闭，工作习惯暂不使用。','Memory is off. Preferences are paused.');
+ showSmall('<h2>'+title()+'</h2><p class="dialog-description">'+hint+tr(' 技能仅在点名时使用。',' Skills load only on request.')+'</p>'+
+  '<div class="agent-memory-actions">'+button('new',tr('添加工作习惯','Add preference'))+button('toggle',AgentUi.state.useMemory?tr('关闭长期记忆','Disable memory'):tr('启用长期记忆','Enable memory'))+'</div>'+
+  '<div class="agent-memory-list">'+(rows.map(r=>'<article data-personal-id="'+esc(r.id)+'"><header><b data-user-content>'+esc(r.title)+'</b><small>'+tr(...(r.kind==='habit'?['工作习惯','Preference']:['技能','Skill']))+'</small></header><p data-user-content>'+esc(r.text)+'</p><footer>'+
+   (r.kind==='skill'?button('use',tr('填入对话','Insert in chat')):'')+button('edit',I18n.text('编辑'))+button('delete',I18n.text('删除'))+'</footer></article>').join('')||
+   '<p class="agent-memory-empty">'+tr('试试说「记住：先说结论」。任务核对通过后，可以保存为技能。','Try “Remember: lead with conclusions”. Verified tasks can be saved as skills.')+'</p>')+'</div><button type="button" class="text-button" data-close-small>'+I18n.text('关闭')+'</button>');
+ for(const b of document.querySelectorAll('#small-dialog [data-personal]'))b.onclick=async()=>{
+  const action=b.dataset.personal,r=rows.find(row=>row.id===b.closest('article')?.dataset.personalId);
+  try{
+   if(action==='new')return editPersonal({kind:'habit',title:'',text:''});
+   if(action==='toggle'){AgentUi.state.useMemory=!AgentUi.state.useMemory;await AgentUi.save();AgentUi.render();return await openPersonal();}
+   if(action==='edit')return editPersonal(r);
+   if(action==='use'){
+    if(AgentUi.state.job)return toast(I18n.text('请先停止当前任务。'),true);
+    await closeSmall();const input=$('#agent-input');if(!input)return;
+    input.value=command(r.title)+' '+input.value;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();return;
+   }
+   if(action==='delete'){b.textContent=tr('确认删除','Confirm deletion');b.dataset.personal='confirm';return;}
+   if(action==='confirm'){b.disabled=true;await native('agentMemoryDelete',{id:r.id,revision:r.revision});await openPersonal();}
+  }catch(error){b.disabled=false;fail(error);}
+ };
+}

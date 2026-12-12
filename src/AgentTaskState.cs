@@ -8,6 +8,7 @@ namespace kok {
         // Empty on pre-0.13 journals: they keep their original native execution semantics.
         public string runtime="";
         public string sessionId,goal,intent="assist",protocol="auto",workflow="",instruction="",workflowGuidance="",approvalPolicy="each";
+        public string personalSkillId="",personalSkillRevision="";
         public AgentScope scope=new AgentScope();public List<string> allowed=new List<string>();public List<ChatTurn> history=new List<ChatTurn>();
         public bool semanticCompression=true,useMemory,allowDelegation,allowSandbox;public bool vision;public string searchEndpoint="";public int contextTokens=32000;public List<string> allowedTools;
         // v0.12.1: true when the host derived allowedTools from the goal/instructions (not a user-picked explicit

@@ -9,6 +9,7 @@ import { tool } from '@langchain/core/tools';
 import { Validator, type JSONSchema } from '@langchain/core/utils/json_schema';
 import { createMiddleware } from 'langchain';
 import { RequirementUpdateSchema, RequirementProposalSchema } from './business/requirement-schema.ts';
+import { researchInstructions } from './business/guidance.ts';
 import { PortableSaver } from './checkpoints.ts';
 import { StepSchema, PROTOCOL_VERSION, isRecord, type Emit, type Permit, type Snapshot, type StepInput, type StepResult, type NativeInterrupt } from './contracts.ts';
 import { capabilityInstructions, executionInstructions, selectNativeTools } from './capabilities.ts';
@@ -104,7 +105,7 @@ export class ResearchKernel {
       wrapToolCall: (request, handler) => { if (blockedTools.has(request.toolCall.name)) throw new Error('当前研究内核不执行此框架工具；请使用已注册的 kok 工具交付实际成果。'); return handler(request); },
     });
     const agent = await createDeepAgent({ model, tools: nativeTools, checkpointer: saver, backend: undefined, middleware: [boundary], subagents: [], name: 'kok-agent',
-      systemPrompt: input.systemPrompt + '\n[Active capability guidance]\n' + capabilityInstructions(selected, input.taskSpec) + '\n' + executionInstructions(input) });
+      systemPrompt: researchInstructions(input) + '\n[Active capability guidance]\n' + capabilityInstructions(selected, input.taskSpec) + '\n' + executionInstructions(input) });
     const messages = input.messages.map(m => ({ role: m.role, content: m.content }));
     let state;
     try { state = await agent.invoke(input.resume && Object.keys(input.resume).length ? new Command({ resume: input.resume, ...(messages.length ? { update: { messages } } : {}) }) : { messages }, { configurable: { thread_id: input.taskId }, recursionLimit: 100 }); }

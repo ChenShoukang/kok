@@ -63,7 +63,7 @@ namespace kok {
         }
         internal static object Input(AgentTaskOptions options,IEnumerable<string> adjustments){
             if(options.businessEnvironment==null)throw new AgentFailure("runtime","Agent 业务环境尚未初始化。",false);
-            return new{goal=options.goal??"",adjustments=(adjustments??Enumerable.Empty<string>()).ToArray(),allowed=options.allowed??new List<string>(),intent=options.intent,approvalPolicy=options.approvalPolicy,scope=options.scope,requirementsVersion=options.requirementsVersion,requirementUpdates=options.requirementUpdates,
+            return new{procedure=String.IsNullOrEmpty(options.personalSkillId)?"":options.instruction,goal=options.goal??"",adjustments=(adjustments??Enumerable.Empty<string>()).ToArray(),allowed=options.allowed??new List<string>(),intent=options.intent,approvalPolicy=options.approvalPolicy,scope=options.scope,requirementsVersion=options.requirementsVersion,requirementUpdates=options.requirementUpdates,
                 features=new{memory=options.useMemory,delegation=options.allowDelegation,sandbox=options.allowSandbox,search=!String.IsNullOrEmpty(options.searchEndpoint),parent=!String.IsNullOrEmpty(options.parentTaskId)},
                 explicitTools=options.allowedToolsAuto?null:options.allowedTools,environment=options.businessEnvironment,
                 context=new{taskId=options.continuationTaskId??"",goal=options.continuationGoal??"",domain=options.continuationDomain??"",workspaceId=options.continuationWorkspaceId??"",files=options.continuationFiles??new List<string>()}};
