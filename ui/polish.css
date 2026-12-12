@@ -387,6 +387,13 @@ body[data-theme=dark] .flat-cover-badge{background:color-mix(in srgb,var(--bg) 8
 .agent-stream [data-agent-card]:focus{outline:2px solid var(--editorial-accent);outline-offset:2px}
 /* Keep the approval dock in flow between pointerdown and click. */
 .agent-stream:has(.agent-pending:focus-within)+.agent-review:has(.agent-single-review){visibility:hidden}
+.kok-browser-check{margin-block:10px;padding:10px 14px;border-inline-start:2px solid var(--editorial-accent);background:var(--surface);border-radius:0 9px 9px 0;font-size:13px}
+.kok-browser-check code{font:600 12px Consolas,monospace;color:var(--editorial-accent)}
+.kok-browser-check dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;margin:10px 0 0}
+.kok-browser-check dt{color:var(--muted)}
+.kok-browser-check dd,.kok-browser-check pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto}
+.kok-browser-check summary{cursor:pointer}
+.kok-browser-check[open] summary{margin-bottom:8px}
 .kok-repair-note,.kok-search-note{padding:5px 2px;color:var(--muted);font-size:12px;line-height:1.6}
 .kok-search-note,.kok-repair-note summary{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap}
 .kok-search-note span{background:var(--kok-panel);color:var(--ink);border-radius:5px;padding:2px 7px}

@@ -30,7 +30,7 @@ const browserToolContract = {
       name: 'browser_action', title: '操作验证页面', write: true, signature: 'browser_action{sessionId,pageVersion,elementId,action,text?,waitForText?}',
       description: 'Propose one click, fill or select on a fresh control in this task’s local browser. Each operation needs individual approval. Check the real page read-back. A failed receipt with actionApplied=true means the operation already reached the page. Read the actual state before retrying.',
       properties: { sessionId: sessionField, pageVersion: integer(1, 2147483647), elementId: integer(0, 119),
-        action: { ...textField('Operation', 10), enum: ['click', 'fill', 'select'] }, text: textField('Text or option value', 2000), waitForText: expectedField },
+        action: { ...textField('Operation', 10), enum: ['click', 'fill', 'select'] }, text: textField('Text to fill, or one exact visible option label from choices for select. Exact option values are also accepted.', 2000), waitForText: expectedField },
       required: ['sessionId', 'pageVersion', 'elementId', 'action'], previewFields: ['targetLabel', 'origin'],
       resultFields: [...observationFields, 'actionApplied', 'valueVerified', 'readbackUnavailable']
     }
@@ -76,16 +76,26 @@ function pageCommand(input) {
   }
   const label = element => (element.getAttribute('aria-label') || element.innerText ||
     element.labels?.[0]?.innerText || element.getAttribute('placeholder') || element.getAttribute('name') || '').trim().slice(0, 200);
+  const selectable = option => !option.disabled && !option.hidden && !option.closest('optgroup:disabled,optgroup[hidden]');
   const signature = element => JSON.stringify([
     element.tagName, element.type, element.id, element.name, label(element), element.getAttribute('role'),
     typeof element.value === 'string' ? element.value.slice(0, 2000) : '', element.checked, element.getAttribute('href'),
-    element.form?.action, element.form?.method, element.getAttribute('formaction'), element.getAttribute('formmethod')
+    element.form?.action, element.form?.method, element.getAttribute('formaction'), element.getAttribute('formmethod'),
+    element instanceof HTMLSelectElement ? Array.from(element.options,o=>[o.label,o.value,selectable(o),o.selected]) : null
   ]);
   if (input.operation === 'observe') {
     const controls = [], bindings = [];
+    let remaining = 60;
     for (const element of document.querySelectorAll('button,a[href],input,textarea,select,[role="button"]')) {
       if (!usable(element)) continue;
-      controls.push({ elementId: controls.length, tag: element.localName, kind: element.getAttribute('type') || '', label: label(element) });
+      const row = { elementId: controls.length, tag: element.localName, kind: element.getAttribute('type') || '', label: label(element) };
+      if (element instanceof HTMLSelectElement && remaining>0 && !element.multiple) {
+        row.choices = Array.from(element.options).filter(o=>selectable(o) && o.label && o.label.length<=100)
+          .slice(0, Math.min(15,remaining)).map(o=>o.label);
+        remaining -= row.choices.length;
+      }
+      if (element instanceof HTMLInputElement && ['checkbox','radio'].includes(element.type)) row.checked=element.checked;
+      controls.push(row);
       bindings.push({ element, signature: signature(element) });
       if (controls.length === 120) break;
     }
@@ -98,6 +108,15 @@ function pageCommand(input) {
   if (!binding || observation.token !== input.token || observation.url !== location.href ||
       !usable(binding.element) || signature(binding.element) !== binding.signature) return null;
   const element = binding.element;
+  let selection;
+  if (input.action==='select') {
+    if (!(element instanceof HTMLSelectElement)) return null;
+    const matching=Array.from(element.options).filter(o=>selectable(o) && (o.label===input.text || o.value===input.text));
+    if (matching.length!==1) return null;
+    selection=matching[0];
+    if(input.operation==='preview') return { optionLabel:selection.label.slice(0,200),multiple:element.multiple };
+  }
+  if (input.operation!=='act') return null;
   globalThis.kokLocalObservation = undefined;
   if (input.action === 'click') {
     element.click();
@@ -108,13 +127,13 @@ function pageCommand(input) {
     const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, input.text);
     element.dispatchEvent(new Event('input', { bubbles: true }));
-  } else if (input.action === 'select' && element instanceof HTMLSelectElement &&
-      Array.from(element.options).some(option => option.value === input.text && !option.disabled && !option.closest('optgroup:disabled'))) {
-    element.value = input.text;
+  } else if (selection) {
+    element.selectedIndex = selection.index;
     element.dispatchEvent(new Event('input', { bubbles: true }));
   } else return null;
   element.dispatchEvent(new Event('change', { bubbles: true }));
-  return { actionApplied: true, valueVerified: element.isConnected && element.value === input.text };
+  return { actionApplied: true, valueVerified: element.isConnected &&
+    (selection ? element.selectedOptions[0]===selection : element.value === input.text) };
 }
 
 function createAgentBrowsers({ parent, silent }) {
@@ -169,7 +188,8 @@ function createAgentBrowsers({ parent, silent }) {
         const matched = expected.length > 0 && sample.text.includes(expected);
         if (!expected || matched || Date.now() >= deadline) {
           const pageVersion = ++page.version;
-          const controls = sample.controls.map(control => ({ ...control, label: redact(control.label) }));
+          const controls = sample.controls.map(control => ({ ...control, label: redact(control.label),
+            ...(control.choices ? { choices:control.choices.map(redact) } : {}) }));
           page.latest = { token, pageVersion, controls };
           return { ...sample, controls, title: redact(sample.title), text: redact(sample.text),
             sessionId: page.sessionId, pageVersion, conditionVerified: matched };
@@ -266,7 +286,13 @@ function createAgentBrowsers({ parent, silent }) {
         !['click', 'fill', 'select'].includes(input.action) || typeof text !== 'string' || text.length > 2000) throw new Error(stale);
     if (operation === 'prepare') {
       const row = currentControl(page, input);
-      return { origin: page.origin, targetLabel: row.tag + ' · ' + row.label };
+      let targetLabel = row.tag + ' · ' + row.label;
+      if (input.action==='select') {
+        const option=await executePage(page,{operation:'preview',token:page.latest.token,elementId:input.elementId,action:input.action,text});
+        if (!option) throw new Error('无法唯一定位选项，请重新读取页面并核对选项。');
+        targetLabel+=(option.multiple?' → 仅保留选项 ':' → ')+redact(option.optionLabel);
+      }
+      return { origin: page.origin, targetLabel };
     }
     if (operation !== 'execute') throw new Error(stale);
     return run(page, async () => {
@@ -285,6 +311,7 @@ function createAgentBrowsers({ parent, silent }) {
           ...action, sessionId: page.sessionId, conditionVerified: false, readbackUnavailable: true
         });
       }
+      if (action.valueVerified===false) throw failedReadback('页面没有保留预期值，请先核对当前页面。',result);
       if (expected && !result.conditionVerified) throw failedReadback(unverified, result);
       return result;
     });
