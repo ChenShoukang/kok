@@ -341,20 +341,31 @@ body[data-theme=dark] .flat-cover-badge{background:color-mix(in srgb,var(--bg) 8
 :root body[data-theme][data-app-mode] .agent-mission .agent-activity-summary{min-height:24px;padding:2px 0;font-size:12px;gap:6px}
 :root body[data-theme][data-app-mode] .agent-activity-body{border-radius:var(--r-sm);border:0;background:var(--kok-panel);padding:12px 14px;margin:6px 0 2px}
 
-/* Centered Editorial Empty Home (Notion / Arc / Claude Studio Calmness) */
+/* Agent home */
 :root body[data-theme][data-app-mode] .agent-page.is-empty .agent-main{justify-content:flex-start;padding:0 4px min(10dvh,96px);overflow:auto;scrollbar-width:thin}
 :root body[data-theme][data-app-mode] .agent-page.is-empty .agent-toolbar{position:relative;inset:auto;flex:none;margin-block-end:12px}
 :root body[data-theme][data-app-mode] .agent-page.is-empty .agent-stream,
 :root body[data-theme][data-app-mode] .agent-page .agent-starters[hidden]{display:none}
 :root body[data-theme][data-app-mode] .agent-start-heading{
- flex:none;display:flex;flex-direction:column;align-items:center;gap:14px;
- margin:auto 0 28px;text-align:center;color:var(--ink);
- font:700 clamp(28px,3vw,36px)/1.2 var(--user-font);letter-spacing:-.04em;
+ flex:none;display:flex;flex-direction:column;align-items:center;gap:clamp(12px,2.5dvh,24px);
+ margin:auto 0 24px;text-align:center;color:var(--ink);
+ font:600 clamp(24px,2.4vw,32px)/1.3 var(--user-font);letter-spacing:-.03em;
 }
 :root body[data-theme][data-app-mode] .agent-start-heading[hidden]{display:none!important}
-:root body[data-theme][data-app-mode] .agent-start-heading::before{
- content:"";display:block;width:28px;height:4px;border-radius:99px;background:var(--editorial-accent);
+.agent-start-heading h1{margin:0;font:inherit;letter-spacing:inherit}
+.agent-start-heading .agent-landscape{
+ display:block;flex:none;width:min(94%,70dvh,678px);height:auto;overflow:visible;
+ pointer-events:none;user-select:none;contain:layout;
 }
+.agent-landscape text{white-space:pre;font:700 11.5px/1 Consolas,"Courier New",monospace;letter-spacing:0;font-variant-ligatures:none}
+.landscape-ridge{fill:var(--ink);opacity:.67}
+.landscape-shore{fill:var(--ink)}
+.landscape-sun{fill:var(--editorial-accent)}
+.agent-start-heading.has-recent .agent-landscape{width:min(74%,50dvh,490px)}
+@media(min-height:760px){.agent-start-heading.has-recent+.agent-recent-project{margin-block-start:0}}
+@media(max-height:759px){:root body[data-theme][data-app-mode] .agent-start-heading.has-recent{display:none}}
+@media(max-height:640px){.agent-start-heading .agent-landscape{width:min(82%,51dvh)}}
+@media(max-height:510px){.agent-start-heading .agent-landscape{display:none}}
 .agent-recent-project{
  flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px 20px;
  margin:auto 0 14px;padding:18px 20px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);
@@ -389,16 +400,19 @@ body[data-theme=dark] .flat-cover-badge{background:color-mix(in srgb,var(--bg) 8
 }
 :root body[data-theme][data-app-mode] .agent-page.is-empty .agent-composer{order:0}
 :root body[data-theme][data-app-mode] .agent-page.is-empty .agent-starters:not([hidden]){
- order:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));flex:none;gap:10px;width:100%;margin:18px 0 auto;
+ order:0;display:flex;flex-wrap:wrap;justify-content:center;flex:none;gap:6px 10px;width:100%;margin:18px 0 auto;
 }
-:root body[data-theme][data-app-mode] .agent-page .agent-starters>button{--control-radius:var(--r-md);display:flex;align-items:center;gap:11px;min-height:52px;padding:10px 14px;justify-content:flex-start;border:1px solid transparent;border-radius:var(--r-md);background:var(--kok-panel);color:var(--ink);font:550 13px/18px var(--user-font);box-shadow:none;transition:background-color 120ms,border-color 120ms,transform 140ms ease}
-:root body[data-theme][data-app-mode] .agent-page .agent-starters>button:hover{background:var(--surface);border-color:var(--line);transform:translateY(-1px)}
-.starter-badge{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:var(--r-sm);background:var(--surface);border:0;color:var(--tone-fg,var(--ink))}
+:root body[data-theme][data-app-mode] .agent-page .agent-starters>button{display:flex;align-items:center;gap:7px;min-height:34px;padding:7px 12px;justify-content:center;border:1px solid var(--line);border-radius:var(--r-pill);background:transparent;color:color-mix(in srgb,var(--ink) 78%,var(--muted));font:500 13px/18px var(--user-font);box-shadow:none;transition:background-color 120ms,border-color 120ms}
+:root body[data-theme][data-app-mode] .agent-page .agent-starters>button:hover{background:var(--surface);border-color:var(--line-strong)}
+.starter-badge{display:grid;place-items:center;flex:none;width:16px;height:16px;color:var(--muted)}
+.agent-starters>button:is(:hover,:focus-visible) .starter-badge,.agent-starters>[data-agent-personal] .starter-badge{color:var(--editorial-accent)}
 :root body[data-theme][data-app-mode] .agent-page .agent-starters>button .starter-badge .ui-icon{width:16px;height:16px;color:inherit}
 
 /* Sculptural Seamless Flat Composer (Single Unified Paper Sheet) */
 :root body[data-theme][data-app-mode] .agent-page .agent-composer{position:relative;padding:6px 8px 8px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);box-shadow:none;transition:border-color 120ms;overflow:visible;gap:0}
 :root body[data-theme][data-app-mode] .agent-page .agent-composer:focus-within{border-color:var(--line-strong);box-shadow:none}
+:root body[data-theme][data-app-mode] .agent-page.is-empty .agent-composer{border-radius:20px;box-shadow:0 4px 12px rgb(0 0 0/.025),0 14px 36px rgb(0 0 0/.035)}
+:root body[data-theme][data-app-mode] .agent-page.is-empty .agent-composer:focus-within{border-color:color-mix(in srgb,var(--editorial-accent) 46%,var(--line))}
 :root body[data-theme][data-app-mode] .agent-composer .agent-context{padding:8px 10px 0}
 :root body[data-theme][data-app-mode] .agent-composer #agent-input{padding:12px 12px 10px;border-bottom:0;font-size:15px;line-height:1.68;color:var(--ink);background:transparent}
 :root body[data-theme][data-app-mode] .agent-composer #agent-input::placeholder{color:color-mix(in srgb,var(--muted) 72%,transparent)}

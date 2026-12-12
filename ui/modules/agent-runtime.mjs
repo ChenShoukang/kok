@@ -1,5 +1,6 @@
 import {AgentPlatformUi} from './agent-platform.mjs';
 import {AgentOperations} from './agent-operations.mjs';
+import {agentLandscape} from './agent-landscape.mjs';
 import {habitRequest,editPersonal,learnTask,openPersonal,resolvePersonalSkill} from './agent-personal.mjs';
 import {agentWebResult, openWebSearchResults, readWebCapture} from './agent-web-sources.mjs';
 import {AgentArtifacts,piEditorKeyDown,piSplitStyle} from './pi-agent-view.mjs';
@@ -884,7 +885,8 @@ function agentStarters(empty){
  if(!empty)return '<div class="agent-starters" hidden></div>';
  const suggestions=agentSuggestions();
  const example=globalThis.DocumentUi?.exampleAvailable()?`<button type="button" data-example-work data-tone="teal"><span class="starter-badge">${AGENT_STUDIO_ICONS.example}</span><span>${I18n.text('用示例试一次')}</span></button>`:'';
- return `<div class="agent-starters">${example}${suggestions.map(([text,icon,label])=>`<button type="button" data-agent-starter="${esc(I18n.text(text))}" data-tone="${agentStarterTone(icon)}"><span class="starter-badge">${agentStarterIcon(icon)}</span><span>${I18n.text(label||text)}</span></button>`).join('')}</div>`;
+ const personal=`<button type="button" data-agent-personal><span class="starter-badge">${svg('bookmark')}</span><span>${I18n.text('工作习惯与技能')}</span></button>`;
+ return `<div class="agent-starters">${example}${suggestions.map(([text,icon,label])=>`<button type="button" data-agent-starter="${esc(I18n.text(text))}" data-tone="${agentStarterTone(icon)}"><span class="starter-badge">${agentStarterIcon(icon)}</span><span>${I18n.text(label||text)}</span></button>`).join('')}${personal}</div>`;
 }
 let agentModelState={model:'',endpoint:'',loaded:false};
 const agentAutoPreviewed=new Set();
@@ -1011,7 +1013,7 @@ function agentView(){
   </div>
  </div>
  <div class="agent-meta-strip"><div class="agent-meta-row">${agentContextUsageView()}<div class="agent-recovery">${agentRecoveryBar()}</div></div>${AgentOperations.view(agent.recovery&&(!agent.job||agent.job.id===agent.recovery.id)?agent.recovery:null)}</div>
- <h1 class="agent-start-heading"${empty&&!recent.showing?'':' hidden'}>${I18n.text('有什么想法？')}</h1>
+ <div class="agent-start-heading${recent.showing?' has-recent':''}"${empty?'':' hidden'}>${empty?agentLandscape():''}${recent.showing?'':`<h1>${I18n.text('有什么想法？')}</h1>`}</div>
  ${recent.html}
  <div class="agent-stream" id="agent-stream" aria-live="polite" aria-busy="${busy}">${empty?'':agentEntries()}</div><div class="agent-review">${agentBatch()}</div>
  <button type="button" class="agent-latest text-button" data-agent-latest hidden>${I18n.text('回到最新')}${svg('arrow')}</button><form class="agent-composer" id="agent-form"><div class="agent-command-menu" id="agent-command-menu" role="listbox" hidden></div>${agentProjectBar()}<div class="agent-context">${agentContextChips()}</div>
@@ -1532,6 +1534,7 @@ document.addEventListener('click',event=>{
  if(t.closest('[data-agent-clear-mode]')){if(agent.job)return;agent.intent='assist';agentPaint({scroll:false});return;}
  if(t.closest('[data-agent-clear-skill]')){if(agent.job)return;agent.skill='';agentPaint({scroll:false});return;}
  if(t.closest('[data-agent-pick]')){if(!agent.job)agentPickItems();return;}
+ if(t.closest('[data-agent-personal]')){openPersonal().catch(fail);return;}
  const learn=t.closest('[data-save-task-skill]');
  if(learn){learnTask(learn.dataset.saveTaskSkill).catch(fail);return;}
  const project=t.closest('[data-agent-open-project]');
