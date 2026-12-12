@@ -154,51 +154,24 @@ namespace kok {
             return "";
         }
 
-        // Compact guidance appended to the task instructions. It reads the SAME current contract as the
-        // acceptance layer, so it never hints at replaced/cancelled requirements (review #2/#3).
+        internal static object GuidanceContext(AgentTaskOptions o){
+            return new{o.videoExportFormat,o.videoTranslationLanguage,o.videoSubtitleGeneration,
+                videoProject=AgentVideoProjectTools.Target(o)!="",imageProject=AgentImageProjectTools.Target(o)!="",
+                reviewSections=o.artifactReviewVersion>=2,readOnly=o.intent=="discuss"||o.approvalPolicy=="read_only"};
+        }
         internal static string Instructions(AgentTaskState task){
             if(task==null||task.options==null)return "";
-            AgentTaskContract contract;AgentDeliveryRequirement requirement;
-            try{contract=AgentTaskIntent.Current(task.options,task.adjustments);requirement=Derive(task.options,task.adjustments);}
-            catch{return "";}
-            if(contract==null||requirement==null)return "";
-            var parts=new List<string>();
-            if(contract.ChatOnly){
-                if(requirement.minChars>0||requirement.maxChars>0)
-                    parts.Add("CHAT DELIVERY (host-verified): the user asked for a chat answer, so do NOT create or edit library files; the final chat answer (or the finish_task summary when longer) is measured and must be "+RangeText(requirement)+".");
-                else
-                    parts.Add("CHAT DELIVERY (host-verified): the user asked for a chat answer, so do NOT create or edit library files; answer directly in the chat.");
-                if(contract.RequiresFullSourceCoverage&&contract.RequiredSourceIds.Count>0)parts.Add(FullCoverageInstruction());
-                return parts.Count==0?"":" "+String.Join(" ",parts);
+            var o=task.options;
+            if(o.businessVersion>=1)return AgentBusinessCore.Plan(o,task.adjustments).deliveryGuidance;
+            // Old journals retain their original contract semantics.
+            var input=new{contract=AgentTaskIntent.Current(o,task.adjustments),context=GuidanceContext(o)};
+            string key=Library.Json.Serialize(input);
+            lock(o){
+                if(o.legacyGuidanceKey==key)return o.legacyGuidance;
+                o.legacyGuidance=AgentBusinessCore.Invoke<string>("delivery_guidance",input);
+                o.legacyGuidanceKey=key;return o.legacyGuidance;
             }
-            if(contract.RequiresDocument){
-                string range=RangeText(requirement);
-                string text="DELIVERY ACCEPTANCE (host-verified): the CURRENT requirement needs a real library document"+
-                    (String.IsNullOrEmpty(contract.RequiredDocumentFormat)?"":" in "+contract.RequiredDocumentFormat+" format")+
-                    (contract.RequiredCount>1?" ("+contract.RequiredCount+" deliverables)":"")+
-                    ". The FINAL deliverable is the last document this task creates: it must still exist and belong to this task"+
-                    (range==""?"":", the measured body length must be "+range)+
-                    ", and there must be a sufficient read-back of THAT file after its creation/last edit (read_items/read_document covering at least the first 8000 characters or the whole file).";
-                parts.Add(text);
-                if(requirement.requiredSections.Count>0)parts.Add("REQUIRED REPORT SECTIONS (host-verified against the actual saved file): "+String.Join("; ",requirement.requiredSections)+". Each needs a standalone heading and nonempty body text. A title mentioned in prose is insufficient. Repair missing/empty sections locally and preserve other content.");
-            }
-            if(contract.RequiresPresentation){
-                parts.Add("DELIVERY ACCEPTANCE (host-verified): the CURRENT requirement needs a real editable PPTX; the FINAL deliverable is the LAST deck this task creates and its actual slide count must be"+(contract.RequestedPages>0?" exactly "+contract.RequestedPages+" pages (including a cover)":" whatever the current requirement asks")+". A completed result needs a full-page read-back via read_presentation (cover every page; max_pages must reach the end) or a full-text read_items/read_document read-back of that same deck.");
-            }
-            if(!String.IsNullOrEmpty(task.options.videoExportFormat)&&!contract.ChatOnly)parts.Add("Use export_video_project after any requested subtitle save and wait for the verified "+task.options.videoExportFormat+" file receipt.");
-            if(!String.IsNullOrEmpty(task.options.videoTranslationLanguage)&&!contract.ChatOnly)parts.Add("Call translate_video_subtitles, then apply_video_subtitles to review and save the timed translation into "+task.options.videoTranslationLanguage+". Wait for both approvals.");
-            else if(task.options.videoSubtitleGeneration&&!contract.ChatOnly)parts.Add("For the attached timeline, call transcribe_video_project and then apply_video_subtitles. Wait for individual approval of recognition and the verified save receipt for its result.");
-            else if(contract.RequiresTargetedEdit)parts.Add(AgentVideoProjectTools.Target(task.options)!=""
-                ?"DELIVERY ACCEPTANCE (host-verified): read_video_project for the exact cue, then edit_video_subtitle. Wait for individual approval and the verified save receipt."
-                :AgentImageProjectTools.Target(task.options)!=""
-                ?"DELIVERY ACCEPTANCE (host-verified): read the selected image project, use edit_image_project for the exact requested output and caption properties, and wait for approval and its verified save receipt."
-                :"DELIVERY ACCEPTANCE (host-verified): this is a targeted revision; completed requires a successful, still-current replace_document_text/edit_presentation on the target AND a current read-back AFTER the edit (document coverage for docs, every page for decks). No automatic read-back means you must read the edited file yourself. Preserve unrelated text; never create a new file merely to revise one.");
-            if(contract.RequiresFullSourceCoverage&&contract.RequiredSourceIds.Count>0)parts.Add(FullCoverageInstruction());
-            if(parts.Count==0)return "";
-            parts.Add("LATEST REQUIREMENT WINS: page count, length range/unit, format, source scope, deliverable kinds and edit/read requirements come from the newest user messages; replaced or cancelled requirements are NOT checked and must not be redone. If the host rejects completed, fix ONLY the item it names and keep everything already produced; skipped/undone/uncertain steps cannot be repaired, use partial instead.");
-            return " "+String.Join(" ",parts);
         }
-        internal static string FullCoverageInstruction(){return "FULL-SOURCE COVERAGE: the current requirement asks for complete sources. Use read_items/read_document with offset/max_chars (follow has_more/next_offset) until every required source is read to its end (presentation sources count through read_presentation page coverage); a sampled or partial read is NOT full coverage. recall_result does not add coverage.";}
 
         internal static string ArtifactToolHint(AgentDeliveryRequirement requirement){
             if(requirement==null)return "create_document";

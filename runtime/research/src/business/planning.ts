@@ -1,4 +1,5 @@
 import { applyRequirementChanges, verificationDirective, type RequirementUpdate } from './requirements.ts';
+import { deliveryGuidance, type DeliveryContext } from './delivery-guidance.ts';
 export interface Contract {
   RequiresDocument: boolean; RequiresPresentation: boolean; RequiredDocumentFormat: string;
   RequestedPages: number; MinLength: number; MaxLength: number; LengthUnit: number;
@@ -7,6 +8,7 @@ export interface Contract {
 }
 export interface PlanningInput {
   goal: string; procedure?: string; adjustments: string[]; allowed: string[]; intent: string; approvalPolicy: string;
+  deliveryContext?: DeliveryContext;
   requirementsVersion?: number; requirementUpdates?: RequirementUpdate[];
   scope: { mode: string; ids?: string[] }; explicitTools: string[] | null;
   features: { memory: boolean; delegation: boolean; sandbox: boolean; search: boolean; parent: boolean };
@@ -259,7 +261,7 @@ export function planTask(input: PlanningInput) {
   }
   let tools = input.explicitTools ? [...new Set(input.explicitTools)] : [...selected];
   tools = tools.filter(name => input.environment.tools.includes(name) && (!(revision || input.environment.videoProject || inspectOnly) || selected.has(name)));
-  return { version: 1, language: 'TypeScript', contract, tools, context, coding: pureCode, renderingRequired: renderingRequired([input.goal, ...input.adjustments]) };
+  return { version: 1, language: 'TypeScript', contract, deliveryGuidance: input.deliveryContext ? deliveryGuidance(contract, input.deliveryContext) : '', tools, context, coding: pureCode, renderingRequired: renderingRequired([input.goal, ...input.adjustments]) };
 }
 export function renderingRequired(messages: string[]): boolean {
   let required = false; for (const message of messages) { if (/(?:不要|无需|不用|不必)[^。；;，,\n]{0,12}渲染|(?:do not|don't|skip)\s+render/i.test(message)) required = false; else if (/渲染|\brender(?:ing)?\b/i.test(actions(message))) required = true; } return required;

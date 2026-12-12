@@ -27,6 +27,7 @@ namespace kok {
         public List<Dictionary<string,object>> requirementUpdates=new List<Dictionary<string,object>>();
         public AgentBusinessEnvironment businessEnvironment;
         internal string businessCacheKey;
+        internal string legacyGuidanceKey,legacyGuidance;
         internal AgentBusinessPlan businessCache;
         // Set once by the host (AgentDelivery.PrepareDelivery) from the goal/scope; nullable for replay of older tasks.
         public AgentDeliveryRequirement delivery;
