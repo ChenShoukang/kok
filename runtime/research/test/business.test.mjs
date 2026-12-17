@@ -352,3 +352,25 @@ test('paired delivery requires both matching current receipts even if an edit co
  assert.match(deliveryProblem({...evidence,requirement:{chatOnly:true},
    pairedRevision:{...evidence.pairedRevision,sheetVerified:false}}),/sheet/);
 });
+
+test('formatKnowledgeSearch preserves anchors, snippet counts and UTF-16 surrogate boundaries', async () => {
+ const { formatKnowledgeSearch } = await import('../src/business/local-library.ts');
+ const emojiText = 'a'.repeat(239) + '😀' + 'b'.repeat(20);
+ const res = formatKnowledgeSearch({
+  hits: [
+   { itemId: 'doc1', name: 'Report', kind: 'chapter', text: emojiText, agentLine: '[doc1] Report', entryName: 'Report', anchor: { chapter: 0, page: 0, time: 0 } },
+   { itemId: 'doc1', name: 'Report', kind: 'subtitle', text: 'Second hit', agentLine: '[doc1] Report', entryName: 'Report', anchor: { chapter: 0, page: 0, time: 65 } }
+  ],
+  notice: 'Lexical fallback'
+ });
+ assert.deepEqual(res.ids, ['doc1']);
+ assert.equal(res.references.length, 2);
+ assert.equal(res.references[0].excerpt.length, 239);
+ assert.equal(res.references[0].chapter, 0);
+ assert.equal(res.references[0].page, null);
+ assert.equal(res.references[1].time, 65);
+ assert.match(res.text, /chapter 1\) snippet 1\/2/);
+ assert.match(res.text, /time 00:01:05\) snippet 2\/2/);
+ assert.match(res.text, /More snippets: Report \(2 snippets\)/);
+ assert.match(res.text, /Lexical fallback$/);
+});

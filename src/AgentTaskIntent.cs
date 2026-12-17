@@ -116,17 +116,7 @@ namespace kok {
         }
 
         internal static AgentRequirementSegment ParseSegment(string text) {
-            var raw = text ?? "";
-            var contract = Current(new AgentTaskOptions { goal = raw });
-            var diag = Inspect(raw);
-            return new AgentRequirementSegment {
-                Pages = contract.RequestedPages > 0 ? (int?)contract.RequestedPages : null,
-                Presentation = contract.RequiresPresentation,
-                NegatesPresentation = diag.negatesPresentation,
-                Edit = contract.RequiresTargetedEdit,
-                CancelEdit = diag.cancelEditMarker && !contract.RequiresTargetedEdit,
-                CancelLength = diag.cancelled
-            };
+            return AgentBusinessCore.Invoke<AgentRequirementSegment>("legacy_segment", new { raw = text ?? "" });
         }
 
         internal static AgentTaskContract Current(AgentTaskOptions o, IEnumerable<string> adjustments = null) {

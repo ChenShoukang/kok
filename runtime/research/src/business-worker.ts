@@ -14,9 +14,7 @@ import { taskControl } from './task-control.ts';
 import { projectLookup } from './business/project-tools.ts';
 
 // Pure, local business rules. No model client, network, user plugins, file IO or secrets are loaded here.
-const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
-lines.once('line', async line => {
-  let response: unknown;
+async function handleLine(line: string): Promise<unknown> {
   try {
     if (line.length > 16_000_000) throw new Error('Business input exceeds size limit');
     const message = JSON.parse(line.replace(/^\uFEFF/, ''));
@@ -60,7 +58,7 @@ lines.once('line', async line => {
       case 'version_project_list': case 'version_filter_labels': case 'capture_validate_web_table':
       case 'legacy_code_problem':
       case 'memory_skill_index': case 'memory_search_lexical': case 'memory_validate_save':
-      case 'plan_local_task': case 'validate_tool_args':
+      case 'plan_local_task': case 'format_knowledge_search': case 'validate_tool_args':
       case 'build_task_messages': case 'build_handoff_context': case 'validate_handoff_prepare':
         value = desktopRule(message.operation, message.input); break;
       case 'plan': value = planTask(message.input as PlanningInput); break;
@@ -75,6 +73,21 @@ lines.once('line', async line => {
       case 'legacy_message': {
         const { raw, positive, allowed } = message.input;
         value = legacyDiagnostic(raw, positive, allowed);
+        break;
+      }
+      case 'legacy_segment': {
+        const raw = String(message.input.raw ?? '');
+        const positive = positiveActions(raw);
+        const diag = legacyDiagnostic(raw, positive, []);
+        const contract = deriveContract({
+          goal: raw, adjustments: [], allowed: [], intent: 'assist', approvalPolicy: 'each',
+          scope: { mode: 'all' }, explicitTools: null,
+          features: { memory: false, delegation: false, sandbox: false, search: false, parent: false },
+          environment: { workspace: false, rendering: false, tools: [], selectedFormats: [] },
+          context: { taskId: '', goal: '', domain: '', workspaceId: '', files: [] },
+          legacy: [legacyMessage(raw, positive, [])]
+        });
+        value = { Pages: contract.RequestedPages > 0 ? contract.RequestedPages : null, Presentation: contract.RequiresPresentation, NegatesPresentation: diag.negatesPresentation, Edit: contract.RequiresTargetedEdit, CancelEdit: diag.cancelEditMarker && !contract.RequiresTargetedEdit, CancelLength: diag.cancelled };
         break;
       }
       case 'delivery_guidance': {
@@ -116,7 +129,27 @@ lines.once('line', async line => {
         break;
       default: throw new Error('Unknown business operation');
     }
-    response = { version: 1, ok: true, value };
-  } catch (error) { response = { version: 1, ok: false, error: error instanceof Error ? error.message : 'Business rule failure' }; }
-  process.stdout.write(JSON.stringify(response) + '\n', () => process.exit(0));
-});
+    return { version: 1, ok: true, value };
+  } catch (error) {
+    return { version: 1, ok: false, error: error instanceof Error ? error.message : 'Business rule failure' };
+  }
+}
+
+const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+if (process.argv.includes('--persistent')) {
+  (async () => {
+    for await (const line of lines) {
+      if (!line) continue;
+      const response = await handleLine(line);
+      await new Promise<void>(resolve => {
+        if (process.stdout.write(JSON.stringify(response) + '\n')) resolve();
+        else process.stdout.once('drain', resolve);
+      });
+    }
+  })();
+} else {
+  lines.once('line', async line => {
+    const response = await handleLine(line);
+    process.stdout.write(JSON.stringify(response) + '\n', () => process.exit(0));
+  });
+}

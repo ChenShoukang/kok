@@ -365,3 +365,96 @@ export function planLocalTask(input: {
   });
   return { ...answer, itemIds };
 }
+
+interface KnowledgeHitInput {
+  itemId: string;
+  name?: string;
+  kind?: string;
+  text?: string;
+  agentLine?: string;
+  entryName?: string;
+  anchor?: { page?: number; chapter?: number; time?: number } | null;
+}
+
+function snippetText(raw: string | null | undefined, max: number): string {
+  const text = raw ?? '';
+  if (text.length <= max) return text;
+  let length = max;
+  const code = text.charCodeAt(length - 1);
+  if (code >= 0xd800 && code <= 0xdbff) length--;
+  return text.slice(0, length);
+}
+
+function snippetTime(raw: number | null | undefined): string {
+  const seconds = typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : 0;
+  const total = Math.floor(seconds);
+  const h = Math.floor(total / 3600) % 24;
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function snippetAnchor(hit: KnowledgeHitInput): string {
+  const anchor = hit.anchor;
+  if (!anchor) return '';
+  if (hit.kind === 'subtitle' || hit.kind === 'ocr_frame') return 'time ' + snippetTime(anchor.time);
+  if ((anchor.page ?? 0) > 0) return 'page ' + anchor.page;
+  if (hit.kind === 'chapter' || hit.kind === 'slide') return 'chapter ' + (Math.max(0, anchor.chapter ?? 0) + 1);
+  if ((anchor.time ?? 0) > 0) return 'time ' + snippetTime(anchor.time);
+  if ((anchor.chapter ?? 0) > 0) return 'chapter ' + ((anchor.chapter ?? 0) + 1);
+  return '';
+}
+
+export function formatKnowledgeSearch(input: { hits?: KnowledgeHitInput[]; notice?: string }): {
+  text: string;
+  ids: string[];
+  references: Array<{
+    id: string;
+    fileId: string;
+    label: string;
+    excerpt: string;
+    page: number | null;
+    chapter: number | null;
+    time: number | null;
+  }>;
+} {
+  const hits = Array.isArray(input?.hits) ? input.hits : [];
+  const counts = new Map<string, number>();
+  const names = new Map<string, string>();
+  for (const h of hits) {
+    counts.set(h.itemId, (counts.get(h.itemId) ?? 0) + 1);
+    if (!names.has(h.itemId)) names.set(h.itemId, h.entryName ?? h.itemId);
+  }
+  const references = hits.map((h, n) => ({
+    id: 'S' + (n + 1),
+    fileId: h.itemId,
+    label: h.name ?? '',
+    excerpt: snippetText(h.text, 240),
+    page: h.anchor && h.anchor.page ? h.anchor.page : null,
+    chapter: h.anchor != null && h.anchor.chapter != null ? h.anchor.chapter : null,
+    time: h.kind === 'subtitle' && h.anchor != null ? Number(h.anchor.time ?? 0) : null
+  }));
+  const seen = new Map<string, number>();
+  const lines: string[] = [];
+  for (let n = 0; n < hits.length; n++) {
+    const h = hits[n];
+    const ordinal = (seen.get(h.itemId) ?? 0) + 1;
+    seen.set(h.itemId, ordinal);
+    const total = counts.get(h.itemId) ?? 1;
+    const anchor = snippetAnchor(h);
+    lines.push(
+      `${h.agentLine ?? ''}\nMatch S${n + 1} (${h.kind ?? ''}${anchor === '' ? '' : ', ' + anchor})${total > 1 ? ` snippet ${ordinal}/${total}` : ''}: ${snippetText(h.text, 360)}`
+    );
+  }
+  let text = hits.length === 0 ? 'No matching sources.' : lines.join('\n\n');
+  const multi = Array.from(counts.entries()).filter(([, count]) => count > 1);
+  if (multi.length > 0) {
+    const summary = multi.slice(0, 6).map(([id, count]) => {
+      const name = names.get(id) ?? id;
+      return `${name.length > 40 ? name.slice(0, 40) : name} (${count} snippets)`;
+    }).join(', ');
+    text += '\nMore snippets: ' + summary + (multi.length > 6 ? ' …' : '');
+  }
+  if (input?.notice) text += '\n' + input.notice;
+  return { text, ids: Array.from(counts.keys()), references };
+}

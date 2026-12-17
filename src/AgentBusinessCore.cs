@@ -31,21 +31,53 @@ namespace kok {
         internal static string NodePath {get{return LocalExecutors.Host(RuntimeDirectory);}}
         internal static void Configure(string directory){if(!String.IsNullOrWhiteSpace(directory))application=Path.GetFullPath(directory);}
         internal static bool Available(string directory){return File.Exists(Path.Combine(directory,"runtime","research","business.mjs"))&&File.Exists(LocalExecutors.Host(Path.Combine(directory,"runtime","research")));}
+        static readonly object workerGate=new object();
+        static Process worker;
+        static StreamWriter workerInput;
+        static string workerDirectory;
+        static System.Threading.Timer workerIdle;
+        static long workerLastUsed;
+        static AgentBusinessCore(){AppDomain.CurrentDomain.ProcessExit+=(s,e)=>ResetWorker();}
+        static void ResetWorker(){
+            lock(workerGate){
+                try{workerIdle?.Dispose();}catch{}
+                try{workerInput?.Dispose();}catch{}
+                try{if(worker!=null&&!worker.HasExited)worker.Kill();}catch{}
+                try{worker?.Dispose();}catch{}
+                workerIdle=null;workerInput=null;worker=null;workerDirectory=null;
+            }
+        }
+        static Process EnsureWorker(){
+            if(worker!=null&&!worker.HasExited&&workerDirectory==application)return worker;
+            ResetWorker();
+            var start=LocalExecutors.StartInfo("business.mjs","Agent",160);
+            start.Arguments+=" --persistent";
+            worker=Process.Start(start);
+            worker.ErrorDataReceived+=(s,e)=>{};
+            worker.BeginErrorReadLine();
+            workerInput=new StreamWriter(worker.StandardInput.BaseStream,new UTF8Encoding(false)){AutoFlush=true};
+            workerDirectory=application;
+            workerIdle=new System.Threading.Timer(_=>{lock(workerGate){if(worker!=null&&DateTime.UtcNow.Ticks-workerLastUsed>=25*TimeSpan.TicksPerSecond)ResetWorker();}},null,System.Threading.Timeout.Infinite,System.Threading.Timeout.Infinite);
+            return worker;
+        }
         internal static T Invoke<T>(string operation,object input,int maxResultLength=4000000){
             if(!Available(application))throw new AgentFailure("runtime","TypeScript Agent 主体组件缺失，请完整解压新版安装包。",true);
-            var start=LocalExecutors.StartInfo("business.mjs","Agent",160);
-            using(var process=Process.Start(start)){
-                var output=process.StandardOutput.ReadToEndAsync();var errors=process.StandardError.ReadToEndAsync();
+            string payload=Library.Json.Serialize(new{version=1,operation=operation,input=input}),result;
+            lock(workerGate){
+                var process=EnsureWorker();
+                workerIdle.Change(System.Threading.Timeout.Infinite,System.Threading.Timeout.Infinite);
                 try{
-                    using(var writer=new StreamWriter(process.StandardInput.BaseStream,new UTF8Encoding(false))){writer.WriteLine(Library.Json.Serialize(new{version=1,operation=operation,input=input}));writer.Flush();
-                        if(!process.WaitForExit(8000))throw new TimeoutException("TypeScript Agent 业务计算超时。");}
-                    string result=output.GetAwaiter().GetResult();
-                    if(process.ExitCode!=0||result.Length>maxResultLength)throw new AgentFailure("runtime","TypeScript Agent 主体未返回有效结果。",true);
-                    var response=Library.Json.Deserialize<Dictionary<string,object>>(result.TrimStart('\uFEFF'));
-                    if(AgentTaskState.Get<int>(response,"version")!=1||!AgentTaskState.Get<bool>(response,"ok"))throw new AgentFailure("runtime","TypeScript Agent 业务规则执行失败："+AgentWorkspaceTools.Redact(ModuleContext.Text(response,"error")),true);
-                    return AgentTaskState.Get<T>(response,"value");
-                }finally{if(!process.HasExited)try{process.Kill();}catch(InvalidOperationException){}if(process.HasExited)errors.GetAwaiter().GetResult();}
+                    workerInput.WriteLine(payload);
+                    var read=process.StandardOutput.ReadLineAsync();
+                    if(!read.Wait(8000)){ResetWorker();throw new TimeoutException("TypeScript Agent 业务计算超时。");}
+                    result=read.GetAwaiter().GetResult();
+                    if(result==null||result.Length>maxResultLength){ResetWorker();throw new AgentFailure("runtime","TypeScript Agent 主体未返回有效结果。",true);}
+                }catch(IOException){ResetWorker();throw new AgentFailure("runtime","TypeScript Agent 主体未返回有效结果。",true);}
+                finally{workerLastUsed=DateTime.UtcNow.Ticks;if(worker!=null&&workerIdle!=null)workerIdle.Change(30000,System.Threading.Timeout.Infinite);}
             }
+            var response=Library.Json.Deserialize<Dictionary<string,object>>(result.TrimStart('\uFEFF'));
+            if(AgentTaskState.Get<int>(response,"version")!=1||!AgentTaskState.Get<bool>(response,"ok"))throw new AgentFailure("runtime","TypeScript Agent 业务规则执行失败："+AgentWorkspaceTools.Redact(ModuleContext.Text(response,"error")),true);
+            return AgentTaskState.Get<T>(response,"value");
         }
 
         internal static void Prepare(AgentTaskOptions options,Library library,string directory){

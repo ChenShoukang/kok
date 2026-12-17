@@ -15,31 +15,12 @@ namespace kok {
    var cfg=ReadEmbeddingConfig();var result=await SearchKnowledge(query,ids,cfg.enabled?"hybrid":"lexical",limit,token,validate:RequireAiMode,maxPerFile:3);
    token.ThrowIfCancellationRequested();RequireAiMode();
    lock(gate){
-    var hits=result.hits.Where(h=>Find(h.itemId)!=null).ToArray();
-    var counts=hits.GroupBy(h=>h.itemId).ToDictionary(g=>g.Key,g=>g.Count());
-    var refs=hits.Select((h,n)=>new ChatReference{id="S"+(n+1),fileId=h.itemId,label=h.name,excerpt=SnippetText(h.text,240),page=h.anchor==null||h.anchor.page==0?(int?)null:h.anchor.page,chapter=h.anchor==null?(int?)null:h.anchor.chapter,time=h.kind=="subtitle"&&h.anchor!=null?(double?)h.anchor.time:null}).ToList();
-    var seen=new Dictionary<string,int>();var lines=new List<string>();
-    for(int n=0;n<hits.Length;n++){
-     var h=hits[n];int ordinal;seen.TryGetValue(h.itemId,out ordinal);ordinal++;seen[h.itemId]=ordinal;int total=counts[h.itemId];string anchor=SnippetAnchor(h);
-     lines.Add(AgentLine(Find(h.itemId))+"\nMatch S"+(n+1)+" ("+h.kind+(anchor==""?"":", "+anchor)+")"+(total>1?" snippet "+ordinal+"/"+total:"")+": "+SnippetText(h.text,360));
-    }
-    string text=hits.Length==0?"No matching sources.":String.Join("\n\n",lines);
-    if(counts.Count>0&&counts.Values.Any(count=>count>1))text+="\nMore snippets: "+String.Join(", ",counts.Where(pair=>pair.Value>1).Take(6).Select(pair=>{var entry=Find(pair.Key);string name=entry==null?pair.Key:entry.name.Length>40?entry.name.Substring(0,40):entry.name;return name+" ("+pair.Value+" snippets)";}))+(counts.Count(pair=>pair.Value>1)>6?" …":"");
-    if(result.notice!="")text+="\n"+result.notice;
-    var itemIds=hits.Select(h=>h.itemId).Distinct().ToArray();
-    return new Dictionary<string,object>{{"text",text},{"ids",itemIds},{"references",refs},{"_sourceStamps",AgentSourceStamps(itemIds)}};
+    var hits=result.hits.Where(h=>Find(h.itemId)!=null).Select(h=>{var e=Find(h.itemId);return new{h.itemId,h.name,h.kind,h.text,agentLine=AgentLine(e),entryName=e==null?h.itemId:e.name,h.anchor};}).ToArray();
+    var formatted=AgentResearchKernel.RunLocal<Dictionary<string,object>>("format_knowledge_search",new{hits,notice=result.notice??""},4000000);
+    var itemIds=AgentTaskState.Get<string[]>(formatted,"ids")??new string[0];
+    var refs=AgentTaskState.Get<List<ChatReference>>(formatted,"references")??new List<ChatReference>();
+    return new Dictionary<string,object>{{"text",ModuleContext.Text(formatted,"text")},{"ids",itemIds},{"references",refs},{"_sourceStamps",AgentSourceStamps(itemIds)}};
    }
   }
-  static string SnippetText(string text,int max){text=text??"";if(text.Length<=max)return text;int length=max;if(Char.IsHighSurrogate(text[length-1]))length--;return text.Substring(0,length);}
-  static string SnippetAnchor(ContentHit h){
-   var anchor=h.anchor;if(anchor==null)return "";
-   if(h.kind=="subtitle"||h.kind=="ocr_frame")return "time "+SnippetTime(anchor.time);
-   if(anchor.page>0)return "page "+anchor.page;
-   if(h.kind=="chapter"||h.kind=="slide")return "chapter "+(Math.Max(0,anchor.chapter)+1);
-   if(anchor.time>0)return "time "+SnippetTime(anchor.time);
-   if(anchor.chapter>0)return "chapter "+(anchor.chapter+1);
-   return "";
-  }
-  static string SnippetTime(double seconds){if(Double.IsNaN(seconds)||Double.IsInfinity(seconds)||seconds<0)seconds=0;return TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss");}
  }
 }

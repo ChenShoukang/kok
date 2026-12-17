@@ -7,7 +7,7 @@ import {
   buildClaimSource,
   reviewReadingSources
 } from './exact-reading.ts';
-import { localQuery, localAnswer, planLocalTask } from './local-library.ts';
+import { localQuery, localAnswer, planLocalTask, formatKnowledgeSearch } from './local-library.ts';
 import { designSlides } from './slide-design.ts';
 import { exportDocument } from './document-export.ts';
 import { shapeTaskReceipts, buildTaskMessages } from './task-model.ts';
@@ -230,6 +230,7 @@ export function desktopRule(operation: unknown, input: unknown): unknown {
     case 'memory_search_lexical': return searchLexicalMemories(input as Parameters<typeof searchLexicalMemories>[0]);
     case 'memory_validate_save': return validateMemorySave(input as Parameters<typeof validateMemorySave>[0]);
     case 'plan_local_task': return planLocalTask(input as Parameters<typeof planLocalTask>[0]);
+    case 'format_knowledge_search': return formatKnowledgeSearch(input as Parameters<typeof formatKnowledgeSearch>[0]);
     case 'validate_tool_args': return validateAgentToolArgs(input as Parameters<typeof validateAgentToolArgs>[0]);
     case 'build_task_messages': return buildTaskMessages(input as Parameters<typeof buildTaskMessages>[0]);
     case 'build_handoff_context': return buildHandoffContext(input as Parameters<typeof buildHandoffContext>[0]);
