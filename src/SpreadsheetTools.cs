@@ -28,49 +28,22 @@ namespace kok {
             return ModuleContext.Text(Run("calculate", new { expression }, CancellationToken.None), "text");
         }
 
-        static AgentToolSpec Tool(string name, string title, string signature, string description,
-            Dictionary<string, object> properties, params string[] required) {
-            var schema = CapabilitySchema.Obj(properties, required);
-            return new AgentToolSpec {
-                Name = name, Title = title, Signature = signature, Description = description,
-                Requires = Need.NormalLibrary, Write = IsWrite(name), Properties = properties, Required = required,
-                Validate = (action, exists) => {
-                    try { CapabilitySchema.Check(schema, action.args); }
-                    catch (InvalidDataException error) { throw new FormatException(error.Message, error); }
-                    if (action.args.ContainsKey("id") && !exists(ModuleContext.Text(action.args, "id"))) throw new FormatException("Spreadsheet ID is outside the task scope.");
-                }
-            };
+        static AgentToolSpec Tool(string name) {
+            return ActionSchemas.Tool(name, write: IsWrite(name), validate: ActionSchemas.SchemaValidator(name, (action, exists) => {
+                if (action.args.ContainsKey("id") && !exists(ModuleContext.Text(action.args, "id"))) throw new FormatException("Spreadsheet ID is outside the task scope.");
+            }));
         }
 
         internal static AgentToolSpec[] Tools() {
-            var signature = AgentRules.Str("Current SHA-256 signature returned by read_spreadsheet", 71);
-            var sheet = AgentRules.Str("Worksheet name reported by read_spreadsheet", 31);
-            var value = new Dictionary<string, object> { { "anyOf", new[] {
-                new { type = "number" }, new { type = "boolean" }, new { type = "string" }, new { type = "null" }
-            } }, { "nullable", true }, { "description", "Literal cell value. Use null to clear the cell." } };
-            var edits = AgentRules.Arr("Cell changes. Each row has an A1 cell address and either value or formula.", 100,
-                CapabilitySchema.Obj(AgentRules.Props("cell", AgentRules.Str("A1 address", 10), "value", value,
-                    "formula", AgentRules.Str("Local Excel formula beginning with =", 8192)), new[] { "cell" }));
-            var read = Tool("read_spreadsheet", "读取表格", "read_spreadsheet{id,sheet?,range?}",
-                "Read an XLSX/CSV worksheet selection of up to 400 cells, including formulas, cached values and exact addresses. Returns the worksheet names and current source signature. Range defaults to A1:H12.",
-                AgentRules.Props("id", AgentRules.Id, "sheet", sheet, "range", AgentRules.Str("A1 range, for example A1:D12", 22)), "id");
+            var read = Tool("read_spreadsheet");
             read.Read = (library, state, call, token) => Task.Run(() => library.ReadSpreadsheet(call.args, token), token);
-            var create = Tool("create_spreadsheet", "新建表格", "create_spreadsheet{name,format,sheet?,edits}",
-                "Propose creation of an editable spreadsheet in the library. XLSX accepts formulas. CSV has one sheet named Sheet1 and accepts literal values. Enter the initial cells as edits. Requires individual approval.",
-                AgentRules.Props("name", AgentRules.Str("Spreadsheet file name", 100), "format", AgentRules.Str("Workbook format", 4, new[] { "xlsx", "csv" }),
-                    "sheet", sheet, "edits", edits), "name", "format", "edits");
-            var edit = Tool("edit_spreadsheet", "修改表格单元格", "edit_spreadsheet{id,signature,sheet,edits}",
-                "Propose exact cell changes using a current signature and worksheet from read_spreadsheet. Recalculates XLSX formulas. Imported sources produce a managed copy. Requires individual approval.",
-                AgentRules.Props("id", AgentRules.Id, "signature", signature, "sheet", sheet, "edits", edits), "id", "signature", "sheet", "edits");
-            var recalculate = Tool("recalculate_sheet", "重算工作簿", "recalculate_sheet{id,signature}",
-                "Propose refreshing cached formula results for the XLSX workbook, including cross-sheet dependencies. Read it first for the current signature. Requires individual approval.",
-                AgentRules.Props("id", AgentRules.Id, "signature", signature), "id", "signature");
+            var create = Tool("create_spreadsheet");
+            var edit = Tool("edit_spreadsheet");
+            var recalculate = Tool("recalculate_sheet");
             foreach (var tool in new[] { create, edit, recalculate }) {
                 tool.ExecuteWithContext = (context, state, call, token) => Task.Run(() => context.Library.ApplySpreadsheet(state, call, token), token);
             }
-            var calculate = Tool("calculate", "计算数值", "calculate{expression}",
-                "Calculate local decimal arithmetic using numbers, + - * / and parentheses. Read-only and automatic. Use this for totals, differences and percentages instead of mental arithmetic.",
-                AgentRules.Props("expression", AgentRules.Str("Bounded numeric expression", 256)), "expression");
+            var calculate = Tool("calculate");
             calculate.Read = (library, state, call, token) => Task.Run(() => Run("calculate", call.args, token), token);
             return new[] { read, create, edit, recalculate, calculate };
         }
@@ -98,30 +71,17 @@ namespace kok {
             var input = new Dictionary<string, object>(args) { { "file", file } };
             if (!input.ContainsKey("range")) input["range"] = "A1:H12";
             var result = SpreadsheetTools.Run("read", input, token);
-            var rows = AgentTaskState.Get<List<Dictionary<string, object>>>(result, "rows");
-            var cells = rows.SelectMany(row => AgentTaskState.Get<List<Dictionary<string, object>>>(row, "cells"))
-                .Where(cell => cell["value"] != null || cell["formula"] != null || cell["error"] != null).Select(cell => new {
-                    cell = ModuleContext.Text(cell, "address"),
-                    value = cell["value"], formula = cell["formula"], error = cell["error"]
-                });
-            string sheet = ModuleContext.Text(result, "sheet");
-            string text = Json.Serialize(new {
-                id, name, sheet, range = input["range"], signature = result["signature"], sheets = result["sheets"], cells
-            });
+            var formatted = AgentResearchKernel.RunLocal<Dictionary<string, object>>("spreadsheet_format_read", new { id, name, range = input["range"], result });
             return new Dictionary<string, object> {
-                { "id", id }, { "name", name }, { "sheet", sheet }, { "signature", result["signature"] }, { "text", text },
-                { "references", new[] { new ChatReference { id = id, fileId = id, label = name + " · " + sheet + "!" + input["range"] } } }
+                { "id", id }, { "name", name }, { "sheet", formatted["sheet"] }, { "signature", result["signature"] }, { "text", formatted["text"] },
+                { "references", new[] { new ChatReference { id = id, fileId = id, label = ModuleContext.Text(formatted, "label") } } }
             };
         }
 
         static string SpreadsheetName(string value, string format) {
-            string name = (value ?? "").Trim();
-            if (name.EndsWith("." + format, StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - format.Length - 1);
-            if (name.Length < 1 || name.Length > 100 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
-                || name.EndsWith(".") || name.EndsWith(" ") || Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", RegexOptions.IgnoreCase)) {
-                throw new FormatException("Enter a valid spreadsheet name of up to 100 characters.");
-            }
-            return name;
+            var reply = AgentResearchKernel.RunLocal<Dictionary<string, object>>("spreadsheet_validate_name", new { value, format });
+            if (!AgentTaskState.Get<bool>(reply, "ok")) throw new FormatException(ModuleContext.Text(reply, "error"));
+            return ModuleContext.Text(reply, "name");
         }
 
         static string SpreadsheetAction(string tool) {
@@ -142,18 +102,11 @@ namespace kok {
             catch (Exception error) when (error is InvalidDataException || error is AgentConflictException) {
                 throw new FormatException(error.Message, error);
             }
-            string sheet = ModuleContext.Text(preview, "sheet");
-            call.beforeText = SpreadsheetDiff(preview, "before", sheet);
-            call.afterText = SpreadsheetDiff(preview, "after", sheet);
-        }
-
-        static string SpreadsheetDiff(Dictionary<string, object> preview, string key, string sheet) {
-            return String.Join("\n", AgentTaskState.Get<List<Dictionary<string, object>>>(preview, key).Select(cell => {
-                string formula = ModuleContext.Text(cell, "formula");
-                string value = formula.Length > 0 ? formula : Json.Serialize(cell["value"]);
-                if (value.Length > 512) value = value.Substring(0, 512) + "…";
-                return sheet + "!" + ModuleContext.Text(cell, "address") + " = " + value;
-            }));
+            var diff = AgentResearchKernel.RunLocal<Dictionary<string, object>>("spreadsheet_format_diff", new {
+                sheet = ModuleContext.Text(preview, "sheet"), before = preview["before"], after = preview["after"]
+            });
+            call.beforeText = ModuleContext.Text(diff, "beforeText");
+            call.afterText = ModuleContext.Text(diff, "afterText");
         }
 
         internal AgentToolReceipt ApplySpreadsheet(AgentTaskState state, AgentCall call, CancellationToken token) {

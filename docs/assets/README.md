@@ -1,6 +1,6 @@
 # 品牌资源 / Brand assets
 
-当前采用蓝色 K 标志。 / The current mark is the original blue K.
+两枚相向的 K 围出菱形，图形绕中心旋转 180° 后保持一致。 / Two facing K shapes frame a diamond. The mark has 180° rotational symmetry.
 
 - [SVG 源文件 / SVG source](../../ui/logo.svg)
 - [Windows 图标 / Windows icon](../../ui/kok.ico)

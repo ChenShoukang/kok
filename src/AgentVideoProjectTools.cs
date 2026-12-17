@@ -21,38 +21,22 @@ namespace kok {
         }
         internal static string ExpectedSave(AgentTaskOptions options) { return CandidateTool(options) == null ? Edit : Apply; }
 
-        static object Index(int max, string description) {
-            return AgentRules.Props("type", "integer", "minimum", 1, "maximum", max, "description", description);
-        }
-
-        static AgentToolSpec Tool(string name, string title, string description, Dictionary<string, object> properties, params string[] required) {
-            var schema = CapabilitySchema.Obj(properties, required);
-            return new AgentToolSpec {
-                Name = name, Title = title, Description = description, Signature = name + "{" + String.Join(",", properties.Keys) + "}",
-                Requires = Need.NormalLibrary, Write = name != Read, Properties = properties, Required = required,
-                Validate = (action, exists) => {
-                    try { CapabilitySchema.Check(schema, action.args); }
-                    catch (InvalidDataException error) { throw new FormatException(error.Message, error); }
-                }
-            };
+        static AgentToolSpec Tool(string name, Need requires = Need.NormalLibrary) {
+            return ActionSchemas.Tool(name, requires: requires, write: name != Read, validate: ActionSchemas.SchemaValidator(name));
         }
 
         internal static AgentToolSpec[] Tools() {
-            var read = Tool(Read, "读取视频工程", "Read subtitle cues from the saved video project attached to this task. Cue indexes are one-based. Page to the requested cue.", AgentRules.Props(
-                "start", Index(2000, "First cue index. Defaults to 1."), "limit", Index(12, "Maximum number of cues. Defaults to 8.")));
+            var read = Tool(Read);
             read.Read = (library, state, call, token) => Task.Run(() => library.ReadAgentVideoProject(state.options, call), token);
-            var edit = Tool(Edit, "修改视频字幕", "Read the project first. Propose replacing the text of one exact cue in the current video project. The host shows the full text change and time code for individual approval.",
-                AgentRules.Props("cue", Index(2000, "One-based cue index"), "text", AgentRules.Str("Replacement subtitle text", 2000)), "cue", "text");
+            var edit = Tool(Edit);
             edit.Execute = (library, state, call, token) => library.ApplyAgentVideoProject(state, call, token);
-            var transcribe = Tool(Transcribe, "识别工程音轨", "Request individual approval to transcribe the saved, edited timeline with the configured speech engine. Returns a candidate track; the project is saved only by apply_video_subtitles.", AgentRules.Props());
-            transcribe.Requires = Need.NormalLibrary | Need.Ai | Need.Network;
+            var transcribe = Tool(Transcribe, Need.NormalLibrary | Need.Ai | Need.Network);
             transcribe.ExecuteWithContext = (context, state, call, token) => context.Library.TranscribeAgentVideoProject(context, state, call, token);
-            var translate = Tool(Translate, "翻译工程字幕", "Request individual approval to translate the attached project cues into the user-selected language. Use apply_video_subtitles to review and save the timed candidate.", AgentRules.Props());
-            translate.Requires = Need.NormalLibrary | Need.Ai | Need.Network;
+            var translate = Tool(Translate, Need.NormalLibrary | Need.Ai | Need.Network);
             translate.ExecuteWithContext = (context, state, call, token) => context.Library.TranslateAgentVideoProject(state, call, token);
-            var apply = Tool(Apply, "写入工程字幕", "Propose saving the latest recognized or translated track from this task to the same project. The host previews all cues and times before individual approval. Wait for the verified save receipt.", AgentRules.Props());
+            var apply = Tool(Apply);
             apply.Execute = (library, state, call, token) => library.ApplyAgentVideoProject(state, call, token);
-            var export = Tool(Export, "导出工程成品", "Deliver the user-selected SRT or burned-in MP4 from this saved project. Wait for the actual file receipt before finishing.", AgentRules.Props());
+            var export = Tool(Export);
             export.ExecuteWithContext = (context, state, call, token) => context.Library.ExportAgentVideoProject(context, state, call, token);
             return new[] { read, edit, transcribe, translate, apply, export };
         }

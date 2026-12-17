@@ -9,7 +9,7 @@
 :root body[data-theme][data-app-mode]{
  --bg:#f6f6f3;--surface:#ffffff;--ink:#171716;--muted:#706f69;--line:#e4e3dc;--line-strong:#cfcec5;
  --green:#181817;--green-dark:#2f2f2c;--green-soft:#18181712;--kok-accent-ink:#ffffff;
- --editorial-accent:#e0532c;
+ --editorial-accent:#17695f;
  --kok-ok:#0e875c;--kok-ok-soft:#e6f4ee;--kok-warn:#b86b00;--kok-warn-soft:#fbf2e1;--kok-danger:#cf2e44;--kok-danger-soft:#fcecef;
  --ic-indigo:#181817;--ic-indigo-bg:#ecebe6;--ic-teal:#0e875c;--ic-teal-bg:#e5f3ec;--ic-amber:#b86b00;--ic-amber-bg:#faf0e0;--ic-rose:#cf2e44;--ic-rose-bg:#fbecef;--ic-sky:#1d5fd6;--ic-sky-bg:#e9f1fc;
  --page-gutter:clamp(22px,2.8vw,40px);
@@ -22,7 +22,7 @@
 :root body[data-theme=dark][data-app-mode]{
  --bg:#101011;--surface:#18181a;--ink:#f4f4f1;--muted:#8e8e93;--line:#26262a;--line-strong:#3a3a40;
  --green:#f4f4f1;--green-dark:#e0e0da;--green-soft:#f4f4f118;--kok-accent-ink:#111112;
- --editorial-accent:#f06a45;
+ --editorial-accent:#85dacc;
  --kok-ok:#34c78e;--kok-ok-soft:#13261f;--kok-warn:#ebb04d;--kok-warn-soft:#261f12;--kok-danger:#f06578;--kok-danger-soft:#29161a;
  --ic-indigo:#f4f4f1;--ic-indigo-bg:#252529;--ic-teal:#34c78e;--ic-teal-bg:#142820;--ic-amber:#ebb04d;--ic-amber-bg:#282013;--ic-rose:#f06578;--ic-rose-bg:#2a171c;--ic-sky:#6ca8ff;--ic-sky-bg:#162233;
  --kok-panel:#1c1c1f;--kok-solid:#27272b;--kok-hover:#242428;
@@ -435,23 +435,26 @@ body[data-theme=dark] .flat-cover-badge{background:color-mix(in srgb,var(--bg) 8
 :root body[data-theme][data-app-mode] .agent-start-heading{
  flex:none;display:flex;flex-direction:column;align-items:center;gap:clamp(12px,2.5dvh,24px);
  margin:auto 0 24px;text-align:center;color:var(--ink);
- font:600 clamp(24px,2.4vw,32px)/1.3 var(--user-font);letter-spacing:-.03em;
+ font:600 clamp(26px,2.65vw,38px)/1.3 var(--user-font);letter-spacing:-.03em;
 }
 :root body[data-theme][data-app-mode] .agent-start-heading[hidden]{display:none!important}
 .agent-start-heading h1{margin:0;font:inherit;letter-spacing:inherit}
-.agent-start-heading .agent-landscape{
- display:block;flex:none;width:min(94%,70dvh,678px);height:auto;overflow:visible;
- pointer-events:none;user-select:none;contain:layout;
+
+/* The optional clock stays outside the task workspace. */
+:root body #desk-clock{
+ position:fixed;inset:0;width:100dvw;height:100dvh;max-width:none;max-height:none;
+ margin:0;padding:0;border:0;border-radius:0;box-shadow:none;scrollbar-gutter:auto;
+ background:var(--bg);color:var(--ink);text-align:center;
 }
-.agent-landscape text{white-space:pre;font:700 11.5px/1 Consolas,"Courier New",monospace;letter-spacing:0;font-variant-ligatures:none}
-.landscape-ridge{fill:var(--ink);opacity:.67}
-.landscape-shore{fill:var(--ink)}
-.landscape-sun{fill:var(--editorial-accent)}
-.agent-start-heading.has-recent .agent-landscape{width:min(74%,50dvh,490px)}
-@media(min-height:760px){.agent-start-heading.has-recent+.agent-recent-project{margin-block-start:0}}
-@media(max-height:759px){:root body[data-theme][data-app-mode] .agent-start-heading.has-recent{display:none}}
-@media(max-height:640px){.agent-start-heading .agent-landscape{width:min(82%,51dvh)}}
-@media(max-height:510px){.agent-start-heading .agent-landscape{display:none}}
+:root body #desk-clock[open]{display:grid;place-content:center}
+#desk-clock time{color:inherit;font:600 min(29vw,45dvh)/1 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.055em;padding-right:.055em}
+#desk-clock .clock-date{font-size:clamp(16px,1.8vw,36px);letter-spacing:.08em;margin-top:1.25em}
+:root body #desk-clock button{
+ position:absolute;right:4vmin;top:4vmin;display:grid;place-items:center;width:42px;height:42px;
+ background:var(--kok-panel);color:var(--ink);border:0;border-radius:50%;cursor:pointer;
+}
+:root body #desk-clock button:hover{background:var(--kok-hover)}
+
 .agent-recent-project{
  flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px 20px;
  margin:auto 0 14px;padding:18px 20px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);
@@ -480,7 +483,8 @@ body[data-theme=dark] .flat-cover-badge{background:color-mix(in srgb,var(--bg) 8
 }
 @media(max-width:460px){
  .agent-recent-action{grid-column:1/-1;grid-row:auto;justify-self:start}
- :root body[data-theme][data-app-mode] .agent-model-pill{max-width:108px}
+ :root body[data-theme][data-app-mode] .agent-toolbar-actions{flex-wrap:wrap;min-width:0;max-width:100%;gap:2px}
+ :root body[data-theme][data-app-mode] .agent-model-pill{max-width:84px}
  :root body[data-theme][data-app-mode] .agent-tree-button{padding-inline:8px}
  .agent-tree-button>span{display:none}
 }

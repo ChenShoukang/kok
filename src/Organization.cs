@@ -41,13 +41,11 @@ namespace kok {
             }
         }
         public static List<OrganizeSuggestion> ParseOrganization(string response,List<OrganizeInput> batch,bool content) {
-            try{var root=(Dictionary<string,object>)Library.Json.DeserializeObject(response);var choice=(Dictionary<string,object>)((object[])root["choices"])[0];if(choice.ContainsKey("finish_reason")&&Convert.ToString(choice["finish_reason"])=="length")throw new FormatException();
-                string text=Convert.ToString(((Dictionary<string,object>)choice["message"])["content"]).Trim();if(text.StartsWith("```")){int first=text.IndexOf('\n'),last=text.LastIndexOf("```",StringComparison.Ordinal);text=text.Substring(first+1,last-first-1).Trim();}
-                var rows=(object[])((Dictionary<string,object>)Library.Json.DeserializeObject(text))["items"];if(rows.Length!=batch.Count)throw new FormatException();var result=new OrganizeSuggestion[batch.Count];
-                foreach(Dictionary<string,object> row in rows){if(!(row["id"] is int))throw new FormatException();int id=(int)row["id"];if(id<0||id>=batch.Count||result[id]!=null||!(row["category"] is string)||!(row["summary"] is string))throw new FormatException();var tags=((object[])row["tags"]).Select(x=>x as string).ToList();
-                    var item=new OrganizeSuggestion{id=batch[id].id,category=((string)row["category"]).Trim(),summary=((string)row["summary"]).Trim(),tags=tags,fingerprint=batch[id].fingerprint,content=content};Library.ValidateOrganization(item);result[id]=item;}
-                return result.ToList();
-            }catch{throw new InvalidDataException("模型返回的分类格式无效，未应用结果。");}
+            var reply=AgentResearchKernel.RunLocal<Dictionary<string,object>>("organization_parse",new{response,batch=batch.Select(b=>new{b.id,b.fingerprint}).ToArray(),content});
+            if(!AgentTaskState.Get<bool>(reply,"ok"))throw new InvalidDataException(ModuleContext.Text(reply,"error"));
+            var items=AgentTaskState.Get<List<OrganizeSuggestion>>(reply,"items")??new List<OrganizeSuggestion>();
+            foreach(var item in items)Library.ValidateOrganization(item);
+            return items;
         }
     }
 }

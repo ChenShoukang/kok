@@ -21,7 +21,7 @@ export const TaskSpecSchema = z.object({
   excludedDeliverables: z.array(z.enum(['document', 'presentation'])).optional(),
   projectId: text.default(''), capabilities: z.array(text),
   scope: z.object({ mode: z.enum(['all', 'selected', 'collection']), ids: z.array(text), collection: text.default('') }),
-  deliverables: z.array(z.object({ kind: text, format: text, pages: z.number().int().nonnegative(), minLength: z.number().int().nonnegative(), maxLength: z.number().int().nonnegative(), unit: text, sections: z.array(text).optional() })),
+  deliverables: z.array(z.object({ kind: text, format: text, count: z.number().int().positive().optional(), pages: z.number().int().nonnegative(), minLength: z.number().int().nonnegative(), maxLength: z.number().int().nonnegative(), unit: text, sections: z.array(text).optional() })),
   fullRead: z.boolean(), targetedEdit: z.boolean(),
   limits: z.object({ requests: z.number().int().positive(), contextTokens: z.number().int().positive() }),
 });
@@ -57,6 +57,7 @@ export const StepSchema = z.object({
   taskSpec: TaskSpecSchema.optional(), assets: z.array(AssetSchema).optional(), capabilities: z.array(CapabilitySchema).optional(),
   executionPlan: z.object({
     current: z.boolean(), automatic: z.boolean().optional(), revision: z.number().int().nonnegative().optional(),
+    pairedRevision: z.boolean().optional(),
     steps: z.array(z.object({ id: text, title: text, status: text, kind: text, evidence: z.array(text) })).max(8),
     receipts: z.array(z.object({ kok_call_id: text, tool: text, hostGenerated: z.boolean(),
       current: z.boolean().optional(), verified: z.boolean().optional(), conditionVerified:z.boolean().optional(),

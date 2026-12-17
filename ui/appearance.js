@@ -22,7 +22,8 @@ Kok.extend('core','appearance.js:applyThemeBeforeCustomColors','applyTheme',appl
 
 function appearanceSettingsRow(){
  const dark=document.body.dataset.theme==='dark',prefix=dark?'customDark':'customLight';
- return `<div class="setting-row appearance-setting"><div>自定义配色<small>背景、玻璃颜色与透明度</small></div><button class="button secondary" data-open-appearance><span class="palette-mini" style="--swatch-one:${colorHex(state.settings[prefix+'Bg'])||appearanceDefaults[prefix+'Bg']};--swatch-two:${colorHex(state.settings[prefix+'Glass'])||appearanceDefaults[prefix+'Glass']}"></span>调整配色</button></div>`;
+ return `<div class="setting-row appearance-setting"><div>自定义配色<small>背景、玻璃颜色与透明度</small></div><button class="button secondary" data-open-appearance><span class="palette-mini" style="--swatch-one:${colorHex(state.settings[prefix+'Bg'])||appearanceDefaults[prefix+'Bg']};--swatch-two:${colorHex(state.settings[prefix+'Glass'])||appearanceDefaults[prefix+'Glass']}"></span>调整配色</button></div>
+ <div class="setting-row"><div>休息屏</div><button class="button secondary" data-open-clock>打开</button></div>`;
 }
 function showAppearance(){
  const dark=document.body.dataset.theme==='dark',prefix=dark?'customDark':'customLight';
@@ -41,4 +42,4 @@ document.addEventListener('input',event=>{
  if(key==='glassOpacity')$('#glass-opacity-value').textContent=input.value+'%';if(key==='glassBlur')$('#glass-blur-value').textContent=input.value+' px';applyCustomColors();
 });
 document.addEventListener('change',async event=>{const input=event.target;try{if(input.dataset.colorSetting)await setting({customColorsEnabled:true,[input.dataset.colorSetting]:input.type==='color'?input.value:Number(input.value)});if(input.id==='custom-colors-enabled'){await setting({customColorsEnabled:input.checked});applyCustomColors();}}catch(error){fail(error);}});
-document.addEventListener('click',async event=>{const b=event.target.closest('button');if(!b)return;try{if(b.hasAttribute('data-open-appearance'))showAppearance();if(b.hasAttribute('data-appearance-back'))await settings();if(b.hasAttribute('data-appearance-reset')){await setting({...appearanceDefaults});applyCustomColors();showAppearance();}}catch(error){fail(error);}});
+document.addEventListener('click',async event=>{const b=event.target.closest('button');if(!b)return;try{if(b.hasAttribute('data-open-clock'))(await import('./modules/desk-clock.mjs')).openClock();if(b.hasAttribute('data-open-appearance'))showAppearance();if(b.hasAttribute('data-appearance-back'))await settings();if(b.hasAttribute('data-appearance-reset')){await setting({...appearanceDefaults});applyCustomColors();showAppearance();}}catch(error){fail(error);}});

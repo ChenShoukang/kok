@@ -38,10 +38,24 @@ namespace kok {
 
         string BusinessDeliveryProblem(AgentTaskState task){
             var requirement=AgentDeliveryRules.Derive(task.options,task.adjustments);
-            var doc=requirement.requiresDocumentArtifact?FinalArtifact(task,DocumentFinalTools):null;
+            var documents=requirement.requiresDocumentArtifact
+                ?FinalArtifacts(task,DocumentFinalTools).Take(requirement.requiredCount)
+                    .Select(call=>BusinessArtifactFacts(task,call,requirement,false)).ToArray()
+                :Array.Empty<object>();
             var deck=requirement.requiresPresentationArtifact?FinalArtifact(task,PresentationFinalTools):null;
-            object docFacts=BusinessArtifactFacts(task,doc,requirement,false),deckFacts=BusinessArtifactFacts(task,deck,requirement,true),editFacts=null;
-            if(requirement.requiresTargetedEdit&&task.options.workspaceVersion!=1){
+            object deckFacts=BusinessArtifactFacts(task,deck,requirement,true),editFacts=null;
+            object pairedRevision=null;
+            if(!String.IsNullOrEmpty(task.options.revisionSpreadsheetId)){
+                AgentCall Receipt(string tool,string id) {
+                    var call=task.calls.LastOrDefault(c=>c.tool==tool && c.status=="done" && ResultId(c)==id);
+                    return call!=null && EvidenceCurrentFor(call,task) && RevisionSourcesCurrent(task,call) ? call : null;
+                }
+                var doc=Receipt("replace_document_text",task.options.revisionArtifactId);
+                var sheet=Receipt("edit_spreadsheet",task.options.revisionSpreadsheetId);
+                editFacts=BusinessArtifactFacts(task,doc,requirement,false);
+                pairedRevision=new { documentId=task.options.revisionArtifactId,spreadsheetId=task.options.revisionSpreadsheetId,
+                    sheetVerified=sheet!=null && AgentTaskState.Get<bool>(sheet.result,"readBackVerified") };
+            }else if(requirement.requiresTargetedEdit&&task.options.workspaceVersion!=1){
                 string videoProject=AgentVideoProjectTools.Target(task.options),imageProject=AgentImageProjectTools.Target(task.options);
                 if(videoProject!=""||imageProject!=""){
                     string tool=videoProject!=""?AgentVideoProjectTools.ExpectedSave(task.options):AgentImageProjectTools.Edit;
@@ -65,7 +79,7 @@ namespace kok {
                 }
                 int pages=normalLibrary.PresentationPageCount(id);renderingComplete=Enumerable.Range(1,pages).All(rendered.Contains);
             }
-            return AgentBusinessCore.Invoke<string>("delivery_problem",new{requirement=requirement,document=docFacts,presentation=deckFacts,edit=editFacts,workspaceVersion=task.options.workspaceVersion,
+            return AgentBusinessCore.Invoke<string>("delivery_problem",new{requirement=requirement,documents=documents,presentation=deckFacts,edit=editFacts,pairedRevision,workspaceVersion=task.options.workspaceVersion,
                 codeProblem=AgentCodeDelivery.Problem(normalLibrary,task),chatLength=Math.Max(Measure(LastAssistantText(task),requirement),Measure(PendingFinishSummary(task),requirement)),sourcesFull=sourcesFull,sourceDetail=sourceDetail,renderingRequired=plan.renderingRequired,renderingComplete=renderingComplete});
         }
     }

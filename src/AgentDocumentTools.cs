@@ -8,14 +8,8 @@ using System.Threading.Tasks;
 namespace kok {
  internal static class AgentDocumentTools {
   internal static AgentToolSpec[] ConcatDocumentEdits(this AgentToolSpec[] tools){return tools.Concat(new[]{Read(),Replace(),AgentArtifactReview.DocumentTool()}).ToArray();}
-  static object Integer(string description,int minimum,int maximum){return new Dictionary<string,object>{{"type","integer"},{"description",description},{"minimum",minimum},{"maximum",maximum}};}
-  static AgentToolSpec Read(){return new AgentToolSpec{Name="read_document",Title="读取文档原文",CapabilityId="documents.documentSource",Requires=Need.NormalLibrary,Write=false,
-   Signature="read_document{id,offset?,max_chars?}",Description="Read exact source of a kok-created MD/TXT/DOCX before editing its body. Returns a bounded text window, total_chars and next_offset; notes are not document body. The result carries mode=exact and per-source coverage (same schema as read_items) so full/document read-back counts for delivery checks; page with offset/max_chars until has_more=false.",
-   Properties=AgentRules.Props("id",AgentRules.Id,"offset",Integer("UTF-16 source offset; default 0",0,380000),"max_chars",Integer("Source characters; default 6000",2,12000)),Required=new[]{"id"},Validate=Validate,
-   Read=(lib,state,call,token)=>Task.FromResult(lib.ReadAgentDocument(call,token))};}
-  static AgentToolSpec Replace(){return new AgentToolSpec{Name="replace_document_text",Title="修改文档正文",CapabilityId="documents.saveDocument",Requires=Need.NormalLibrary,Write=true,
-   Signature="replace_document_text{id,old_text,new_text}",Description="PROPOSE one exact, unique text replacement in an existing kok-created MD/TXT/DOCX. Read with read_document first. Preserves other text, file identity and format. Edits document BODY, not notes. Approval required; stale content is rejected. Imported originals cannot be overwritten.",
-   Properties=AgentRules.Props("id",AgentRules.Id,"old_text",AgentRules.Str("Exact nonempty source fragment, with original whitespace; must match once",12000),"new_text",AgentRules.Str("Replacement; empty deletes this fragment",20000)),Required=new[]{"id","old_text","new_text"},Validate=Validate};}
+  static AgentToolSpec Read(){return ActionSchemas.Tool("read_document",capabilityId:"documents.documentSource",validate:Validate,read:(lib,state,call,token)=>Task.FromResult(lib.ReadAgentDocument(call,token)));}
+  static AgentToolSpec Replace(){return ActionSchemas.Tool("replace_document_text",write:true,capabilityId:"documents.saveDocument",validate:Validate);}
   static string Text(Dictionary<string,object> args,string key,int max,bool empty=false){object value;if(!args.TryGetValue(key,out value)||!(value is string))throw new FormatException("missing string "+key);var text=(string)value;if(text.Length>max||!empty&&String.IsNullOrWhiteSpace(text)||text.Any(c=>Char.IsControl(c)&&c!='\r'&&c!='\n'&&c!='\t'))throw new FormatException("invalid "+key);return text;}
   static void Validate(AgentAction action,Func<string,bool> exists){
    string id=Text(action.args,"id",32);if(!AgentJournal.ValidId(id)||!exists(id))throw new FormatException("unknown or out-of-scope file ID");

@@ -1,10 +1,15 @@
-using System.Collections.Generic;
-namespace kok {internal static class LibraryToolDefinitions {internal static AgentToolSpec[] Tools(){return new[]{
-new AgentToolSpec{Requires=Need.NormalLibrary,CapabilityId="agent.search_library",Name="search_library",Signature="search_library{query?,kind?,collection?,tag?,limit<=24}",Description="Search indexed text, subtitles and saved Clips in the allowed scope, using hybrid retrieval when local embeddings are enabled. Returns anchored excerpts (page/chapter/subtitle time), up to three snippets per file by default, not complete files; read_items verifies their context and reports coverage. Runs automatically.",Properties=AgentRules.Props("query",AgentRules.Str("Words in names, text, subtitles or notes",100),"kind",AgentRules.Str("File kind",20,AgentRules.Kinds),"collection",AgentRules.Str("Exact collection",100),"tag",AgentRules.Str("Exact tag",40),"limit",new Dictionary<string,object>{{"type","integer"},{"minimum",1},{"maximum",24}}),Required=new string[0]},
-new AgentToolSpec{Requires=Need.NormalLibrary,CapabilityId="agent.read_items",Name="read_items",Signature="read_items{ids[<=8],offset?,max_chars?,question?}",Description="Read EXACT contiguous source text (body plus notes) of up to 8 files page by page, never keyword-sampled excerpts. Each page reports total_chars, character ranges, has_more and next_offset; unreturned text is marked 尚未读取/NOT READ YET. max_chars is a hard capacity: when the page cannot hold every requested source, the skipped sources are named with their next_offset (continue with the same offset) instead of silently truncating text. When has_more is true, call again with the same ids and offset=next_offset until false. Runs automatically.",Properties=AgentRules.Props("ids",AgentRules.Arr("File IDs",8,AgentRules.Id),"offset",new Dictionary<string,object>{{"type","integer"},{"description","UTF-16 character offset in the extracted source text; default 0"},{"minimum",0},{"maximum",AgentReading.MaxOffset}},"max_chars",new Dictionary<string,object>{{"type","integer"},{"description","Hard size cap of one returned page in characters; default "+AgentReading.DefaultMaxChars+", max "+AgentReading.MaxMaxChars},{"minimum",AgentReading.MinMaxChars},{"maximum",AgentReading.MaxMaxChars}},"question",AgentRules.Str("Optional question hint; it never samples or limits the exact text",300)),Required=new[]{"ids"},Validate=AgentReading.ValidateReadItems},
-new AgentToolSpec{Requires=Need.NormalLibrary,CapabilityId="agent.list_collections",Name="list_collections",Signature="list_collections{}",Description="List collections used in the allowed scope. Runs automatically.",Properties=AgentRules.Props(),Required=new string[0]},
-new AgentToolSpec{Requires=Need.NormalLibrary,CapabilityId="agent.set_collection",Name="set_collection",Write=true,Signature="set_collection{ids[<=50],collection}",Description="PROPOSE moving files into one collection. The user approves it.",Properties=AgentRules.Props("ids",AgentRules.Arr("File IDs",50,AgentRules.Id),"collection",AgentRules.Str("Collection name",100)),Required=new[]{"ids","collection"}},
-new AgentToolSpec{Requires=Need.NormalLibrary,CapabilityId="agent.add_tags",Name="add_tags",Write=true,Signature="add_tags{ids[<=50],tags[<=8]}",Description="PROPOSE adding tags to files. The user approves it.",Properties=AgentRules.Props("ids",AgentRules.Arr("File IDs",50,AgentRules.Id),"tags",AgentRules.Arr("Tags",8,AgentRules.Str("Tag",40))),Required=new[]{"ids","tags"}},
-new AgentToolSpec{Requires=Need.NormalLibrary,CapabilityId="agent.write_note",Name="write_note",Write=true,Signature="write_note{id,text,mode:append|replace}",Description="PROPOSE writing the note of one file. The user approves it.",Properties=AgentRules.Props("id",AgentRules.Id,"text",AgentRules.Str("Note text",4000),"mode",AgentRules.Str("append (default) or replace",10,new[]{"append","replace"})),Required=new[]{"id","text"}},
-new AgentToolSpec{Requires=Need.NormalLibrary,CapabilityId="agent.open_item",Name="open_item",Write=true,Signature="open_item{id}",Description="PROPOSE opening one file for the user. The user approves it.",Properties=AgentRules.Props("id",AgentRules.Id),Required=new[]{"id"}}
-};}}}
+namespace kok {
+    internal static class LibraryToolDefinitions {
+        internal static AgentToolSpec[] Tools() {
+            return new[] {
+                ActionSchemas.Tool("search_library", capabilityId: "agent.search_library"),
+                ActionSchemas.Tool("read_items", capabilityId: "agent.read_items", validate: AgentReading.ValidateReadItems),
+                ActionSchemas.Tool("list_collections", capabilityId: "agent.list_collections"),
+                ActionSchemas.Tool("set_collection", write: true, capabilityId: "agent.set_collection"),
+                ActionSchemas.Tool("add_tags", write: true, capabilityId: "agent.add_tags"),
+                ActionSchemas.Tool("write_note", write: true, capabilityId: "agent.write_note"),
+                ActionSchemas.Tool("open_item", write: true, capabilityId: "agent.open_item")
+            };
+        }
+    }
+}

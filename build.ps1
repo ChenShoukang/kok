@@ -49,7 +49,7 @@ $references += (Join-Path $wpf 'UIAutomationClient.dll'),(Join-Path $wpf 'UIAuto
 $facade=Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL\netstandard\v4.0_2.0.0.0__cc7b13ffcd2ddd51\netstandard.dll'
 if(-not(Test-Path -LiteralPath $facade)){throw '.NET Framework 4.8 netstandard support is required.'}
 $references += $facade
-$references += $agentLibraries
+if ($agentLibraries.Count -gt 0) { $references += $agentLibraries }
 $references += $tagLibrary
 $arguments = @('/nologo','/langversion:latest','/nullable:disable','/target:exe','/platform:x64','/optimize+','/utf8output',('/out:' + (Join-Path $out 'kok-agent.exe')))
 if (Test-Path (Join-Path $root 'ui\kok.ico')) { $arguments += '/win32icon:' + (Join-Path $root 'ui\kok.ico') }
@@ -58,14 +58,14 @@ $arguments += Get-ChildItem (Join-Path $root 'src\*.cs') | ForEach-Object { $_.F
 $arguments += Join-Path $root 'src\cli\AgentCliEntry.cs'
 & $compiler $arguments
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
-foreach ($name in @('kok.exe','kok.exe.config','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WEBVIEW2-LICENSE.txt','WEBVIEW2-NOTICE.txt')) {
+foreach ($name in @('kok.exe','kok.exe.config','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WEBVIEW2-LICENSE.txt','WEBVIEW2-NOTICE.txt','SharpToken.dll','NCrontab.dll','System.Memory.dll','System.Buffers.dll','System.Numerics.Vectors.dll','System.Runtime.CompilerServices.Unsafe.dll','System.Threading.Tasks.Extensions.dll')) {
     $obsolete = Join-Path $out $name
     if (Test-Path -LiteralPath $obsolete -PathType Leaf) { Remove-Item -LiteralPath $obsolete -Force }
 }
 Copy-Item $tagLibrary -Destination $out -Force
 Copy-Item -LiteralPath (Join-Path $root 'tools\sqlite\sqlite3.dll') -Destination $out -Force
 Copy-Item -LiteralPath (Join-Path $root 'tools\pdfium-source\pdfium.dll') -Destination $out -Force
-Copy-Item $agentLibraries -Destination $out -Force
+if ($agentLibraries.Count -gt 0) { Copy-Item $agentLibraries -Destination $out -Force }
 & (Join-Path $root 'tools\copy-runtime-ui.ps1') -Destination (Join-Path $out 'ui')
 # Remove only known, byte-identical original TTFs left by older local builds.
 foreach($font in (Get-Content -LiteralPath (Join-Path $fontRoot 'manifest.json') -Raw | ConvertFrom-Json).files){

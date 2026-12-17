@@ -1,129 +1,95 @@
 using System;
-using System.IO;
 using System.Linq;
-using System.Text;
 using System.Collections.Generic;
 
 namespace kok {
-    // Host-owned delivery acceptance requirement (v0.12.0 P0-3, v0.12.1 C1, v0.12.2 C-A). The requirement is a
-    // projection of the single CURRENT task contract (AgentTaskIntent.Current): goal plus every mid-task
-    // adjustment applied in user-message order. It is persisted inside AgentTaskOptions as the task-start
-    // baseline (Replay stability) but every live consumer re-derives it, so the latest requirement always wins.
+    // Host-owned delivery acceptance requirement projected from the single CURRENT task contract.
     public class AgentDeliveryRequirement {
-        public string kind="read";                  // read | document | edit | presentation
-        public bool requiresArtifact;               // the current contract demands at least one real library file
-        public bool artifactIsPresentation;         // the single delivered artifact must be a PPTX deck
-        public int requestedPages;                  // 0 = page count not specified
-        public bool requiresFullSourceCoverage;     // "全文/全部/完整/每份" goals (cancelable)
-        public bool requiresTargetedEdit;           // "把 X 改成 Y" goals (cancelable)
-        public List<string> requiredSourceIds=new List<string>();
-        public List<string> requiredSections=new List<string>();
-        public List<string> excludedDeliverables=new List<string>();
-        public string purpose="",audience="";
+        public string kind = "read";
+        public bool requiresArtifact;
+        public bool artifactIsPresentation;
+        public int requestedPages;
+        public bool requiresFullSourceCoverage;
+        public bool requiresTargetedEdit;
+        public List<string> requiredSourceIds = new List<string>();
+        public List<string> requiredSections = new List<string>();
+        public List<string> excludedDeliverables = new List<string>();
+        public string purpose = "", audience = "";
         public bool requiresDocumentArtifact;
         public bool requiresPresentationArtifact;
         public bool chatOnly;
-        public int minChars,maxChars;               // numeric length bounds (unit in lengthUnit)
-        // v0.12.2 C-A:
-        public AgentMeasureUnit lengthUnit=AgentMeasureUnit.None; // Hanzi/Characters/Words
-        public string requiredFormat="";            // "" / "MD" / "DOCX" / "TXT"
-        public int requiredCount=1;                 // explicit "两份/三份" deliverables
+        public int minChars, maxChars;
+        public AgentMeasureUnit lengthUnit = AgentMeasureUnit.None;
+        public string requiredFormat = "";
+        public int requiredCount = 1;
     }
 
     internal static class AgentDeliveryRules {
-        // Derive the host-verifiable requirement from the CURRENT task contract (review #1-#4, #6, #9, #10).
-        internal static AgentDeliveryRequirement Derive(AgentTaskOptions o){return Derive(o,null);}
-        internal static AgentDeliveryRequirement Derive(AgentTaskOptions o,IEnumerable<string> adjustments){
-            var requirement=new AgentDeliveryRequirement();
-            if(o==null)return requirement;
-            var adjustmentList=(adjustments??Enumerable.Empty<string>()).Where(item=>!String.IsNullOrWhiteSpace(item)).ToList();
-            try{
-                AgentTaskContract contract=AgentTaskIntent.Current(o,adjustmentList);
-                requirement.requiredSourceIds=contract.RequiredSourceIds.ToList();
-                requirement.requiredSections=o.artifactReviewVersion>=2?contract.RequiredSections.ToList():new List<string>();
-                requirement.excludedDeliverables=contract.ForbiddenArtifacts.ToList();
-                requirement.purpose=contract.Purpose??"";requirement.audience=contract.Audience??"";
-                requirement.requiresDocumentArtifact=contract.RequiresDocument;
-                requirement.requiresPresentationArtifact=contract.RequiresPresentation;
-                requirement.requiresArtifact=contract.RequiresDocument||contract.RequiresPresentation;
-                requirement.artifactIsPresentation=contract.RequiresPresentation&&!contract.RequiresDocument;
-                requirement.requiresTargetedEdit=contract.RequiresTargetedEdit;
-                requirement.requiresFullSourceCoverage=contract.RequiresFullSourceCoverage;
-                requirement.chatOnly=contract.ChatOnly;
-                requirement.requestedPages=contract.RequestedPages;
-                requirement.minChars=contract.MinLength;
-                requirement.maxChars=contract.MaxLength;
-                requirement.lengthUnit=contract.MinLength>0||contract.MaxLength>0?contract.LengthUnit:AgentMeasureUnit.None;
-                requirement.requiredFormat=contract.RequiresDocument?contract.RequiredDocumentFormat:"";
-                requirement.requiredCount=contract.RequiredCount<1?1:contract.RequiredCount;
-                requirement.kind=contract.RequiresDocument?"document":contract.RequiresPresentation?"presentation":contract.RequiresTargetedEdit?"edit":"read";
-                // discussion/read-only tasks never require an artifact or a body edit; the source scope stays.
-                if(o.intent=="discuss"||o.approvalPolicy=="read_only"){
-                    requirement.requiresDocumentArtifact=false;
-                    requirement.requiresPresentationArtifact=false;
-                    requirement.requiresArtifact=false;
-                    requirement.artifactIsPresentation=false;
-                    requirement.requiresTargetedEdit=false;
-                    requirement.chatOnly=false;
-                    requirement.requestedPages=0;
-                    requirement.requiredFormat="";
-                    requirement.requiredSections.Clear();
-                    requirement.minChars=0;requirement.maxChars=0;
-                    requirement.lengthUnit=AgentMeasureUnit.None;
-                    requirement.kind="read";
-                }
-                return requirement;
-            }catch{
-                if(o.businessVersion>=1)throw;
-                var fallback=new AgentTaskOptions{goal=o.goal,allowed=o.allowed,intent=o.intent,approvalPolicy=o.approvalPolicy};
-                var allowed=(o.allowed??new List<string>()).Where(id=>!String.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
-                requirement.requiredSourceIds=allowed;
-                requirement.requiresFullSourceCoverage=AgentTaskIntent.Actions(AgentTaskIntent.Combined(fallback.goal,adjustmentList)).IndexOf("全文",StringComparison.Ordinal)>=0;
-                return requirement;
+        internal static AgentDeliveryRequirement Derive(AgentTaskOptions o) { return Derive(o, null); }
+        internal static AgentDeliveryRequirement Derive(AgentTaskOptions o, IEnumerable<string> adjustments) {
+            if (o == null) return new AgentDeliveryRequirement();
+            var adjustmentList = (adjustments ?? Enumerable.Empty<string>()).Where(item => !String.IsNullOrWhiteSpace(item)).ToList();
+            try {
+                AgentTaskContract contract = AgentTaskIntent.Current(o, adjustmentList);
+                bool readOnly = o.intent == "discuss" || o.approvalPolicy == "read_only";
+                return AgentResearchKernel.RunLocal<AgentDeliveryRequirement>(
+                    "derive_delivery",
+                    new { contract, artifactReviewVersion = o.artifactReviewVersion, readOnly },
+                    1000000
+                ) ?? new AgentDeliveryRequirement();
+            } catch {
+                if (o.businessVersion >= 1) throw;
+                var allowed = (o.allowed ?? new List<string>()).Where(id => !String.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+                return new AgentDeliveryRequirement {
+                    requiredSourceIds = allowed,
+                    requiresFullSourceCoverage = AgentTaskIntent.Actions(AgentTaskIntent.Combined(o.goal, adjustmentList)).IndexOf("全文", StringComparison.Ordinal) >= 0
+                };
             }
         }
 
-        // Body length in Chinese characters after removing Markdown markers (legacy meter, unit=Hanzi).
-        internal static int MeasuredChars(string text){return MeasuredLength(text,AgentMeasureUnit.Hanzi);}
+        internal static int MeasuredChars(string text) { return MeasuredLength(text, AgentMeasureUnit.Hanzi); }
 
-        // Older task journals and direct callers share the saved-body meter with review_artifact.
-        internal static int MeasuredLength(string text,AgentMeasureUnit unit){
-            if(String.IsNullOrWhiteSpace(text))return 0;
-            var counts=AgentBusinessCore.Invoke<Dictionary<string,int>>("measure_body",text);
-            return counts[unit==AgentMeasureUnit.Characters?"characters":unit==AgentMeasureUnit.Words?"words":"hanzi"];
+        internal static int MeasuredLength(string text, AgentMeasureUnit unit) {
+            if (String.IsNullOrWhiteSpace(text)) return 0;
+            var counts = AgentBusinessCore.Invoke<Dictionary<string, int>>("measure_body", text);
+            return counts[unit == AgentMeasureUnit.Characters ? "characters" : unit == AgentMeasureUnit.Words ? "words" : "hanzi"];
         }
 
-        internal static object GuidanceContext(AgentTaskOptions o){
-            return new{o.videoExportFormat,o.videoTranslationLanguage,o.videoSubtitleGeneration,
-                videoProject=AgentVideoProjectTools.Target(o)!="",imageProject=AgentImageProjectTools.Target(o)!="",
-                reviewSections=o.artifactReviewVersion>=2,readOnly=o.intent=="discuss"||o.approvalPolicy=="read_only"};
+        internal static object GuidanceContext(AgentTaskOptions o) {
+            return new {
+                o.videoExportFormat,
+                o.videoTranslationLanguage,
+                o.videoSubtitleGeneration,
+                videoProject = AgentVideoProjectTools.Target(o) != "",
+                imageProject = AgentImageProjectTools.Target(o) != "",
+                reviewSections = o.artifactReviewVersion >= 2,
+                readOnly = o.intent == "discuss" || o.approvalPolicy == "read_only"
+            };
         }
-        internal static string Instructions(AgentTaskState task){
-            if(task==null||task.options==null)return "";
-            var o=task.options;
-            if(o.businessVersion>=1)return AgentBusinessCore.Plan(o,task.adjustments).deliveryGuidance;
-            // Old journals retain their original contract semantics.
-            var input=new{contract=AgentTaskIntent.Current(o,task.adjustments),context=GuidanceContext(o)};
-            string key=Library.Json.Serialize(input);
-            lock(o){
-                if(o.legacyGuidanceKey==key)return o.legacyGuidance;
-                o.legacyGuidance=AgentBusinessCore.Invoke<string>("delivery_guidance",input);
-                o.legacyGuidanceKey=key;return o.legacyGuidance;
+
+        internal static string Instructions(AgentTaskState task) {
+            if (task == null || task.options == null) return "";
+            var o = task.options;
+            if (o.businessVersion >= 1) return AgentBusinessCore.Plan(o, task.adjustments).deliveryGuidance;
+            var input = new { contract = AgentTaskIntent.Current(o, task.adjustments), context = GuidanceContext(o) };
+            string key = Library.Json.Serialize(input);
+            lock (o) {
+                if (o.legacyGuidanceKey == key) return o.legacyGuidance;
+                o.legacyGuidance = AgentBusinessCore.Invoke<string>("delivery_guidance", input);
+                o.legacyGuidanceKey = key;
+                return o.legacyGuidance;
             }
         }
     }
 
     public partial class AgentService {
-        // Called by the host when the task starts and again by the state machine after each task.adjusted:
-        // stores the derived requirement inside the persisted options (replay baseline) and marks an automatic
-        // tool profile so a later adjustment can re-derive both delivery and tools. Never throws into the loop.
-        internal void PrepareDelivery(AgentTaskOptions o){
-            if(o==null)return;
-            try{
-                o.delivery=AgentDeliveryRules.Derive(o);
-                if(o.allowedTools==null)o.allowedToolsAuto=true;
-            }catch{
-                o.delivery=new AgentDeliveryRequirement{requiredSourceIds=(o.allowed??new List<string>()).ToList()};
+        internal void PrepareDelivery(AgentTaskOptions o) {
+            if (o == null) return;
+            try {
+                o.delivery = AgentDeliveryRules.Derive(o);
+                if (o.allowedTools == null) o.allowedToolsAuto = true;
+            } catch {
+                o.delivery = new AgentDeliveryRequirement { requiredSourceIds = (o.allowed ?? new List<string>()).ToList() };
             }
         }
     }

@@ -1,13 +1,11 @@
 using System;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Drawing;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Xml.Linq;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,17 +27,7 @@ namespace kok {
         static void Release(object target){try{if(target!=null&&Marshal.IsComObject(target))Marshal.FinalReleaseComObject(target);}catch(ArgumentException){}}
 
         internal static void CheckStaticPackage(string path){
-            using(var zip=ZipFile.OpenRead(path))foreach(var entry in zip.Entries){
-                string name=entry.FullName.ToLowerInvariant();
-                if(name.Contains("vbaproject")||name.Contains("activex/")||name.Contains("embeddings/")||name.EndsWith(".bin"))throw new InvalidDataException("渲染不支持含宏、ActiveX 或嵌入对象的 PPTX。");
-                if(!name.EndsWith(".rels"))continue;
-                using(var stream=entry.Open()){
-                    var settings=new System.Xml.XmlReaderSettings{DtdProcessing=System.Xml.DtdProcessing.Prohibit,XmlResolver=null};
-                    using(var reader=System.Xml.XmlReader.Create(stream,settings))foreach(var relationship in XDocument.Load(reader).Descendants()){
-                        if((string)relationship.Attribute("TargetMode")=="External"&&!((string)relationship.Attribute("Type")??"").EndsWith("/hyperlink",StringComparison.Ordinal))throw new InvalidDataException("渲染不支持会自动加载外部资源的 PPTX。");
-                    }
-                }
-            }
+            LocalExecutors.Run("ooxml.cjs","演示文稿","check_static_pptx",new{file=path},CancellationToken.None);
         }
 
         internal static void Prepare(Library library,AgentCall call){
@@ -132,10 +120,10 @@ namespace kok {
             return new Dictionary<string,object>{{"page",page},{"pages",frames.Select(row=>Convert.ToInt32(row["page"])).ToArray()},{"image","data:image/png;base64,"+Convert.ToBase64String(File.ReadAllBytes(path))},{"engine","PowerPoint"},{"visualReviewed",false}};
         }
 
-        internal static AgentToolSpec Tool(){return new AgentToolSpec{Name="render_presentation",Title="渲染演示文稿",Write=true,Requires=Need.NormalLibrary,CapabilityId="presentations.readPresentation",
-            Signature="render_presentation{id,start_page?,max_pages?}",Description="PROPOSE exporting up to 8 actual pages of a managed PPTX to PNG using an installed, idle PowerPoint. Exact file version and pages require approval. Never uses a running personal Office session. Static local content only; macros/OLE/external resources are refused. No Office is bundled. Returns actual rendered page hashes and dimensions; rendering alone is not a visual or factual quality verdict. This tool does not increase source reading coverage.",
-            Properties=AgentRules.Props("id",AgentRules.Id,"start_page",new Dictionary<string,object>{{"type","integer"},{"minimum",1},{"maximum",100}},"max_pages",new Dictionary<string,object>{{"type","integer"},{"minimum",1},{"maximum",8}}),Required=new[]{"id"},
-            Validate=(action,exists)=>{string id=ModuleContext.Text(action.args,"id");if(!AgentJournal.ValidId(id)||!exists(id))throw new FormatException("unknown or out-of-scope file ID");AgentDocumentTools.Number(action.args,"start_page",1,1,100);AgentDocumentTools.Number(action.args,"max_pages",8,1,8);},
-            ExecuteWithContext=(context,state,call,token)=>Task.Run(()=>Render(context,state,call,token),token)};}
+        internal static AgentToolSpec Tool(){
+            return ActionSchemas.Tool("render_presentation",write:true,capabilityId:"presentations.readPresentation",
+                validate:(action,exists)=>{string id=ModuleContext.Text(action.args,"id");if(!AgentJournal.ValidId(id)||!exists(id))throw new FormatException("unknown or out-of-scope file ID");AgentDocumentTools.Number(action.args,"start_page",1,1,100);AgentDocumentTools.Number(action.args,"max_pages",8,1,8);},
+                executeWithContext:(context,state,call,token)=>Task.Run(()=>Render(context,state,call,token),token));
+        }
     }
 }

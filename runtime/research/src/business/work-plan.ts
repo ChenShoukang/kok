@@ -14,7 +14,9 @@ export function automaticPlan(input: StepInput): Plan['steps'] | undefined {
   const selected = spec.scope.mode === 'selected' && spec.scope.ids.length > 0;
   const edit = spec.targetedEdit && !files.length && selected &&
     input.tools.some(t => ['replace_document_text','edit_presentation'].includes(t.function.name));
-  const compound = (files.length > 1 || files.length === 1 && spec.fullRead && selected) &&
+  const documents = files.find(file => file.kind === 'document');
+  const count = documents?.count ?? 1;
+  const compound = (count > 1 || files.length > 1 || files.length === 1 && spec.fullRead && selected) &&
     files.every(d=>input.tools.some(t=>t.function.name==='create_'+d.kind));
   const en = !/[\u3400-\u9fff]/.test(spec.goal);
   const rows: Plan['steps'] = [];
@@ -74,7 +76,7 @@ export function automaticPlan(input: StepInput): Plan['steps'] | undefined {
   const web = available('web_search') && /联网搜索|网上搜索|上网查|搜索网页|检索网页|search (?:the )?web/i.test(goal);
   const fetch = available('fetch_url') && /(?:打开|阅读|读取|查阅)(?:网页|链接|原网页)|(?:阅读|读取|分析|查阅|read|fetch)\s*https?:\/\//i.test(goal);
   const workbook = /工作簿|单元格|工作表|表格|xlsx|excel|csv|spreadsheet/i.test(goal);
-  const sheetChanges = available('edit_spreadsheet') && (used('edit_spreadsheet').length > 0 ||
+  const sheetChanges = available('edit_spreadsheet') && (plan.pairedRevision || used('edit_spreadsheet').length > 0 ||
     workbook && (changing && !files.length || /(?:修改|更新|编辑|更正|edit|update)\s*(?:所选|这个|原有|当前|the )?(?:工作簿|单元格|工作表|表格|xlsx|excel|csv|spreadsheet)|\b[A-Z]{1,3}\d+\s*(?:改为|改成)/i.test(goal)));
   const recalc = workbook && /重算|重新计算|recalculate/i.test(goal) && available('recalculate_sheet');
   const create = available('create_spreadsheet') && (used('create_spreadsheet').length > 0 ||
@@ -93,12 +95,19 @@ export function automaticPlan(input: StepInput): Plan['steps'] | undefined {
     const covered = !spec.fullRead || originals.every(id=>reads.some(r=>r.sources?.includes(id)));
     add('inputs','读取原件，核对本次范围','Check original inputs', covered ? reads : []);
   } else if (sheetInput) add('inputs','读取原表与选区','Inspect the workbook and range',used('read_spreadsheet'));
-  if (sheetChanges) add('cells','逐项核对单元格修改','Review cell changes',used('edit_spreadsheet'));
+  if (sheetChanges) add('cells','逐项核对单元格修改','Review cell changes',used('edit_spreadsheet').filter(r=>!plan.pairedRevision || r.current && r.verified));
   if (recalc) add('calculate','重新计算公式','Recalculate formulas',used('recalculate_sheet'));
   if (create) add('workbook','生成新表格','Create workbook',used('create_spreadsheet'));
-  if (edit && (!sheet || /文档|演示|幻灯片|word|ppt/i.test(goal)))
+  if (edit && plan.pairedRevision)
+    add('edit','逐项核对文档正文修改','Review Word edits',used('replace_document_text').filter(r=>r.current));
+  else if (edit && (!sheet || /文档|演示|幻灯片|word|ppt/i.test(goal)))
     add('edit','保留无关内容，逐项确认修改','Review each targeted edit',used('replace_document_text','edit_presentation'));
-  if (files.some(f=>f.kind==='document')) add('document','生成并保存文档','Save the document',used('create_document'));
+  if (documents) {
+    const saved = [...new Map(used('create_document').filter(r => r.outputId).map(r => [r.outputId, r])).values()];
+    add('document', count > 1 ? '生成并保存 ' + count + ' 份文档' : '生成并保存文档',
+      count > 1 ? 'Save ' + count + ' documents' : 'Save the document',
+      saved.length >= count ? saved.slice(-count) : []);
+  }
   if (files.some(f=>f.kind==='presentation')) add('slides','制作并保存演示文稿','Save the presentation',used('create_presentation','copy_presentation'));
   if (!files.length && !edit && !sheet) return rows;
   const latest = [...new Map(writes.map(r=>[r.outputId!,r])).values()];

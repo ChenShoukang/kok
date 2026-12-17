@@ -1,3 +1,5 @@
+import { desktopRule } from './business/desktop-rules.ts';
+import { legacyDiagnostic, legacyMessage, positiveActions } from './business/legacy-intent.ts';
 import { createInterface } from 'node:readline';
 import { deriveContract, planTask, type PlanningInput } from './business/planning.ts';
 import { deliveryGuidance, type DeliveryContext } from './business/delivery-guidance.ts';
@@ -21,8 +23,60 @@ lines.once('line', async line => {
     if (message.version !== 1 || typeof message.operation !== 'string' || !message.input) throw new Error('Invalid business protocol');
     let value: unknown;
     switch (message.operation) {
+      case 'read_page': case 'retained_constraints': case 'reading_coverage': case 'reading_instructions':
+      case 'local_query': case 'local_answer': case 'design_slides': case 'export_document':
+      case 'shape_call_contents': case 'legacy_delivery_problem':
+      case 'spreadsheet_parse_chart': case 'spreadsheet_refresh_chart': case 'spreadsheet_validate_manifest':
+      case 'spreadsheet_extract_tokens': case 'spreadsheet_compile_pages': case 'spreadsheet_refresh_text':
+      case 'headless_help': case 'headless_parse': case 'headless_scope': case 'headless_result':
+      case 'cognition_finish': case 'cognition_instructions':
+      case 'parse_skills': case 'skills_index_xml': case 'parse_plugins': case 'parse_prompts':
+      case 'build_deck_package': case 'parse_presentation_xml': case 'edit_presentation_xml':
+      case 'translation_validate_part': case 'translation_prepare': case 'translation_export':
+      case 'legacy_actions': case 'derive_delivery': case 'build_task_spec': case 'build_capabilities':
+      case 'continuation_context': case 'study_prompt': case 'outline_parts': case 'parse_outline':
+      case 'schedule_validate': case 'schedule_evaluate':
+      case 'schema_catalog': case 'validate_presentation_tool':
+      case 'mcp_schema_supported': case 'mcp_schema_check':
+      case 'validate_read_items': case 'reading_claim_source': case 'reading_review_sources':
+      case 'resolve_completed_call':
+      case 'build_project_brief': case 'validate_task_start': case 'build_snapshot_messages':
+      case 'plan_session_import': case 'plan_session_compaction':
+      case 'spreadsheet_bound_value': case 'spreadsheet_link_after_text': case 'spreadsheet_link_changes':
+      case 'spreadsheet_slide_charts': case 'project_report_skill_validate': case 'project_report_filename':
+      case 'project_report_rebinds': case 'project_spreadsheet_state': case 'spreadsheet_validate_name':
+      case 'spreadsheet_format_read': case 'spreadsheet_format_diff':
+      case 'project_artifact_history': case 'project_revision_validate':
+      case 'parse_book_content':
+      case 'library_validate_settings': case 'library_validate_patch': case 'workspace_validate_resource':
+      case 'portable_validate_manifest': case 'capture_sanitize_title': case 'organization_parse':
+      case 'session_validate_entry': case 'session_validate_file':
+      case 'agent_protocol': case 'agent_validate_builtin':
+      case 'translation_split': case 'translation_parse': case 'translation_endpoint': case 'translation_http_error':
+      case 'trace_requests': case 'trace_performance': case 'trace_export': case 'token_budget_for_task':
+      case 'classify_http_failure': case 'partial_reply_visible':
+      case 'memory_validate_vectors': case 'memory_rank_hybrid': case 'memory_near_duplicate':
+      case 'music_parse_brainz': case 'music_validate_update':
+      case 'version_project_list': case 'version_filter_labels': case 'capture_validate_web_table':
+      case 'legacy_code_problem':
+      case 'memory_skill_index': case 'memory_search_lexical': case 'memory_validate_save':
+      case 'plan_local_task': case 'validate_tool_args':
+      case 'build_task_messages': case 'build_handoff_context': case 'validate_handoff_prepare':
+        value = desktopRule(message.operation, message.input); break;
       case 'plan': value = planTask(message.input as PlanningInput); break;
-      case 'legacy_contract': value = deriveContract(message.input as PlanningInput); break;
+      case 'legacy_contract': {
+        const input = message.input as PlanningInput & { positives?: string[] };
+        const rawList = [input.goal, ...input.adjustments];
+        const positives = input.positives ?? rawList.map(positiveActions);
+        input.legacy = rawList.map((raw, index) => legacyMessage(raw, positives[index], input.allowed));
+        value = deriveContract(input);
+        break;
+      }
+      case 'legacy_message': {
+        const { raw, positive, allowed } = message.input;
+        value = legacyDiagnostic(raw, positive, allowed);
+        break;
+      }
       case 'delivery_guidance': {
         const { contract, context } = message.input as { contract: Contract; context: DeliveryContext };
         value = deliveryGuidance(contract, context);
@@ -41,6 +95,11 @@ lines.once('line', async line => {
           if (conflict && !input.allowReplacement) throw new RequirementValidationError(conflict + '. Use propose_task_spec for an individually confirmed change; do not weaken the current checks through update_task_spec.');
           value = { valid: true, proposal, plan, before: before.contract, omittedFields, requiresApproval: !!conflict, changed: JSON.stringify(before.contract) !== JSON.stringify(plan.contract) };
         } catch (error) { if (!isRequirementValidationError(error)) throw error; value = { valid: false, error: (error instanceof Error ? error.message : 'Invalid requirement update').slice(0, 1200) }; }
+        break;
+      }
+      case 'token_estimate': {
+        const { handleTokenEstimate } = await import('./tokenizer.ts');
+        value = await handleTokenEstimate(message.input);
         break;
       }
       case 'measure_body': value = measureBody(String(message.input ?? '')); break;

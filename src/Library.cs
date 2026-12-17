@@ -147,28 +147,28 @@ namespace kok {
         }
         internal void ValidateAndAssign(Entry e,Dictionary<string,object> patch) {
                 if(patch==null||patch.Keys.Any(k=>ModuleRegistry.Builtins.FieldOwner(k)==null))throw new InvalidDataException("字段未声明所属模块，未修改资料。");
+                if(patch.ContainsKey("editDraft")){string json=Json.Serialize(patch["editDraft"]);if(json.Length>2*1024*1024)throw new InvalidDataException("编辑草稿过大。");e.editDraft=Json.Deserialize<Dictionary<string,object>>(json);}
+                var checkedPatch=AgentResearchKernel.RunLocal<Dictionary<string,object>>("library_validate_patch",new{patch=patch.Where(p=>p.Key!="editDraft").ToDictionary(p=>p.Key,p=>p.Value)},32000000);
+                if(!AgentTaskState.Get<bool>(checkedPatch,"ok"))throw new InvalidDataException(ModuleContext.Text(checkedPatch,"error"));
                 if(patch.ContainsKey("favorite")) e.favorite = Convert.ToBoolean(patch["favorite"]);
                 if(patch.ContainsKey("progress")) e.progress = Clamp(Convert.ToDouble(patch["progress"]),0,1);
                 if(patch.ContainsKey("position")) e.position = Clamp(Convert.ToDouble(patch["position"]),0,1e10);
                 if(patch.ContainsKey("chapter")) e.chapter = Math.Max(0, Convert.ToInt32(patch["chapter"]));
-                if(patch.ContainsKey("notes")) { string text = Convert.ToString(patch["notes"]); if(text.Length > 200000) throw new InvalidDataException("笔记过长。"); e.notes = text; }
-                if(patch.ContainsKey("editDraft")){string json=Json.Serialize(patch["editDraft"]);if(json.Length>2*1024*1024)throw new InvalidDataException("编辑草稿过大。");e.editDraft=Json.Deserialize<Dictionary<string,object>>(json);}
-                if(patch.ContainsKey("collection")) { e.collection = Limit(Convert.ToString(patch["collection"]),100); if(e.collection!=""&&!Db.collections.Contains(e.collection))Db.collections.Add(e.collection); }
-                if(patch.ContainsKey("tags")){var tags=Json.Deserialize<List<string>>(Json.Serialize(patch["tags"]));if(tags==null||tags.Count>40||tags.Any(t=>String.IsNullOrWhiteSpace(t)||t.Length>40||t.Any(Char.IsControl)))throw new InvalidDataException("标签格式无效。");e.tags=tags.Select(t=>t.Trim()).Distinct().ToList();}
-                if(patch.ContainsKey("album")) {e.album=Limit(Convert.ToString(patch["album"]),200);if(e.audio!=null)e.audio.manual=true;}
-                if(patch.ContainsKey("artist")) {e.artist=Limit(Convert.ToString(patch["artist"]),200);if(e.audio!=null)e.audio.manual=true;}
-                if(patch.ContainsKey("width")&&patch.ContainsKey("height")){int width=Convert.ToInt32(patch["width"]),height=Convert.ToInt32(patch["height"]);if(width<1||height<1||width>100000||height>100000)throw new InvalidDataException("媒体尺寸无效。");e.width=width;e.height=height;}
+                if(patch.ContainsKey("notes")) e.notes = Convert.ToString(patch["notes"]);
+                if(patch.ContainsKey("collection")) { e.collection = Convert.ToString(patch["collection"]); if(e.collection!=""&&!Db.collections.Contains(e.collection))Db.collections.Add(e.collection); }
+                if(patch.ContainsKey("tags")) e.tags = AgentTaskState.Get<List<string>>(checkedPatch,"normalizedTags")??new List<string>();
+                if(patch.ContainsKey("album")) {e.album=Convert.ToString(patch["album"]);if(e.audio!=null)e.audio.manual=true;}
+                if(patch.ContainsKey("artist")) {e.artist=Convert.ToString(patch["artist"]);if(e.audio!=null)e.audio.manual=true;}
+                if(patch.ContainsKey("width")&&patch.ContainsKey("height")){e.width=Convert.ToInt32(patch["width"]);e.height=Convert.ToInt32(patch["height"]);}
                 if(patch.ContainsKey("annotations")) {
                     var annotations=Json.Deserialize<List<Annotation>>(Json.Serialize(patch["annotations"]));
-                    if(annotations==null||annotations.Count>10000)throw new InvalidDataException("标记数量超过上限。");
-                    foreach(var mark in annotations) { if(!new[]{"underline","highlight","insert"}.Contains(mark.style)||mark.id==null||mark.id.Length>64||mark.start<0||mark.end<mark.start)throw new InvalidDataException("标记格式无效。");mark.note=Limit(mark.note??"",20000);mark.text=Limit(mark.text??"",100000); }
+                    foreach(var mark in annotations){mark.note=mark.note??"";mark.text=mark.text??"";}
                     e.annotations=annotations;
                 }
-                if(patch.ContainsKey("chapterTexts")) { var texts=Json.Deserialize<Dictionary<string,string>>(Json.Serialize(patch["chapterTexts"])); if(texts==null||texts.Count>2000||texts.Values.Sum(x=>(long)x.Length)>24*1024*1024)throw new InvalidDataException("编辑正文过大。");e.chapterTexts=texts; }
+                if(patch.ContainsKey("chapterTexts")) e.chapterTexts=Json.Deserialize<Dictionary<string,string>>(Json.Serialize(patch["chapterTexts"]));
                 if(patch.ContainsKey("bookmarks")) {
                     var bookmarks=Json.Deserialize<List<ReadingBookmark>>(Json.Serialize(patch["bookmarks"]));
-                    if(bookmarks==null||bookmarks.Count>500)throw new InvalidDataException("书签数量超过上限。");
-                    foreach(var bookmark in bookmarks){if(bookmark==null||String.IsNullOrEmpty(bookmark.id)||bookmark.id.Length>64||bookmark.chapter<0||bookmark.page<0)throw new InvalidDataException("书签格式无效。");bookmark.name=Limit(bookmark.name??"",200);bookmark.position=Clamp(bookmark.position,0,1);}
+                    foreach(var bookmark in bookmarks){bookmark.name=bookmark.name??"";bookmark.position=Clamp(bookmark.position,0,1);}
                     e.bookmarks=bookmarks;
                 }
                 if(patch.ContainsKey("opened")) e.opened = DateTime.UtcNow.ToString("o");
@@ -222,39 +222,18 @@ namespace kok {
             }
         }
 
+        public static readonly string[] AppearanceKeys={"customColorsEnabled","customLightBg","customLightGlass","customDarkBg","customDarkGlass","glassOpacity","glassBlur"};
+
         public void Settings(Dictionary<string,object> value) {
             lock (gate) {
                 var previousSettings = Db.settings;
                 Db.settings = new Dictionary<string,object>(previousSettings);
                 try {
-                    var clean = ValidateReadingAppearance(value);
-                    var options = new[]{"theme","readerSize","readerTheme","volume","view","sort","loop","shuffle","fontFamily",
-                        "videoRate","smartSpeed","uiLanguage","readerToc","videoVolume","readerFollowTheme","videoShortcutsEnabled",
-                        "videoPlayKey","videoSeekKeys","videoSeekSeconds","videoVolumeKeys","videoDoubleClick","organizeMode"};
-                    foreach (var pair in value) if (options.Contains(pair.Key)) Db.settings[pair.Key] = pair.Value;
-                    foreach (var pair in clean) Db.settings[pair.Key] = pair.Value;
-                    if (value.TryGetValue("skin", out var skin)) {
-                        string look = Convert.ToString(skin);
-                        if (look != "classic" && look != "graphite") throw new InvalidDataException("界面风格无效。");
-                        Db.settings["skin"] = look;
-                    }
-                    if (value.TryGetValue("startPage", out var start)) {
-                        string page = Convert.ToString(start);
-                        if (page != "agent" && page != "overview" && page != "today") throw new InvalidDataException("启动页无效。");
-                        Db.settings["startPage"] = page;
-                    }
-                    if (value.TryGetValue("viewerDensity", out var density)) {
-                        var modes = Json.Deserialize<Dictionary<string,string>>(Json.Serialize(density));
-                        if (modes == null || modes.Count > 5 || modes.Any(p => !new[]{"video","photo","music","document","book"}.Contains(p.Key)
-                            || !new[]{"work","immersion"}.Contains(p.Value))) throw new InvalidDataException("查看器模式无效。");
-                        Db.settings["viewerDensity"] = modes;
-                    }
-                    if (value.TryGetValue(ProjectDeliveryPreferenceKey, out var preference)) {
-                        if (!(preference is string text) || text.Length > 1000)
-                            throw new InvalidDataException("个人交付偏好最多 1000 字。");
-                        if (String.IsNullOrWhiteSpace(text)) Db.settings.Remove(ProjectDeliveryPreferenceKey);
-                        else Db.settings[ProjectDeliveryPreferenceKey] = text.Trim();
-                    }
+                    var reply = AgentResearchKernel.RunLocal<Dictionary<string,object>>("library_validate_settings", new { values = value });
+                    if (!AgentTaskState.Get<bool>(reply, "ok")) throw new InvalidDataException(ModuleContext.Text(reply, "error"));
+                    var updates = AgentTaskState.Get<Dictionary<string,object>>(reply, "updates") ?? new Dictionary<string,object>();
+                    foreach (var pair in updates) Db.settings[pair.Key] = pair.Value;
+                    foreach (var key in AgentTaskState.Get<List<string>>(reply, "removeKeys") ?? new List<string>()) Db.settings.Remove(key);
                     Save(false,new string[0],new string[0]);
                 } catch {
                     Db.settings = previousSettings;
@@ -322,63 +301,18 @@ namespace kok {
             try { return new UTF8Encoding(false,true).GetString(bytes).TrimStart('\uFEFF'); }
             catch(DecoderFallbackException) { return Encoding.GetEncoding(54936).GetString(bytes); }
         }
-        static XDocument ReadXml(ZipArchiveEntry e) {
-            if(e == null) throw new InvalidDataException("文档结构不完整。");
-            if(e.Length > 24*1024*1024) throw new InvalidDataException("文档章节过大。");
-            return BookNavigation.ReadXml(e);
-        }
+        sealed class BookReply { public bool ok=false; public Book book=null; public string error=""; }
+        static readonly string[] BookTextExts = {".txt",".md",".markdown",".csv",".json",".log",".html",".htm",".srt"};
         public static Book ReadBook(Entry e) {
-            var book = new Book { title = e.name };
             string ext=Path.GetExtension(e.path).ToLowerInvariant();
-            if(ext==".epub") {
-                using(var zip=ZipFile.OpenRead(e.path)) {
-                    XNamespace ns="urn:oasis:names:tc:opendocument:xmlns:container";
-                    var container=ReadXml(zip.GetEntry("META-INF/container.xml"));
-                    string opf=(string)container.Descendants(ns+"rootfile").First().Attribute("full-path");
-                    var package=ReadXml(zip.GetEntry(opf)); XNamespace p="http://www.idpf.org/2007/opf";
-                    XNamespace dc="http://purl.org/dc/elements/1.1/";
-                    book.title=(string)package.Descendants(dc+"title").FirstOrDefault() ?? e.name;
-                    string baseDir=opf.Contains("/") ? opf.Substring(0,opf.LastIndexOf('/')+1) : "";
-                    var manifest=package.Descendants(p+"manifest").Elements(p+"item").Where(x=>x.Attribute("id")!=null).ToDictionary(x=>(string)x.Attribute("id"));
-                    long total=0;
-                    foreach(var reference in package.Descendants(p+"spine").Elements(p+"itemref")) {
-                        XElement item; if(!manifest.TryGetValue((string)reference.Attribute("idref"),out item)) continue;
-                        string href=(string)item.Attribute("href"); if(String.IsNullOrEmpty(href)) continue;
-                        var uri=new Uri(new Uri("https://book.local/"+baseDir),href);
-                        if(uri.Host!="book.local") continue;
-                        string name=Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/'));
-                        var entry=zip.GetEntry(name); if(entry==null) continue;
-                        total+=entry.Length; if(total > 48*1024*1024 || book.chapters.Count > 2000) throw new InvalidDataException("电子书内容过大。");
-                        var doc=ReadXml(entry);
-                        var body=doc.Descendants().FirstOrDefault(x=>x.Name.LocalName=="body") ?? doc.Root;
-                        foreach(var unsafeNode in body.Descendants().Where(x=>new[]{"script","style","iframe","object","head"}.Contains(x.Name.LocalName)).ToList()) unsafeNode.Remove();
-                        string title=body.Descendants().Where(x=>new[]{"h1","h2","h3"}.Contains(x.Name.LocalName)).Select(x=>x.Value.Trim()).FirstOrDefault();
-                        var blocks=body.Descendants().Where(x=>new[]{"p","h1","h2","h3","h4","li","blockquote","pre"}.Contains(x.Name.LocalName) && !x.Ancestors().Any(a=>a!=body && new[]{"p","li","blockquote","pre"}.Contains(a.Name.LocalName))).Select(x=>x.Value.Trim()).Where(x=>x.Length>0).ToList();
-                        if(blocks.Count>1&&blocks[0]==title)blocks.RemoveAt(0);
-                        string text=blocks.Count>0 ? String.Join("\n\n",blocks) : body.Value.Trim();
-                        if(text.Length>0) book.chapters.Add(new Chapter { sourcePath=name,generatedTitle=String.IsNullOrWhiteSpace(title),title=String.IsNullOrWhiteSpace(title) ? "第 " + (book.chapters.Count+1) + " 节" : title, text=text });
-                    }
-                }
-            } else if(ext==".docx") {
-                using(var zip=ZipFile.OpenRead(e.path)) {
-                    XNamespace w="http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-                    var doc=ReadXml(zip.GetEntry("word/document.xml"));
-                    book.chapters.Add(new Chapter { title=e.name, text=String.Join("\n\n",doc.Descendants(w+"p").Select(x=>String.Concat(x.Descendants(w+"t").Select(t=>t.Value)))) });
-                }
-            } else if(new[]{".txt",".md",".markdown",".csv",".json",".log",".html",".htm",".srt"}.Contains(ext)) {
-                string text=ReadText(e.path);
-                const int chunk=16000;
-                while(text.Length>0) {
-                    int end=Math.Min(chunk,text.Length);
-                    if(end<text.Length) { int newline=text.IndexOf('\n',end); if(newline>=0 && newline<end+4000) end=newline+1; }
-                    book.chapters.Add(new Chapter { generatedTitle=book.chapters.Count>0,title=book.chapters.Count==0 ? e.name : "第 "+(book.chapters.Count+1)+" 节", text=text.Substring(0,end) });
-                    text=text.Substring(end);
-                }
-            } else throw new InvalidDataException("此格式请使用系统应用打开。内置阅读支持 EPUB、TXT、DOCX、Markdown 和常见文本；PDF 使用内置预览。");
-            if(book.chapters.Count==0) book.chapters.Add(new Chapter { title=e.name,placeholder=true,text="这个文件没有可读取的文字内容。扫描版文档需要先进行 OCR；加密电子书需要授权阅读器。" });
-            if(e.chapterTexts!=null)foreach(var edit in e.chapterTexts){int index;if(Int32.TryParse(edit.Key,out index)&&index>=0&&index<book.chapters.Count)book.chapters[index].text=edit.Value;}
-            BookNavigation.Populate(e,book);
-            return book;
+            if(ext==".epub"||ext==".docx") {
+                var zipReply=LocalExecutors.Run("ooxml.cjs","阅读","read_book_zip",new{file=e.path,ext,name=e.name,chapterTexts=e.chapterTexts},System.Threading.CancellationToken.None,maxResultLength:48000000);
+                return AgentTaskState.Get<Book>(zipReply,"book");
+            }
+            if(!BookTextExts.Contains(ext)) throw new InvalidDataException("此格式请使用系统应用打开。内置阅读支持 EPUB、TXT、DOCX、Markdown 和常见文本；PDF 使用内置预览。");
+            var reply=AgentResearchKernel.RunLocal<BookReply>("parse_book_content",new{ext,name=e.name,text=ReadText(e.path),chapterTexts=e.chapterTexts},32000000);
+            if(reply==null||!reply.ok||reply.book==null) throw new InvalidDataException(String.IsNullOrEmpty(reply?.error)?"文档结构不完整。":reply.error);
+            return reply.book;
         }
     }
 }

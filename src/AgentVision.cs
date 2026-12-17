@@ -41,29 +41,9 @@ namespace kok {
         }
 
         internal static AgentToolSpec[] Tools() {
-            return new[] { new AgentToolSpec {
-                Name = "read_image", Title = "读取图片、PDF 页面或视频帧", Requires = Need.NormalLibrary, Write = false,
-                CapabilityId = "agent.read_image",
-                Signature = "read_image{id,page?,time?,question?}",
-                Description = "Read one image, screenshot, chart or scanned page, one 1-based PDF page, or one video frame at a timestamp in the allowed scope as visual input. With a vision-capable model the host attaches a bounded frame to the conversation; otherwise it returns local Windows OCR text on the same frame. Runs automatically.",
-                Properties = AgentRules.Props(
-                    "id", AgentRules.Id,
-                    "page", new Dictionary<string,object> { { "type", "integer" }, { "minimum", 1 }, { "maximum", MaxPdfPages } },
-                    "time", new Dictionary<string,object> { { "type", "integer" }, { "minimum", 0 }, { "maximum", MaxVideoSeconds } },
-                    "question", AgentRules.Str("What to look for in the image", 300)),
-                Required = new[] { "id" },
-                Validate = (action, exists) => {
-                    string id = action.args != null && action.args.ContainsKey("id") ? Convert.ToString(action.args["id"]).Trim() : "";
-                    if (id.Length != 32 || !AgentJournal.ValidId(id) || !exists(id)) throw new FormatException("id must be one media item in the allowed scope");
-                    bool hasPage = action.args != null && action.args.ContainsKey("page") && action.args["page"] != null;
-                    bool hasTime = action.args != null && action.args.ContainsKey("time") && action.args["time"] != null;
-                    if (hasPage && hasTime) throw new FormatException("page and time cannot be used together");
-                    if (hasPage) { int page; try { page = Convert.ToInt32(action.args["page"]); } catch { throw new FormatException("page must be an integer"); } if (page < 1 || page > MaxPdfPages) throw new FormatException("page must be 1-" + MaxPdfPages); }
-                    if (hasTime) { double time; try { time = Convert.ToDouble(action.args["time"]); } catch { throw new FormatException("time must be a number of seconds"); } if (time < 0 || time > MaxVideoSeconds) throw new FormatException("time must be 0-" + MaxVideoSeconds + " seconds"); }
-                    object question; if (action.args != null && action.args.TryGetValue("question", out question) && question != null && Convert.ToString(question).Length > 300) throw new FormatException("question is longer than 300 characters");
-                },
-                Read = (library, state, call, token) => ReadImage(library, state, call, token)
-            } };
+            return new[] { ActionSchemas.Tool("read_image", capabilityId: "agent.read_image",
+                validate: ActionSchemas.RuleValidator("read_image"),
+                read: (library, state, call, token) => ReadImage(library, state, call, token)) };
         }
 
         internal static async Task<Dictionary<string,object>> ReadImage(Library library, AgentTaskState state, AgentCall call,

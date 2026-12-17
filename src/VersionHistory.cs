@@ -25,17 +25,15 @@ namespace kok {
             lock(gate){
                 if(IsPrivate)throw new InvalidDataException(PrivateVersions);
                 var item=ManagedOwnedFile(itemId,"MD","TXT","DOCX","PPTX");
-                var result=new List<object>();
-                result.Add(new Dictionary<string,object>{{"operationId","current"},{"created",item.modified??""},{"title","当前版本"},{"source",""},{"state",""},{"current",true},{"available",File.Exists(item.path)},{"label",""}});
-                var chronological=OrderedVersionOps(itemId);
-                // Keep named milestones visible even after many automatic saves, within the same cap.
-                var selected=new HashSet<string>(chronological.AsEnumerable().Reverse().OrderByDescending(op=>!String.IsNullOrEmpty(VersionLabelFor(itemId,op.id))).Take(MaxVersionEntries).Select(op=>op.id));
-                for(int n=chronological.Count-1;n>=0;n--){
-                    var op=chronological[n];if(!selected.Contains(op.id))continue;FileVersion version;
+                var chronological=OrderedVersionOps(itemId).Select(op=>{
+                    FileVersion version;
                     bool available=TryReadFileVersion(FileVersionFor(op,itemId),out version)&&version!=null&&version.itemId==itemId&&!String.IsNullOrEmpty(version.before);
-                    result.Add(new Dictionary<string,object>{{"operationId",op.id},{"created",op.created??""},{"title",op.title??""},{"source",op.source??""},{"state",op.state??""},{"current",false},{"available",available},{"label",VersionLabelFor(itemId,op.id)}});
-                }
-                return result;
+                    return new{op.id,created=op.created??"",title=op.title??"",source=op.source??"",state=op.state??"",available,label=VersionLabelFor(itemId,op.id)};
+                }).ToArray();
+                var projected=AgentBusinessCore.Invoke<Dictionary<string,object>>("version_project_list",new{
+                    currentModified=item.modified??"",currentAvailable=File.Exists(item.path),chronological,maxEntries=MaxVersionEntries
+                });
+                return (AgentTaskState.Get<List<Dictionary<string,object>>>(projected,"rows")??new List<Dictionary<string,object>>()).Cast<object>().ToList();
             }
         }
         // One version: before bytes are the sealed before-image; after bytes are the next version's
@@ -172,10 +170,9 @@ namespace kok {
                 byte[] encrypted=File.ReadAllBytes(path);
                 byte[] plain=ProtectedData.Unprotect(encrypted,Encoding.UTF8.GetBytes(VersionLabelPurpose),DataProtectionScope.CurrentUser);
                 var rows=Json.Deserialize<List<VersionLabelRow>>(Encoding.UTF8.GetString(plain));
-                if(rows!=null)foreach(var row in rows){
-                    if(row==null||!AgentJournal.ValidId(row.itemId)||!AgentJournal.ValidId(row.operationId)||String.IsNullOrEmpty(row.label)||row.label.Length>64||row.label.Any(Char.IsControl))continue;
+                var filtered=AgentBusinessCore.Invoke<Dictionary<string,object>>("version_filter_labels",new{rows});
+                foreach(var row in AgentTaskState.Get<List<VersionLabelRow>>(filtered,"rows")??new List<VersionLabelRow>())
                     versionLabels[VersionLabelKey(row.itemId,row.operationId)]=new VersionLabelEntry{label=row.label,created=row.created??""};
-                }
             }catch(Exception error){RuntimeLog.Write("version-labels-load",error);versionLabels.Clear();}
             return versionLabels;
         }

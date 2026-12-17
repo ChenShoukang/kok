@@ -52,11 +52,11 @@ namespace kok {
   internal static AgentCompactionCut ComputeCompactionCut(AgentTaskState task,int keepRecentTokens){
    var cut=new AgentCompactionCut();var turns=task.dialogue.Where(d=>d.role=="agent"&&!d.meta&&!d.interrupted&&d.turnId!=null).OrderBy(d=>d.sequence).ToList();
    if(turns.Count==0)return cut;
+   var turnTexts=turns.Select(t=>t.text+String.Concat(task.calls.Where(c=>c.turnId==t.turnId).Select(c=>"\n"+ResultText(c)))).ToList();
+   var turnCosts=AgentTokenBudget.EstimateBatch(turnTexts);
    int cost=0,keepCount=0;
    for(int i=turns.Count-1;i>=0;i--){
-    int turnCost=AgentTokenBudget.Estimate(turns[i].text);
-    foreach(var call in task.calls.Where(c=>c.turnId==turns[i].turnId))turnCost+=AgentTokenBudget.Estimate(ResultText(call));
-    keepCount++;cost+=turnCost;
+    keepCount++;cost+=turnCosts[i];
     if(cost>=keepRecentTokens)break;
    }
    cut.kept=turns.Skip(turns.Count-keepCount).ToList();cut.removed=turns.Take(turns.Count-keepCount).ToList();

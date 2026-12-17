@@ -4,9 +4,11 @@
 
 > Updated 2026-12-12. kok is a **local Windows personal agent designed around how you work and the quality of what you deliver**. Return to your files, projects and deliverables to pick up where you left off. v0.17.0 is now published as a public preview; remaining roadmap scope and polish continue in upcoming updates. [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
 
-## Current priorities
+## v0.18.0 · Windows desktop
 
-The next priority is to let people describe a goal in one conversation. Within the granted scope, kok should find relevant materials, choose tools and verify results. Show each proposed change for separate approval. Project details already support individual revisions to documents, spreadsheets, posters and videos. The next step is to let the agent coordinate these tools in a single task. Further report-specific workflows are on hold. [Milestone acceptance (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
+[Release plan and migration targets (Chinese)](docs/PLAN_0.18.0.md) · [Interactive desktop concept](docs/design/kok-desktop-018.html) · [Design checks (Chinese)](docs/design/DESKTOP_0.18.0.md)
+
+Keep a single task across a document and a workbook. Identify affected files, review each change, resume after a restart and verify every saved output. Move business logic to TypeScript and target a 20% reduction in both C# production lines and bytes from the v0.17.0 baseline. The concept uses simulated files. The estimates below are historical.
 
 ## Personal agent and design
 

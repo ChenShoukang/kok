@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Save to kok / 保存到 kok",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Save selected text, readable pages, web tables and images into a paired local kok library.",
   "permissions": [
     "activeTab",

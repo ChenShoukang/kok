@@ -224,17 +224,13 @@ The recipe editor uses n8n's public node/step configuration concepts as a refere
 
 The local web executor extracts readable text from approved downloads using **Mozilla Readability 0.6.0** (Apache-2.0) and **LinkeDOM 0.18.15** (ISC). Versions are pinned in [the main lockfile](package-lock.json). The packaged `runtime/research/THIRD_PARTY_NOTICES.txt` includes upstream license and notice texts for the bundled parser and its dependencies. [Mozilla Readability](https://github.com/mozilla/readability) · [LinkeDOM](https://github.com/WebReflection/linkedom)
 
-## Agent scheduling
+## Agent scheduling and token estimation
 
-- **NCrontab 3.4.0** (Apache-2.0) - cron expression parsing for the optional Agent schedule list. Schedules only start ordinary Agent tasks, which keep their normal approvals, scope and request limits. Source: https://github.com/atifaziz/NCrontab . License: `docs/licenses/agent/NCrontab-Apache-2.0.txt`.
+Cron expression parsing and `cl100k_base` token estimation run in the TypeScript research runtime (`study-and-schedules.ts` and `js-tiktoken`). Upstream notices for `js-tiktoken` and other runtime packages are included in `runtime/research/THIRD_PARTY_NOTICES.txt`.
 
 ## PDF page rendering
 
 - **PDFium** (BSD-3-Clause; pdfium-binaries chromium/8125) - native PDF page rasterization used by Agent vision for PDF pages. Source: https://github.com/bblanchon/pdfium-binaries . Full notice and transitive licenses: `docs/licenses/PDFium-NOTICE.txt`.
-
-## Agent token estimation
-
-- **SharpToken 2.0.6** (MIT) - a C# port of OpenAI's tiktoken used to estimate prompt tokens for model requests (cl100k_base encoding, with the script-aware estimate as a fallback). Source: https://github.com/dmitry-brazhenko/SharpToken . License: `docs/licenses/agent/SharpToken-MIT.txt`.
 
 ## QuickJS WebAssembly computation
 

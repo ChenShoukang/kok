@@ -10,6 +10,7 @@ node_modules/
 ui/vendor/
 data/
 test-output/
+.tmp/
 *.user
 *.log
 .vs/

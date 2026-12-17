@@ -221,7 +221,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
       backgroundThrottling: false
     }
@@ -259,7 +259,7 @@ function createWindow() {
       if (!win.isDestroyed()) win.close();
     })();
   });
-  win.loadURL('https://app.kok.local/index.html?v=0.17.0-electron');
+  win.loadURL(`https://app.kok.local/index.html?v=${app.getVersion()}-electron`);
   return win;
 }
 

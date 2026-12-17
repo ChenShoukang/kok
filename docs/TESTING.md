@@ -6,6 +6,20 @@
 
 自动检查通过说明已覆盖的路径能够工作，不代表所有 Windows 电脑、编码或 AI 服务都已验证。
 
+## Windows 沙箱定向回归
+
+在项目根目录运行以下命令。将路径换成本轮候选 ZIP，检查输出目录内 `archive.json` 的 `passed`、`appContainer`、`runtimePermissionsUnchanged` 和 `temporaryRuntimeRemoved` 均为 true。
+
+```powershell
+$previous = $env:KOK_TEST_PAIR_CASE
+try {
+    $env:KOK_TEST_PAIR_CASE = 'parallel'
+    .\tools\test-package.ps1 -Archive .\dist\candidates\20261217-161606-cd738674\kok-0.18.0-win-x64.zip -AppContainer -ElectronSuites agent-foundation,agent-coding,app-modes,project-paired-revision
+} finally {
+    $env:KOK_TEST_PAIR_CASE = $previous
+}
+```
+
 ## v0.17.0 本地候选
 
 日常开发只验受影响的入口。会话迁移可用 `npm --prefix runtime/research run check` 做类型检查，更新本地构建后用 `& ./tools/test-electron.ps1 -Suites agent-coding` 验证重开、回执和续接。发布前集中跑整包回归。同一 ZIP 的 SHA-256 一致时，沿用已通过的结果，补验改到的测试或缺失的路径。

@@ -16,7 +16,8 @@ namespace kok {
         public bool allowedToolsAuto;
         public string parentTaskId="",parentCallId="",sessionLeafId="",skillsIndex="";public int parentSteering;
         public int budget=14000,requestLimit=6,kernelVersion,workspaceVersion,reserveTokens,keepRecentTokens;public double costLimit,inputRate,outputRate;public AgentHandoff handoff;
-        public string projectId="",projectBrief="",imageProjectId="",videoProjectId="",revisionArtifactId="";
+        public string projectId="",projectBrief="",imageProjectId="",videoProjectId="",revisionArtifactId="",revisionSpreadsheetId="";
+        public Dictionary<string,string[]> revisionSources;
         public bool videoSubtitleGeneration;
         public string videoTranslationLanguage="",videoExportFormat="";
         public string continuationTaskId="",continuationGoal="",continuationDomain="",continuationWorkspaceId="";
@@ -43,7 +44,7 @@ namespace kok {
         public int sequence,attempt,steering,requirementRevision;public bool retryable,hostGenerated;public Dictionary<string,string> sources=new Dictionary<string,string>();
     }
     public class AgentDialogue {public string id,role,text,turnId,requestId;public int sequence;public bool meta,interrupted;public List<string> sourceIds=new List<string>();}
-    public class AgentInput {public string id,text,mode,status="queued",created,turnId;}
+    public class AgentInput {public string id,text,mode,status="queued",created,turnId,keepTool;}
     public class AgentTaskState {
         public bool automaticPlan;
         public int planRevision;
@@ -104,60 +105,14 @@ namespace kok {
                 &&!events.Any(e=>e.kind=="tool.started"&&Get<string>(e.data,"callId")==call.id)
                 &&events.Any(e=>e.kind=="tool.skipped"&&Get<string>(e.data,"callId")==call.id&&Get<string>(e.data,"reason")=="superseded");
         }
-        // Read tools whose successful call can repair an earlier failed read of the same source (#14).
-        public static readonly string[] ReadTools={"read_items","read_document","read_presentation"};
-        static bool ResolutionExcluded(string errorKind){return errorKind=="uncertain_write"||errorKind=="uncertain_external"||errorKind=="conflict";}
-        // Deterministic request/format/source errors carry no "the write may have happened" ambiguity, so a
-        // corrected retry may repair them; timeout/network/policy/uncertain outcomes may not.
-        static bool CorrectionErrorKind(string errorKind){return errorKind=="validation"||errorKind=="format"||errorKind=="source"||errorKind=="missing_source";}
-        static void AddTargetId(List<string> ids,HashSet<string> seen,object value){
-            string id=Convert.ToString(value);if(AgentJournal.ValidId(id)&&seen.Add(id))ids.Add(id);
-        }
-        // Target ids from id/ids args, validated as library ids so model-supplied or malformed values never link.
-        static List<string> TargetIds(Dictionary<string,object> args){
-            var ids=new List<string>();var seen=new HashSet<string>(StringComparer.Ordinal);if(args==null)return ids;
-            object value;if(args.TryGetValue("id",out value))AddTargetId(ids,seen,value);
-            if(args.TryGetValue("ids",out value)&&value!=null){
-                if(value is string)AddTargetId(ids,seen,value);
-                else{
-                    try{foreach(var item in Library.Json.Deserialize<List<object>>(Library.Json.Serialize(value)))AddTargetId(ids,seen,item);}
-                    catch{try{foreach(var item in Library.Json.Deserialize<List<string>>(Library.Json.Serialize(value)))AddTargetId(ids,seen,item);}catch{}}
-                }
-            }
-            return ids;
-        }
-        // A corrected read (different pagination params such as offset/max_chars) on an overlapping target id
-        // repairs the earlier read failure. The same tool or any other exact read tool counts, because both
-        // return the same source text; a search/summary call never repairs a failed exact read.
-        static bool CorrectedReadFailure(AgentCall failed,AgentCall done){
-            if(failed==null||done==null)return false;
-            if(Array.IndexOf(ReadTools,failed.tool)<0||Array.IndexOf(ReadTools,done.tool)<0)return false;
-            if(!CorrectionErrorKind(failed.errorKind))return false;
-            var failedIds=TargetIds(failed.args);if(failedIds.Count==0)return false;
-            var doneIds=TargetIds(done.args);return doneIds.Any(id=>failedIds.Contains(id));
-        }
-        // An empty deck proposal is rejected before any write. A later valid proposal with
-        // the same title and requirements can repair it once the actual PPTX has been saved.
-        static bool CorrectedEmptyDeck(AgentCall failed,AgentCall done,string artifactId){
-            if(failed.tool!="create_presentation"||done.tool!=failed.tool||artifactId==null||
-                failed.errorKind!="validation"||failed.attempt!=0||failed.result!=null||
-                failed.steering!=done.steering||failed.requirementRevision!=done.requirementRevision)return false;
-            object intended, saved, slides;
-            return failed.args!=null&&done.args!=null&&failed.args.TryGetValue("title",out intended)&&intended is string title&&
-                !String.IsNullOrWhiteSpace(title)&&done.args.TryGetValue("title",out saved)&&String.Equals(title,saved as string,StringComparison.Ordinal)&&
-                failed.args.TryGetValue("slides",out slides)&&slides is System.Collections.IList rows&&rows.Count==0;
-        }
+        sealed class ResolveCompletionReply { public List<string> resolvedIds = null; }
         // Replay retains the rejected attempt and records which later successful call repaired it.
         void ApplyCompletion(AgentCall done){
             string artifactId=ArtifactId(done);if(artifactId!=null&&!createdArtifactIds.Contains(artifactId))createdArtifactIds.Add(artifactId);
-            string args=Library.Json.Serialize(done.args??new Dictionary<string,object>());
-            foreach(var failed in calls){
-                if(failed==done||failed.status!="failed"||ResolutionExcluded(failed.errorKind))continue;
-                if(failed.tool==done.tool&&Library.Json.Serialize(failed.args??new Dictionary<string,object>())==args){resolvedBy[failed.id]=done.id;continue;}
-                // #14: an out-of-range read corrected to a valid offset must count as resolved, while an
-                // unrelated success (different target) and every uncertain outcome above stays unresolved.
-                if(CorrectedReadFailure(failed,done)||CorrectedEmptyDeck(failed,done,artifactId))resolvedBy[failed.id]=done.id;
-            }
+            if(!calls.Any(c=>c!=done&&c.status=="failed"))return;
+            Func<AgentCall,object> shape=c=>new{c.id,c.tool,c.status,c.errorKind,c.attempt,c.steering,c.requirementRevision,hasResult=c.result!=null,argsJson=Library.Json.Serialize(c.args??new Dictionary<string,object>()),c.args};
+            var reply=AgentResearchKernel.RunLocal<ResolveCompletionReply>("resolve_completed_call",new{done=shape(done),artifactId,calls=calls.Where(c=>c!=done&&c.status=="failed").Select(shape).ToArray()});
+            if(reply?.resolvedIds!=null)foreach(var id in reply.resolvedIds)resolvedBy[id]=done.id;
         }
         void ApplyUndone(AgentCall undone){
             string artifactId=ArtifactId(undone);if(artifactId!=null)createdArtifactIds.Remove(artifactId);
@@ -165,7 +120,13 @@ namespace kok {
         }
         public List<AgentPlanStep> plan=new List<AgentPlanStep>();public AgentVerification verification;public int planSteering;public string planInvalidation="",reviewInvalidation="";
         public bool PlanCurrent {get{return plan.Count==0||planSteering==steerVersion&&planInvalidation=="";}}
-        void InvalidateReview(string reason,bool legacy){if(verification!=null){verification=null;reviewInvalidation=reason;if(legacy&&(status=="completed"||status=="partial")){status="review_required";phase="核对已失效，请重新检查结果。";}}if(plan.Count>0)planInvalidation=reason;}
+        void InvalidateReview(string reason,bool legacy){if(verification!=null){verification=null;reviewInvalidation=reason;if(legacy&&(status=="completed"||status=="partial")){status="review_required";phase="核对已失效，请重新检查结果。";}}
+            if(plan.Count==0)return;
+            planInvalidation=reason;
+            // The worker rebuilds only automatic steps from the new contract and saved receipts.
+            // Manual plans and invalidated evidence still require explicit reconciliation.
+            if(automaticPlan&&(reason=="instructions"||reason=="requirements"))plan.Clear();
+        }
         void AddInstruction(AgentEvent e){InvalidateReview("instructions",e.execution==null);grants.Clear();adjustments.Add(Get<string>(e.data,"text"));steerVersion++;dialogue.Add(new AgentDialogue{id=e.id,role="user",text=Get<string>(e.data,"text"),sequence=e.sequence});
             // v0.12.1: acceptance and auto-derived tools follow the latest instruction instead of the values frozen
             // at task start. Replay-safe (no Library dependency) and best-effort so a journal from another version
@@ -194,7 +155,14 @@ namespace kok {
                 case "tool.reconfirm":calls.First(c=>c.id==Get<string>(d,"callId")).status="pending";break;
                 case "task.protocol":protocol=Get<string>(d,"protocol");break;
                 case "request.repair":repairs++;break;
-                case "task.adjusted":AddInstruction(e);break;
+                case "task.adjusted":
+                    if(d.ContainsKey("inputId"))inputs.First(i=>i.id==Get<string>(d,"inputId")).status="consumed";
+                    AddInstruction(e);
+                    var keep=Get<string>(d,"keepTool");
+                    // The sibling retains its original arguments, source stamps and pending decision.
+                    if(!String.IsNullOrEmpty(options.revisionSpreadsheetId)&&(keep=="edit_spreadsheet"||keep=="replace_document_text")&&options.allowedTools?.Contains(keep)==true)
+                        foreach(var sibling in calls.Where(c=>c.status=="pending"&&c.tool==keep&&c.steering==steerVersion-1))sibling.steering=steerVersion;
+                    break;
                 case "task.requirements_updated":{
                     options.requirementUpdates.Add(Get<Dictionary<string,object>>(d,"proposal"));options.businessCache=null;options.businessCacheKey=null;
                     InvalidateReview("requirements",legacy);grants.Clear();
@@ -204,10 +172,18 @@ namespace kok {
                 }
                 // Native queue reduction: the engine emits task.adjusted for every consumed item too, so
                 // plan/verification invalidation, grant revocation and transcript insertion keep one path.
-                case "input.queued":inputs.Add(new AgentInput{id=Get<string>(d,"inputId"),text=Get<string>(d,"text"),mode=Get<string>(d,"mode"),created=e.created});break;
+                case "input.queued":inputs.Add(new AgentInput{id=Get<string>(d,"inputId"),text=Get<string>(d,"text"),mode=Get<string>(d,"mode"),keepTool=Get<string>(d,"keepTool"),created=e.created});break;
                 case "input.consumed":{var input=inputs.FirstOrDefault(i=>i.id==Get<string>(d,"inputId"));if(input!=null){input.status="consumed";input.turnId=Get<string>(d,"turnId");}break;}
                 case "input.restored":{foreach(var inputId in Get<List<string>>(d,"inputIds")??new List<string>()){var input=inputs.FirstOrDefault(i=>i.id==inputId);if(input!=null)input.status="restored";}break;}
-                case "task.continued":AddInstruction(e);if(legacy){status="paused";phase="等待继续";}break;
+                case "task.continued":
+                    if(d.ContainsKey("revisionOptions")){
+                        options=Get<AgentTaskOptions>(d,"revisionOptions");
+                        // Start the narrower tool profile without reusing the all-library model context.
+                        researchCheckpoint=null;checkpoint=null;
+                    }
+                    AddInstruction(e);
+                    if(legacy){status="paused";phase="等待继续";}
+                    break;
                 case "request.started":requests++;cost+=Get<double>(d,"reserve");break;
                 case "request.usage":cost+=Get<double>(d,"cost")-Get<double>(d,"reserve");inputTokens+=Get<int>(d,"inputTokens");outputTokens+=Get<int>(d,"outputTokens");cachedTokens+=d.ContainsKey("cachedTokens")?Get<int>(d,"cachedTokens"):0;estimated|=Get<bool>(d,"estimated");if(Get<string>(d,"purpose")!="compaction"){lastUsageSequence=e.sequence;lastUsageInputTokens=Get<int>(d,"inputTokens");lastUsageOutputTokens=Get<int>(d,"outputTokens");lastUsageEstimated=Get<bool>(d,"estimated");}break;
                 case "assistant.interrupted":dialogue.Add(new AgentDialogue{id=e.id,role="agent",text=Get<string>(d,"text"),requestId=Get<string>(d,"requestId"),sequence=e.sequence,interrupted=true});break;
@@ -221,7 +197,7 @@ namespace kok {
                 case "tool.completed":{var c1=calls.First(c=>c.id==Get<string>(d,"callId"));c1.status="done";c1.result=Get<Dictionary<string,object>>(d,"result");c1.resultEventId=e.id;c1.stamp=Get<string>(d,"stamp");ApplyCompletion(c1);break;}
                 case "tool.reused":{var c1=calls.First(c=>c.id==Get<string>(d,"callId"));var previous=calls.First(c=>c.resultEventId==Get<string>(d,"resultRef")&&c.result!=null);c1.status="done";c1.result=previous.result;c1.resultEventId=previous.resultEventId;break;}
                 case "tool.sources":calls.First(c=>c.id==Get<string>(d,"callId")).sources=Get<Dictionary<string,string>>(d,"sources");break;
-                case "tool.skipped":{var c1=calls.First(c=>c.id==Get<string>(d,"callId"));c1.status="skipped";grants.Clear();c1.error=d.ContainsKey("reason")?Get<string>(d,"reason"):"user";break;}
+                case "tool.skipped":{var c1=calls.First(c=>c.id==Get<string>(d,"callId"));c1.status="skipped";grants.Clear();c1.error=d.ContainsKey("reason")?Get<string>(d,"reason"):"user";if(SupersededProposal(c1))c1.errorKind="superseded";break;}
                 case "tool.undone":{var c1=calls.First(c=>c.id==Get<string>(d,"callId"));c1.status="undone";grants.Clear();InvalidateReview("undo",legacy);ApplyUndone(c1);break;}
                 case "tool.failed":{var c1=calls.First(c=>c.id==Get<string>(d,"callId"));c1.status="failed";c1.error=Get<string>(d,"message");c1.errorKind=Get<string>(d,"kind");c1.retryable=Get<bool>(d,"retryable");c1.result=Get<Dictionary<string,object>>(d,"result");c1.resultEventId=c1.result==null?null:e.id;break;}
                 case "task.waiting":if(legacy){status="waiting";phase="等待确认";}break;

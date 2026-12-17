@@ -17,46 +17,15 @@ namespace kok {
 
         internal static AgentToolSpec[] Tools() {
             return new[] {
-                new AgentToolSpec {
-                    Name = "index_pdf_pages", Title = "批量索引 PDF 页", Requires = Need.NormalLibrary, Write = true, CapabilityId = "agent.index_pdf_pages",
-                    Signature = "index_pdf_pages{id,start?,count?}",
-                    Description = "PROPOSE indexing the text layer of up to 25 pages from one PDF in scope into the local content index. The user approves it. Uses the local PDFium text layer, never calls a model and never modifies the PDF. Already indexed pages are merged.",
-                    Properties = AgentRules.Props(
-                        "id", AgentRules.Id,
-                        "start", new Dictionary<string,object> { { "type", "integer" }, { "minimum", 1 }, { "maximum", PdfPage.MaxPages } },
-                        "count", new Dictionary<string,object> { { "type", "integer" }, { "minimum", 1 }, { "maximum", MaxPdfPages } }),
-                    Required = new[] { "id" },
-                    Validate = (action, exists) => {
-                        string id = Arg(action, "id");
-                        if (id.Length != 32 || !AgentJournal.ValidId(id) || !exists(id)) throw new FormatException("id must be one PDF in the allowed scope");
-                        int start = IntArg(action, "start", 1), count = IntArg(action, "count", 10);
-                        if (start < 1 || start > PdfPage.MaxPages || count < 1 || count > MaxPdfPages) throw new FormatException("start/count are outside the PDF indexing bounds");
-                    },
-                    ExecuteWithContext = (context, state, call, token) => IndexPdf(context, state, call, token)
-                },
-                new AgentToolSpec {
-                    Name = "index_video_frames", Title = "批量索引视频帧", Requires = Need.NormalLibrary, Write = true, CapabilityId = "agent.index_video_frames",
-                    Signature = "index_video_frames{id,start?,step?,count?}",
-                    Description = "PROPOSE extracting up to 12 frames from one video in scope with the optional FFmpeg component and indexing their Windows OCR text into the local content index. The user approves it. Never calls a model and never modifies the video. Missing OCR/FFmpeg is reported explicitly.",
-                    Properties = AgentRules.Props(
-                        "id", AgentRules.Id,
-                        "start", new Dictionary<string,object> { { "type", "integer" }, { "minimum", 0 }, { "maximum", 86400 } },
-                        "step", new Dictionary<string,object> { { "type", "integer" }, { "minimum", 1 }, { "maximum", MaxVideoStepSeconds } },
-                        "count", new Dictionary<string,object> { { "type", "integer" }, { "minimum", 1 }, { "maximum", MaxVideoFrames } }),
-                    Required = new[] { "id" },
-                    Validate = (action, exists) => {
-                        string id = Arg(action, "id");
-                        if (id.Length != 32 || !AgentJournal.ValidId(id) || !exists(id)) throw new FormatException("id must be one video in the allowed scope");
-                        int start = IntArg(action, "start", 0), step = IntArg(action, "step", 10), count = IntArg(action, "count", 6);
-                        if (start < 0 || start > 86400 || step < 1 || step > MaxVideoStepSeconds || count < 1 || count > MaxVideoFrames) throw new FormatException("start/step/count are outside the video frame indexing bounds");
-                    },
-                    ExecuteWithContext = (context, state, call, token) => IndexVideo(context, state, call, token)
-                }
+                ActionSchemas.Tool("index_pdf_pages", write: true, capabilityId: "agent.index_pdf_pages",
+                    validate: ActionSchemas.RuleValidator("index_pdf_pages"),
+                    executeWithContext: (context, state, call, token) => IndexPdf(context, state, call, token)),
+                ActionSchemas.Tool("index_video_frames", write: true, capabilityId: "agent.index_video_frames",
+                    validate: ActionSchemas.RuleValidator("index_video_frames"),
+                    executeWithContext: (context, state, call, token) => IndexVideo(context, state, call, token))
             };
         }
 
-        static string Arg(AgentAction action, string name) { object value; return action.args != null && action.args.TryGetValue(name, out value) && value != null ? Convert.ToString(value).Trim() : ""; }
-        static int IntArg(AgentAction action, string name, int fallback) { object value; if (action.args == null || !action.args.TryGetValue(name, out value) || value == null) return fallback; try { return Convert.ToInt32(value); } catch { throw new FormatException(name + " must be an integer"); } }
         static int CallInt(AgentCall call, string name, int fallback) { object value; if (call.args == null || !call.args.TryGetValue(name, out value) || value == null) return fallback; return Convert.ToInt32(value); }
         static string CallText(AgentCall call, string name) { object value; return call.args != null && call.args.TryGetValue(name, out value) && value != null ? Convert.ToString(value).Trim() : ""; }
 

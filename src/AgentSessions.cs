@@ -37,16 +37,9 @@ namespace kok {
             foreach(var file in SessionFiles())try{
                 byte[] bytes=File.ReadAllBytes(file);if(bytes.Length==0||bytes.Length>MaxBytes)continue;
                 string[] lines=SplitLines(bytes);if(lines.Length==0||lines.Length-1>MaxEntries)continue;
-                var header=Open(lines[0]);string id=Text(header,"id");
-                if(Text(header,"type")!="session"||!ValidId(id)||id!=SessionIdOf(file))continue;
-                string updated=Text(header,"created"),leafId=null,fallback=null;
-                for(int n=lines.Length-1;n>=1;n--){
-                    var entry=ParseEntry(lines[n]);if(n==lines.Length-1)updated=entry.created??updated;
-                    if(entry.type=="leaf"){leafId=Text(entry.data,"entryId");break;}
-                    if(fallback==null&&(entry.type=="message"||entry.type=="tool"))fallback=entry.id;
-                }
-                if(updated==null)updated=File.GetLastWriteTimeUtc(file).ToString("o",CultureInfo.InvariantCulture);
-                result.Add(new AgentSessionMeta{id=id,title=Text(header,"title")??"",created=Text(header,"created"),updated=updated,leafId=leafId??fallback,entries=lines.Length-1,bytes=bytes.Length});
+                var rows=lines.Select(Open).ToArray();
+                var reply=AgentResearchKernel.RunLocal<SessionFileReply>("session_validate_file",new{id=SessionIdOf(file),mode="meta",rows,fallbackUpdated=File.GetLastWriteTimeUtc(file).ToString("o",CultureInfo.InvariantCulture),bytes=bytes.LongLength},16000000);
+                if(reply!=null&&reply.ok&&reply.meta!=null)result.Add(reply.meta);
             }catch{}
             return result.OrderByDescending(meta=>ParseTime(meta.updated)).ThenBy(meta=>meta.id,StringComparer.Ordinal).ToList();
         }}
@@ -86,11 +79,10 @@ namespace kok {
             if(entryId==null)entryId=Guid.NewGuid().ToString("N");else if(!ValidId(entryId))throw new InvalidDataException(BadSession);
             if(parentId!=null&&parentId.Length==0)parentId=null;
             if(parentId!=null&&!ValidId(parentId))throw new InvalidDataException(BadSession);
-            var payload=Copy(data);NormalizeData(type,payload);ValidateData(type,payload,false);
+            var payload=ValidateEntryData(type,Copy(data));
             byte[] existing;try{existing=File.ReadAllBytes(path);}catch{throw new InvalidDataException(Corrupt);}
             if(existing.Length>MaxBytes)throw new InvalidDataException(Space);
             string[] lines=SplitLines(existing);ValidateAppendFile(id,lines);
-            if(lines.Length-1>=MaxEntries)throw new InvalidDataException(Space);
             var entry=new AgentSessionEntry{type=type,id=entryId,parentId=parentId,created=Now(),data=payload};
             byte[] encoded=new UTF8Encoding(false).GetBytes(Seal(entry)+"\n");
             if(existing.Length+encoded.Length>MaxBytes)throw new InvalidDataException(Space);
@@ -136,9 +128,9 @@ namespace kok {
         }
         public List<AgentSessionMessage> ProjectionMessages(string id,string leafId=null){return View(id,leafId).messages;}
 
-        sealed class HistoryReply<T> {public T result;public string error;}
-        sealed class ForkPlan {public string title;public List<ForkRow> entries;}
-        sealed class ForkRow {public string sourceId,id,parentId,firstKeptEntryId;}
+        sealed class HistoryReply<T> {public T result=default(T);public string error="";}
+        sealed class ForkPlan {public string title="";public List<ForkRow> entries=null;}
+        sealed class ForkRow {public string sourceId="",id="",parentId="",firstKeptEntryId="";}
         static T History<T>(SessionData source,string operation,string leafId=null,string title=null) where T:class {
             // A valid sealed session may project more text than the smaller business-rule replies.
             var reply=AgentBusinessCore.Invoke<HistoryReply<T>>("session_history",new{operation,entries=source.Entries,leafId,title,
@@ -183,64 +175,24 @@ namespace kok {
             object raw;if(value==null||!value.TryGetValue(key,out raw)||raw==null)return null;
             var text=raw as string;return text??Convert.ToString(raw,CultureInfo.InvariantCulture);
         }
-        static bool TryInt(Dictionary<string,object> value,string key,out int number){
-            number=0;object raw;
-            if(value==null||!value.TryGetValue(key,out raw)||raw==null)return false;
-            try{number=Convert.ToInt32(raw,CultureInfo.InvariantCulture);return true;}catch{return false;}
-        }
         static DateTime ParseTime(string value){
             DateTime parsed;
             return DateTime.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AdjustToUniversal|DateTimeStyles.AssumeUniversal,out parsed)?parsed:DateTime.MinValue;
         }
         static Dictionary<string,object> Copy(object data){
             if(data==null)return new Dictionary<string,object>();
-            try{
-                string json=Library.Json.Serialize(data);
-                var copy=Library.Json.Deserialize<Dictionary<string,object>>(json);
-                return copy??new Dictionary<string,object>();
-            }catch{throw new InvalidDataException("会话条目无效。");}
+            try{return Library.Json.Deserialize<Dictionary<string,object>>(Library.Json.Serialize(data))??new Dictionary<string,object>();}
+            catch{throw new InvalidDataException("会话条目无效。");}
         }
-        static void NormalizeData(string type,Dictionary<string,object> data){
-            if(data==null)return;
-            if(type=="message"&&Text(data,"role")=="agent")data["role"]="assistant";
-            if(type=="compaction"&&data.ContainsKey("firstKeptEntryId")&&Convert.ToString(data["firstKeptEntryId"],CultureInfo.InvariantCulture)=="")data["firstKeptEntryId"]=null;
-        }
-        static void ValidateData(string type,Dictionary<string,object> data,bool read){
-            if(data==null){if(read)throw new InvalidDataException(Corrupt);return;}
-            if(type=="message"){
-                string role=Text(data,"role"),text=Text(data,"text");
-                if(role!="user"&&role!="assistant")throw new InvalidDataException(read?Corrupt:"会话消息无效。");
-                if(text==null)throw new InvalidDataException(read?Corrupt:"会话消息无效。");
-                if(text.Length>MaxMessageText)throw new InvalidDataException(read?Corrupt:TooLong);
-            }else if(type=="label"){
-                if(!ValidId(Text(data,"targetId")))throw new InvalidDataException(read?Corrupt:"会话标签无效。");
-                string label=Text(data,"label");
-                if(label==null||label.Length>MaxTitle)throw new InvalidDataException(read?Corrupt:"会话标签过长，请缩短后重试。");
-            }else if(type=="session_info"){
-                string title=Text(data,"title");
-                if(title==null||title.Length>MaxTitle)throw new InvalidDataException(read?Corrupt:TitleTooLong);
-            }else if(type=="leaf"){
-                if(!ValidId(Text(data,"entryId")))throw new InvalidDataException(read?Corrupt:MissingEntry);
-            }else if(type=="compaction"){
-                string summary=Text(data,"summary");
-                if(summary==null)throw new InvalidDataException(read?Corrupt:"会话压缩记录无效。");
-                string firstKept=Text(data,"firstKeptEntryId");
-                if(!String.IsNullOrEmpty(firstKept)&&!ValidId(firstKept))throw new InvalidDataException(read?Corrupt:"会话压缩记录无效。");
-            }else if(type=="artifact"){
-                // Reads stay lenient: a malformed artifact row is skipped by Artifacts instead of
-                // making the whole session unreadable. Writes enforce the durable record shape.
-                if(read)return;
-                if(!ValidId(Text(data,"itemId"))||!ValidId(Text(data,"taskId")))throw new InvalidDataException("会话成果无效。");
-                string name=Text(data,"name");
-                if(name!=null&&name.Length>MaxArtifactName)throw new InvalidDataException("会话成果无效。");
-            }
-        }
-        static AgentSessionEntry ParseEntry(string line){
-            var value=Open(line);
-            var entry=new AgentSessionEntry{type=Text(value,"type"),id=Text(value,"id"),parentId=Text(value,"parentId"),created=Text(value,"created"),data=value.ContainsKey("data")?value["data"] as Dictionary<string,object>:null};
-            if(String.IsNullOrEmpty(entry.type)||entry.type=="session"||!ValidId(entry.id)||(entry.parentId!=null&&!ValidId(entry.parentId))||entry.created==null||entry.data==null)throw new InvalidDataException(Corrupt);
-            ValidateData(entry.type,entry.data,true);
-            return entry;
+        sealed class EntryDataReply { public bool ok = false, normalizeAgentRole = false, clearFirstKept = false; public string error = ""; }
+        sealed class SessionFileReply { public bool ok = false; public string error = ""; public AgentSessionMeta meta = null; }
+
+        static Dictionary<string,object> ValidateEntryData(string type,Dictionary<string,object> data){
+            var reply=AgentResearchKernel.RunLocal<EntryDataReply>("session_validate_entry",new{type,data,read=false},16000000);
+            if(reply==null||!reply.ok)throw new InvalidDataException(String.IsNullOrEmpty(reply?.error)?Corrupt:reply.error);
+            if(reply.normalizeAgentRole)data["role"]="assistant";
+            if(reply.clearFirstKept)data["firstKeptEntryId"]=null;
+            return data;
         }
         SessionData Read(string id){
             string path=SessionPath(id);byte[] bytes;
@@ -253,21 +205,24 @@ namespace kok {
         static SessionData ParseFile(string id,byte[] bytes){
             if(bytes.Length==0||bytes.Length>MaxBytes)throw new InvalidDataException(Corrupt);
             string[] lines=SplitLines(bytes);
-            if(lines.Length==0||lines.Length-1>MaxEntries)throw new InvalidDataException(Corrupt);
-            for(int n=0;n<lines.Length;n++)if(lines[n].Length==0)throw new InvalidDataException(Corrupt);
-            var header=Open(lines[0]);int version;
-            if(Text(header,"type")!="session"||Text(header,"id")!=id||Text(header,"title")==null||!TryInt(header,"version",out version)||version!=1)throw new InvalidDataException(Corrupt);
-            var rows=new List<AgentSessionEntry>();var ids=new HashSet<string>(StringComparer.Ordinal){id};
-            for(int n=1;n<lines.Length;n++){var entry=ParseEntry(lines[n]);if(!ids.Add(entry.id))throw new InvalidDataException(Corrupt);rows.Add(entry);}
-            return new SessionData{Header=header,Lines=lines,Entries=rows};
+            if(lines.Length==0||lines.Length-1>MaxEntries||lines.Any(l=>l.Length==0))throw new InvalidDataException(Corrupt);
+            var rows=lines.Select(Open).ToArray();
+            var reply=AgentResearchKernel.RunLocal<SessionFileReply>("session_validate_file",new{id,mode="read",rows},16000000);
+            if(reply==null||!reply.ok)throw new InvalidDataException(String.IsNullOrEmpty(reply?.error)?Corrupt:reply.error);
+            // Keep original decrypted dictionaries so 64-bit integers outside JS safe-integer range survive verbatim.
+            var entries=new List<AgentSessionEntry>(rows.Length-1);
+            for(int n=1;n<rows.Length;n++){
+                var row=rows[n];
+                entries.Add(new AgentSessionEntry{type=Text(row,"type"),id=Text(row,"id"),parentId=Text(row,"parentId"),created=Text(row,"created"),data=row["data"] as Dictionary<string,object>});
+            }
+            return new SessionData{Header=rows[0],Lines=lines,Entries=entries};
         }
         static void ValidateAppendFile(string id,string[] lines){
-            if(lines.Length==0)throw new InvalidDataException(Corrupt);
-            for(int n=0;n<lines.Length;n++)if(lines[n].Length==0)throw new InvalidDataException(Corrupt);
-            var header=Open(lines[0]);
-            if(Text(header,"type")!="session"||Text(header,"id")!=id)throw new InvalidDataException(Corrupt);
-            if(lines.Length-1>MaxEntries)throw new InvalidDataException(Space);
-            if(lines.Length>1)ParseEntry(lines[lines.Length-1]);
+            if(lines.Length==0||lines.Any(l=>l.Length==0))throw new InvalidDataException(Corrupt);
+            var sample=lines.Length==1?new[]{Open(lines[0])}:new[]{Open(lines[0]),Open(lines[lines.Length-1])};
+            var reply=AgentResearchKernel.RunLocal<SessionFileReply>("session_validate_file",new{id,mode="append",rows=sample},16000000);
+            if(reply==null||!reply.ok)throw new InvalidDataException(String.IsNullOrEmpty(reply?.error)?Corrupt:reply.error);
+            if(lines.Length-1>=MaxEntries)throw new InvalidDataException(Space);
         }
         static string LeafOf(List<AgentSessionEntry> entries){
             string fallback=null;

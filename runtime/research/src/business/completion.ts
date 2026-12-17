@@ -47,8 +47,9 @@ export function codeProblem(input: CodeEvidence): string {
 
 interface ArtifactFacts { id: string; name: string; exists: boolean; owned: boolean; format: string; length: number; pages: number; readable: boolean; readBack: boolean; detail: string; qualityErrors: string[] }
 export interface DeliveryEvidence {
-  requirement: { requiresDocumentArtifact: boolean; requiresPresentationArtifact: boolean; requiresTargetedEdit: boolean; chatOnly: boolean; requestedPages: number; minChars: number; maxChars: number; requiredFormat: string; requiresFullSourceCoverage: boolean; requiredSourceIds: string[] };
-  document: ArtifactFacts | null; presentation: ArtifactFacts | null; edit: ArtifactFacts | null;
+  requirement: { requiresDocumentArtifact: boolean; requiredCount?: number; requiresPresentationArtifact: boolean; requiresTargetedEdit: boolean; chatOnly: boolean; requestedPages: number; minChars: number; maxChars: number; requiredFormat: string; requiresFullSourceCoverage: boolean; requiredSourceIds: string[] };
+  pairedRevision?: { documentId: string; spreadsheetId: string; sheetVerified: boolean } | null;
+  documents?: ArtifactFacts[]; document?: ArtifactFacts | null; presentation: ArtifactFacts | null; edit: ArtifactFacts | null;
   workspaceVersion: number; codeProblem: string; chatLength: number; sourcesFull: boolean; sourceDetail: string;
   renderingRequired: boolean; renderingComplete: boolean;
 }
@@ -56,13 +57,24 @@ export function deliveryProblem(input: DeliveryEvidence): string {
   const r = input.requirement, within = (n: number) => (!r.minChars || n >= r.minChars) && (!r.maxChars || n <= r.maxChars);
   if (input.codeProblem) return input.codeProblem;
   if (!r.chatOnly && r.requiresDocumentArtifact) {
-    const doc = input.document;
-    if (!doc) return '任务要求实际文档成果，请使用 create_document 创建所需格式，并核对已保存文件；已有读取与有效改动会保留。';
-    if (!doc.exists || !doc.owned || !doc.readable) return '最终文档成果已移除或不可读取，请恢复实际文件后再完成任务：' + doc.id;
-    if (r.requiredFormat && doc.format.toUpperCase() !== r.requiredFormat.toUpperCase()) return '最终文档格式为 ' + doc.format + '，目标要求 ' + r.requiredFormat + '；请交付正确格式的实际文件。';
-    if (!within(doc.length)) return '最终文档长度实测 ' + doc.length + '，要求 ' + r.minChars + '–' + (r.maxChars || '不限') + '；请只调整该成果后重新核对。';
-    if (!doc.readBack) return '文档成果在创建或修改后还没有充分的当前版本回读，请继续读取正文：' + doc.id + '。' + doc.detail;
-    if (doc.qualityErrors.length) return '实际文档仍有必需章节、保存或来源口径问题，请检查已保存正文并只修复对应部分：' + doc.qualityErrors.slice(0, 3).join('；');
+    // The native host sends the newest distinct creations first. Older callers provide a single file.
+    const count = Math.max(1, r.requiredCount || 1);
+    const candidates = input.documents ?? (input.document ? [input.document] : []);
+    const docs = new Map<string, ArtifactFacts>();
+    for (const doc of candidates) {
+      if (doc.id && !docs.has(doc.id)) docs.set(doc.id, doc);
+      if (docs.size === count) break;
+    }
+    if (!docs.size && count === 1) return '任务要求实际文档成果，请使用 create_document 创建所需格式，并核对已保存文件；已有读取与有效改动会保留。';
+    if (docs.size < count) return '任务要求 ' + count + ' 份不同的文档，当前只有 ' + docs.size + ' 份，请补齐并逐份回读。';
+    for (const doc of docs.values()) {
+      const label = count > 1 ? '文档 ' + doc.id + '：' : '';
+      if (!doc.exists || !doc.owned || !doc.readable) return label + '最终文档成果已移除或不可读取，请恢复实际文件后再完成任务：' + doc.id;
+      if (r.requiredFormat && doc.format.toUpperCase() !== r.requiredFormat.toUpperCase()) return label + '最终文档格式为 ' + doc.format + '，目标要求 ' + r.requiredFormat + '；请交付正确格式的实际文件。';
+      if (!within(doc.length)) return label + '最终文档长度实测 ' + doc.length + '，要求 ' + r.minChars + '–' + (r.maxChars || '不限') + '；请只调整该成果后重新核对。';
+      if (!doc.readBack) return label + '文档成果在创建或修改后还没有充分的当前版本回读，请继续读取正文：' + doc.id + '。' + doc.detail;
+      if (doc.qualityErrors.length) return label + '实际文档仍有必需章节、保存或来源口径问题，请检查已保存正文并只修复对应部分：' + doc.qualityErrors.slice(0, 3).join('；');
+    }
   }
   if (!r.chatOnly && r.requiresPresentationArtifact) {
     const deck = input.presentation;
@@ -73,7 +85,12 @@ export function deliveryProblem(input: DeliveryEvidence): string {
     if (deck.qualityErrors.length) return '实际 PPTX 仍有结构问题或来源口径问题，请使用 inspect_presentation 定位并只修复受影响的对象或页面：' + deck.qualityErrors.slice(0, 3).join('；');
     if (input.renderingRequired && !input.renderingComplete) return '任务要求实际渲染，但当前 PPTX 版本尚未覆盖全部渲染页面。请使用 render_presentation 分批渲染；无法渲染时如实说明剩余限制。';
   }
-  if (!r.chatOnly && r.requiresTargetedEdit && input.workspaceVersion !== 1) {
+  if (input.pairedRevision) {
+    const { documentId, spreadsheetId, sheetVerified } = input.pairedRevision;
+    if (input.edit?.id !== documentId) return '文档尚无有效的修改回执：' + documentId;
+    if (!sheetVerified) return '表格尚无有效的修改和回读回执：' + spreadsheetId + '。保留已保存的文档。';
+  }
+  if (input.pairedRevision || (!r.chatOnly && r.requiresTargetedEdit && input.workspaceVersion !== 1)) {
     if (!input.edit) return '这是定点改稿任务，但当前任务没有成功且有效的原文件修改记录。请读取目标、批准精确修改，再核对改后文件。';
     if (!input.edit.readBack) return '改稿已完成，但修改后还没有当前有效的回读，请核对改后文件：' + input.edit.id;
     if (!input.edit.readable || input.edit.qualityErrors.length) return '改后文件仍有结构问题或来源口径问题，请检查实际文件并只修复受影响部分：' + input.edit.id + '。' + input.edit.qualityErrors.slice(0, 3).join('；');

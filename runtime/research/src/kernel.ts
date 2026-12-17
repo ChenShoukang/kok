@@ -1,5 +1,3 @@
-import { Tiktoken } from 'js-tiktoken/lite';
-import cl100k from 'js-tiktoken/ranks/cl100k_base';
 import { createDeepAgent, registerHarnessProfile } from 'deepagents';
 import { ChatOpenAI, ChatOpenAICompletions } from '@langchain/openai';
 import { Command, interrupt } from '@langchain/langgraph';
@@ -17,31 +15,15 @@ import { StepSchema, PROTOCOL_VERSION, isRecord, type Emit, type Permit, type Sn
 import { capabilityInstructions, executionInstructions, selectNativeTools } from './capabilities.ts';
 import { monitoredFetch } from './model-transport.ts';
 import { toolDiscovery } from './tool-discovery.ts';
+import { countCl100kTokens } from './tokenizer.ts';
 export { monitoredFetch, redactError } from './model-transport.ts';
 
 const BLOCKED_TOOLS = new Set(['task', 'execute']);
 registerHarnessProfile('openai', { generalPurposeSubagent: { enabled: false }, excludedTools: ['task', 'execute'] });
-let localEncoding: Tiktoken | undefined;
 export async function countLocalTokens(content: Parameters<ChatOpenAI['getNumTokens']>[0]): Promise<number> {
   const text = typeof content === 'string' ? content : content.map(block => typeof block === 'string' ? block : contentText([block])).join('');
-  if (!text) return 0;
   // The SDK uses this estimate for context management. Billed usage comes from the provider.
-  localEncoding ??= new Tiktoken(cl100k);
-  if (text.length <= 256) return localEncoding.encode(text, [], []).length;
-
-  // Bound BPE work on long uninterrupted spans such as Chinese source text.
-  // Chunk boundaries can slightly change the estimate. Unicode matching keeps surrogate pairs intact.
-  const chunkCounts = new Map<string, number>();
-  let total = 0;
-  for (const [chunk] of text.matchAll(/.{1,256}/gsu)) {
-    let count = chunkCounts.get(chunk);
-    if (count === undefined) {
-      count = localEncoding.encode(chunk, [], []).length;
-      chunkCounts.set(chunk, count);
-    }
-    total += count;
-  }
-  return total;
+  return countCl100kTokens(text);
 }
 class LocalCountingCompletions extends ChatOpenAICompletions {
   override getNumTokens = countLocalTokens;

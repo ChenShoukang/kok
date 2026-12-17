@@ -18,6 +18,7 @@ namespace kok {
     // the caller can keep ordinary redirected pipes, job-object timeouts and bounded output.
     internal static class OsSandbox {
         internal const string ProfileName = "kok.agent.sandbox.v1";
+        internal const string AllApplicationPackagesSid = "S-1-15-2-1";
         const int ErrorAccessDenied = 5;
         static readonly object gate = new object();
         static bool probed, supported;
@@ -25,8 +26,9 @@ namespace kok {
         static IntPtr packageSid = IntPtr.Zero;
         static string packageSidString = "";
         static readonly HashSet<string> grantedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        static readonly HashSet<string> grantedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        internal static readonly string[] NodeFiles = { "kok.exe", "icudtl.dat", "snapshot_blob.bin", "v8_context_snapshot.bin" };
         static readonly HashSet<string> grantedTrees = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static readonly HashSet<string> grantedRuntimeFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         internal const int MaxTreeFiles = 4096;
 
         internal static bool Supported { get { lock (gate) { Probe(); return supported; } } }
@@ -96,30 +98,51 @@ namespace kok {
             }
         }
 
-        static void AddTreeRule(string path, bool directory) {
+        static void AddTreeRule(string path, bool directory, FileSystemRights rights = FileSystemRights.ReadAndExecute) {
+            AddSidRule(path, directory, packageSidString, rights, checkInherited: false);
+        }
+
+        static void AddSidRule(string path, bool directory, string sidString, FileSystemRights rights, bool checkInherited) {
             var security = directory ? (FileSystemSecurity)Directory.GetAccessControl(path) : File.GetAccessControl(path);
-            var identity = new SecurityIdentifier(packageSidString);
-            bool exists = security.GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r => r.IdentityReference.Value == packageSidString && (r.FileSystemRights & FileSystemRights.ReadAndExecute) == FileSystemRights.ReadAndExecute && r.AccessControlType == AccessControlType.Allow);
+            var identity = new SecurityIdentifier(sidString);
+            var rules = security.GetAccessRules(true, checkInherited, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
+            bool denied = rules.Any(r => r.IdentityReference.Value == sidString && r.AccessControlType == AccessControlType.Deny && (r.FileSystemRights & rights) != 0);
+            bool exists = !denied && rules.Any(r => r.IdentityReference.Value == sidString && (r.FileSystemRights & rights) == rights && r.AccessControlType == AccessControlType.Allow);
             if (exists) return;
             var rule = directory
-                ? new FileSystemAccessRule(identity, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow)
-                : new FileSystemAccessRule(identity, FileSystemRights.ReadAndExecute, AccessControlType.Allow);
+                ? new FileSystemAccessRule(identity, rights, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow)
+                : new FileSystemAccessRule(identity, rights, AccessControlType.Allow);
             security.AddAccessRule(rule);
             if (directory) Directory.SetAccessControl(path, (DirectorySecurity)security); else File.SetAccessControl(path, (FileSecurity)security);
         }
 
-        internal static void GrantFile(string file) {
+        internal static void GrantFile(string file, bool readOnly = false) {
             if (String.IsNullOrWhiteSpace(file) || !File.Exists(file)) return;
             string full = Path.GetFullPath(file);
             lock (gate) {
                 Probe();
                 if (!supported) throw new InvalidDataException(Status);
-                if (grantedFiles.Contains(full)) return;
-                var security = File.GetAccessControl(full);
-                var rule = new FileSystemAccessRule(new SecurityIdentifier(packageSidString), FileSystemRights.ReadAndExecute, AccessControlType.Allow);
-                bool exists = security.GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r => r.IdentityReference.Value == packageSidString && (r.FileSystemRights & FileSystemRights.ReadAndExecute) == FileSystemRights.ReadAndExecute && r.AccessControlType == AccessControlType.Allow);
-                if (!exists) { security.AddAccessRule(rule); File.SetAccessControl(full, security); }
-                grantedFiles.Add(full);
+                AddTreeRule(full, false, readOnly ? FileSystemRights.Read : FileSystemRights.ReadAndExecute);
+            }
+        }
+
+        // Electron's install_dir_access.cc rejects files that carry a specific AppContainer package SID
+        // without ALL APPLICATION PACKAGES (S-1-15-2-1). Granting S-1-15-2-1 read/execute directly on
+        // the immutable Electron host files avoids copying ~250 MiB to %TEMP% per sandbox job and is a
+        // no-op when already inherited (e.g. under Program Files).
+        internal static void GrantRuntimeFile(string file, bool readOnly = false) {
+            if (String.IsNullOrWhiteSpace(file) || !File.Exists(file)) return;
+            string full = Path.GetFullPath(file);
+            lock (gate) {
+                Probe();
+                if (!supported) throw new InvalidDataException(Status);
+                if (grantedRuntimeFiles.Contains(full)) return;
+                try {
+                    AddSidRule(full, false, AllApplicationPackagesSid, readOnly ? FileSystemRights.Read : FileSystemRights.ReadAndExecute, checkInherited: true);
+                } catch (UnauthorizedAccessException) {
+                    throw new InvalidDataException("无法为沙箱运行时文件设置只读权限，请将 kok 放在用户可写目录或 Program Files，或关闭沙箱。");
+                }
+                grantedRuntimeFiles.Add(full);
             }
         }
 
@@ -133,7 +156,7 @@ namespace kok {
         internal static ProcessStartInfo HelperStart(string specFile) {
             string helper = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "kok-agent.exe");
             if (!File.Exists(helper)) throw new InvalidDataException("The sandbox helper executable is missing.");
-            var start = new ProcessStartInfo { FileName = helper, Arguments = "--sandbox-exec " + Quote(specFile), WorkingDirectory = Path.GetDirectoryName(specFile), UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            var start = new ProcessStartInfo { FileName = helper, Arguments = "--sandbox-exec " + AgentExecution.QuoteArgument(specFile), WorkingDirectory = Path.GetDirectoryName(specFile), UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var key in start.EnvironmentVariables.Keys.Cast<string>().ToArray()) {
                 string clean = key.ToUpperInvariant();
                 if (clean == "HTTP_PROXY" || clean == "HTTPS_PROXY" || clean == "ALL_PROXY" || clean == "NO_PROXY" || clean.StartsWith("KOK_")) start.EnvironmentVariables.Remove(key);
@@ -146,6 +169,8 @@ namespace kok {
                 var info = new FileInfo(specFile);
                 if (!info.Exists || info.Length > 128 * 1024) { Console.Error.WriteLine("sandbox: invalid request file"); return 130; }
                 var spec = Library.Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(specFile, Encoding.UTF8));
+                // Remove the temporary spec before launching the child so forced termination leaves no temp files behind.
+                try { File.Delete(specFile); } catch { }
                 if (spec == null) { Console.Error.WriteLine("sandbox: empty request"); return 130; }
                 string exe = spec.ContainsKey("exe") ? Convert.ToString(spec["exe"]) : "";
                 string cwd = spec.ContainsKey("cwd") ? Convert.ToString(spec["cwd"]) : "";
@@ -155,6 +180,11 @@ namespace kok {
                 if (args == null || args.Count > 64 || args.Any(a => a == null || a.Length > 4000 || a.Any(Char.IsControl))) { Console.Error.WriteLine("sandbox: invalid arguments"); return 133; }
                 lock (gate) { Probe(); }
                 if (!supported) { Console.Error.WriteLine("sandbox: " + failure); return 134; }
+                // Use inherited pipes and resolve modules without probing ancestors outside the workspace.
+                // Add host flags after validation so all user arguments remain intact.
+                if (Environment.GetEnvironmentVariable("ELECTRON_RUN_AS_NODE") == "1" &&
+                    Path.GetFileName(exe).Equals("kok.exe", StringComparison.OrdinalIgnoreCase))
+                    args.InsertRange(0, new[] { "--no-stdio-init", "--preserve-symlinks-main", "--preserve-symlinks" });
                 return Launch(exe, args, cwd);
             } catch (Exception error) {
                 try { Console.Error.WriteLine("sandbox: " + error.Message); } catch { }
@@ -165,7 +195,7 @@ namespace kok {
         }
 
         static int Launch(string executable, List<string> args, string cwd) {
-            string commandLine = Quote(executable) + (args.Count > 0 ? " " + String.Join(" ", args.Select(Quote)) : "");
+            string commandLine = AgentExecution.QuoteArgument(executable) + (args.Count > 0 ? " " + String.Join(" ", args.Select(AgentExecution.QuoteArgument)) : "");
             IntPtr listSize = IntPtr.Zero;
             InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref listSize);
             if (listSize == IntPtr.Zero) { Console.Error.WriteLine("sandbox: attribute list failed"); return 136; }
@@ -203,22 +233,6 @@ namespace kok {
                 CloseHandle(process.hThread);
                 CloseHandle(process.hProcess);
             }
-        }
-
-        static string Quote(string value) {
-            if (String.IsNullOrEmpty(value)) return "\"\"";
-            if (value.All(c => !Char.IsWhiteSpace(c) && c != '"')) return value;
-            var builder = new StringBuilder("\"");
-            int slashes = 0;
-            foreach (char c in value) {
-                if (c == '\\') { slashes++; continue; }
-                if (c == '"') { builder.Append('\\', slashes * 2 + 1); builder.Append(c); }
-                else { builder.Append('\\', slashes); builder.Append(c); }
-                slashes = 0;
-            }
-            builder.Append('\\', slashes * 2);
-            builder.Append('"');
-            return builder.ToString();
         }
 
         [StructLayout(LayoutKind.Sequential)] struct SecurityCapabilities { public IntPtr AppContainerSid; public IntPtr Capabilities; public uint CapabilityCount; public uint Reserved; }

@@ -96,7 +96,7 @@ namespace kok {
   public Task<object> StartDeviceOAuth(string id){return StartDeviceOAuth(id,url=>{try{Process.Start(new ProcessStartInfo{FileName=url,UseShellExecute=true});}catch{}});}
   internal async Task<object> StartDeviceOAuth(string id,Action<string> open){
    Ensure();McpDeviceFlow flow=await BeginDeviceOAuth(id,value=>{try{open(String.IsNullOrEmpty(value.VerificationUriComplete)?value.VerificationUri:value.VerificationUriComplete);}catch{}});
-   Task.Run(async()=>{try{var token=await flow.Completion;SaveOAuth(id,token);}catch{}});
+   _ = Task.Run(async()=>{try{var token=await flow.Completion;SaveOAuth(id,token);}catch{}});
    return new{userCode=flow.UserCode,verificationUri=flow.VerificationUri,verificationUriComplete=flow.VerificationUriComplete,expiresIn=flow.ExpiresIn};
   }
   static string HashFile(string file){using(var stream=File.OpenRead(file))using(var hash=SHA256.Create())return Convert.ToBase64String(hash.ComputeHash(stream));}

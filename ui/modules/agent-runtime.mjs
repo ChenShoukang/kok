@@ -1,14 +1,16 @@
+import {agentLocalCard,agentTaskResult,agentResultCard,spreadsheetWrites} from './agent-results.mjs';
+import {agentRichText,agentInlineDiff} from './agent-markup.mjs';
 import {AgentPlatformUi} from './agent-platform.mjs';
 import {AgentOperations} from './agent-operations.mjs';
-import {agentLandscape} from './agent-landscape.mjs';
 import {horizon,progressMark} from './agent-marks.mjs';
 import {habitRequest,editPersonal,learnTask,openPersonal,resolveSkill} from './agent-personal.mjs';
+import {openProfile,profileStatus,refreshProfileStatus} from './agent-profile.mjs';
 import {agentWebResult, openWebSearchResults, readWebCapture} from './agent-web-sources.mjs';
 import {AgentArtifacts,piEditorKeyDown,piSplitStyle} from './pi-agent-view.mjs';
 import {openSavedImageProject,previewAgentCaption} from './image-projects.mjs';
 import {openSavedVideoProject} from './video-project.mjs';
 import {AgentProjectHome} from './agent-project-home.mjs';
-import {projectResultCard,prepareChatRevision} from './agent-project-results.mjs';
+import {projectResultCard,prepareChatRevision,showPairedRevision,showProposalCorrection} from './agent-project-results.mjs';
 import {addDeliveryPreferenceSetting} from './project-preferences.mjs';
 import {isWeeklyReportRequest, prepareWeeklyReport, readWeeklyReport, weeklyReportCard} from './agent-weekly-report.mjs';
 import {openAgentReport} from './project-reports.mjs';
@@ -17,43 +19,6 @@ import {openAgentReport} from './project-reports.mjs';
 // Interaction patterns: assistant-ui tool groups/sources/reviewable diffs, OpenHands event grouping,
 // and Cline discussion/action separation. Original DOM implementation for kok; no framework runtime.
 const agentGroupOpen=new Map();
-function agentRichText(value,{document:isDoc=false}={}){
- const inline=text=>esc(text).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/\*([^*\n]+)\*/g,'<em>$1</em>');
- const splitRow=line=>{let s=line.trim();if(s.startsWith('|'))s=s.slice(1);if(s.endsWith('|'))s=s.slice(0,-1);return s.split('|').map(c=>c.trim());};
- const isTableSep=line=>/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/.test(line||'');
- const lines=String(value||'').replace(/\r\n?/g,'\n').split('\n');
- let result='',code=null,list='',quote=[];
- const closeList=()=>{if(list){result+=`</${list}>`;list='';}};
- const closeQuote=()=>{if(quote.length){result+='<blockquote>'+quote.map(q=>'<p>'+inline(q)+'</p>').join('')+'</blockquote>';quote=[];}};
- for(let i=0;i<lines.length;i++){
-  const line=lines[i];
-  if(/^\s*```/.test(line)){closeList();closeQuote();if(code===null)code=[];else{result+='<pre><code>'+esc(code.join('\n'))+'</code></pre>';code=null;}continue;}
-  if(code!==null){code.push(line);continue;}
-  if(/^\s*([-*_])\1{2,}\s*$/.test(line)){closeList();closeQuote();result+='<hr>';continue;}
-  if(/^\s*>/.test(line)){closeList();quote.push(line.replace(/^\s*>\s?/,''));continue;}
-  closeQuote();
-  if(line.includes('|')&&i+1<lines.length&&isTableSep(lines[i+1])){
-   closeList();
-   const headers=splitRow(line),seps=splitRow(lines[i+1]);
-   const aligns=headers.map((_,idx)=>{const c=(seps[idx]||'').trim();return c.startsWith(':')&&c.endsWith(':')?'center':c.endsWith(':')?'right':'left';});
-   i+=2;
-   const rows=[];
-   while(i<lines.length&&lines[i].includes('|')&&lines[i].trim()){rows.push(splitRow(lines[i]));i++;}
-   i--;
-   result+='<div class="agent-table-wrap"><table><thead><tr>'+headers.map((h,idx)=>`<th style="text-align:${aligns[idx]}">${inline(h)}</th>`).join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+headers.map((_,idx)=>`<td style="text-align:${aligns[idx]}">${inline(r[idx]||'')}</td>`).join('')+'</tr>').join('')+'</tbody></table></div>';
-   continue;
-  }
-  const ordered=/^\s*\d+\.\s+(.+)$/.exec(line);
-  if(ordered){if(list!=='ol'){closeList();result+='<ol>';list='ol';}result+='<li>'+inline(ordered[1])+'</li>';continue;}
-  const bullet=/^\s*[-*+]\s+(.+)$/.exec(line);
-  if(bullet){if(list!=='ul'){closeList();result+='<ul>';list='ul';}const task=/^\[( |x|X)\]\s+(.+)$/.exec(bullet[1]);result+=task?`<li class="agent-task-item" data-checked="${task[1]!==' '}">${task[1]!==' '?'☑ ':'☐ '}${inline(task[2])}</li>`:'<li>'+inline(bullet[1])+'</li>';continue;}
-  closeList();
-  const heading=/^(#{1,4})\s+(.+)$/.exec(line);
-  if(heading){const level=heading[1].length;result+=isDoc?`<h${level}>${inline(heading[2])}</h${level}>`:`<h3 class="md-h${level}">${inline(heading[2])}</h3>`;continue;}
-  result+=line.trim()?'<p>'+inline(line)+'</p>':'<div class="agent-paragraph-gap"></div>';
- }
- closeList();closeQuote();if(code!==null)result+='<pre><code>'+esc(code.join('\n'))+'</code></pre>';return result;
-}
 function agentSourceButtons(ids){return [...new Set(ids||[])].filter(id=>/^[a-f0-9]{32}$/.test(id)&&byId(id)).slice(0,24).map(id=>`<button type="button" class="agent-source" data-agent-open-item="${id}" title="${esc(agentItemName(id))}" data-user-content>${svg(byId(id).kind)}<span>${esc(agentItemName(id))}</span></button>`).join('');}
 // Fork is a message-level operation: only a real user/assistant transcript row backed by a native
 // 32-hex session entry can branch, and only while the composer is idle. Meta/local rows and the
@@ -84,7 +49,6 @@ function agentEntries(){
  }).join('');
  return entries+(!agent.job?AgentPlatformUi.continuation(agent.recovery)+AgentPlatformUi.workspaceFiles(agent.recovery):'')+(agent.job&&!agent.job.id?`<div class="agent-entry" data-entry="pending-goal">${agentMessage({role:'user',text:agent.job.goal})}</div><div class="agent-entry" data-entry="pending-progress">${agentMessage({role:'thinking'})}</div>`:'');
 }
-const spreadsheetWrites = ['create_spreadsheet', 'edit_spreadsheet', 'recalculate_sheet'];
 const agentBatchable = tool => (agent.recovery?.options?.approvalPolicy ?? agent.approvalPolicy)==='task' && !agent.recovery?.plan?.length && !(agent.recovery?.projectId || agent.project?.id) && !spreadsheetWrites.includes(tool) && !['edit_image_project','edit_video_subtitle','transcribe_video_project','translate_video_subtitles','apply_video_subtitles','export_video_project'].includes(tool)
   && !['mcp_call','delegate_task','delegate_parallel','run_code','start_command_job','open_browser','browser_action','render_presentation','propose_task_spec','web_search','fetch_url'].includes(tool);
 function agentBatch(){
@@ -106,6 +70,8 @@ function agentSyncInput(){
  const main=$('.agent-main');if(main)main.inert=AgentArtifacts.active&&AgentArtifacts.overlay;
  const busy=!!agent.job,hasText=!!input.value.trim(),controls=$('.agent-controls');
  input.placeholder=I18n.text(busy?'输入会插入当前任务…':agent.recovery?.respondable?'补充信息，继续这个任务…':'告诉我，你想完成什么…');
+ if(busy&&agent.recovery?.options?.revisionSpreadsheetId&&agent.messages.some(m=>m.taskId===agent.job.id&&m.status==='pending'))
+  input.placeholder=I18n.language==='en'?'New instructions replace all pending previews…':'发送新要求会替换所有待确认的预览…';
  if(controls){controls.dataset.hasDraft=String(hasText);controls.querySelector('[type=submit]').disabled=!hasText||!!agent.inputFlight;const queue=controls.querySelector('[data-agent-queue]');if(queue)queue.disabled=!hasText||!!agent.inputFlight;}
  // Keep the same textarea during streaming, including its caret and composition session.
  const previous=agentInputSizes.get(input),width=input.clientWidth;
@@ -731,51 +697,8 @@ function agentSummary(tool,args){
   case 'finish_task':return I18n.text(({review_required:'核对已失效',completed:'已完成',partial:'部分完成',needs_input:'需要补充信息'})[args.status]||'任务核对');
  }return '';
 }
-function agentWordDiffPair(before,after){
- let p=0,maxP=Math.min(before.length,after.length);
- while(p<maxP&&before[p]===after[p])p++;
- let s=0,maxS=Math.min(before.length-p,after.length-p);
- while(s<maxS&&before[before.length-1-s]===after[after.length-1-s])s++;
- const pre=before.slice(0,p),suf=s?before.slice(before.length-s):'';
- const midB=before.slice(p,before.length-s),midA=after.slice(p,after.length-s);
- return {
-  beforeHtml:esc(pre)+(midB?`<del class="diff-del">${esc(midB)}</del>`:'')+esc(suf),
-  afterHtml:esc(pre)+(midA?`<ins class="diff-ins">${esc(midA)}</ins>`:'')+esc(suf)
- };
-}
-function agentInlineDiff(beforeText,afterText,open=false){
- const a=String(beforeText||'').replace(/\r\n?/g,'\n').split('\n');
- const b=String(afterText||'').replace(/\r\n?/g,'\n').split('\n');
- let start=0;while(start<a.length&&start<b.length&&a[start]===b[start])start++;
- let endA=a.length,endB=b.length;while(endA>start&&endB>start&&a[endA-1]===b[endB-1]){endA--;endB--;}
- const midA=a.slice(start,endA),midB=b.slice(start,endB);
- let added=0,removed=0;
- const rows=[];
- if(start>0)rows.push(...a.slice(Math.max(0,start-1),start).map(t=>({type:'same',html:esc(t)})));
- if(midA.length===1&&midB.length===1){
-  const pair=agentWordDiffPair(midA[0],midB[0]);
-  rows.push({type:'del',html:pair.beforeHtml},{type:'add',html:pair.afterHtml});
-  removed=1;added=1;
- }else{
-  const pairCount=Math.min(midA.length,midB.length);
-  for(let i=0;i<midA.length;i++){
-   if(i<pairCount&&midA[i]&&midB[i]){const pair=agentWordDiffPair(midA[i],midB[i]);rows.push({type:'del',html:pair.beforeHtml});}
-   else rows.push({type:'del',html:`<del class="diff-del">${esc(midA[i])}</del>`});
-   removed++;
-  }
-  for(let i=0;i<midB.length;i++){
-   if(i<pairCount&&midA[i]&&midB[i]){const pair=agentWordDiffPair(midA[i],midB[i]);rows.push({type:'add',html:pair.afterHtml});}
-   else rows.push({type:'add',html:`<ins class="diff-ins">${esc(midB[i])}</ins>`});
-   added++;
-  }
- }
- if(endA<a.length)rows.push(...a.slice(endA,Math.min(a.length,endA+1)).map(t=>({type:'same',html:esc(t)})));
- const summary=`+${added} / -${removed}`;
- const body=rows.slice(0,40).map(r=>`<div class="agent-diff-line is-${r.type}"><span class="agent-diff-sign">${r.type==='add'?'+':r.type==='del'?'−':' '}</span><span data-user-content>${r.html||' '}</span></div>`).join('');
- return `<details class="agent-diff" ${open?'open':''}><summary><span>${I18n.text('查看修改前后')}</span><small class="agent-diff-stat">${summary}</small></summary><div class="agent-diff-unified">${body}</div></details>`;
-}
 function agentPreview(m){
- const showRevision=m.status==='pending'&&m.taskId===agent.job?.id&&!!agent.revisionArtifactId;
+ const showRevision=m.status==='pending'&&m.taskId===agent.job?.id&&!!(agent.revisionArtifactId||agent.recovery?.options?.revisionSpreadsheetId);
  if(spreadsheetWrites.includes(m.tool)){
   const target=m.args.id?byId(m.args.id):null;
   const copy=m.status==='pending'&&target&&!target.ownedDocument?`<p>${I18n.text('将保存为 kok 管理的表格副本。')}</p>`:'';
@@ -823,36 +746,6 @@ function agentPreview(m){
  return '';
 }
 // A finished task always ends with one durable result card: counts, sources and the next step, never a dead end.
-function agentResultState(status){return status==='completed'?'done':['partial','limited'].includes(status)?'partial':'stopped';}
-function agentResultStatus(status,errorKind){return errorKind==='output_limit'?I18n.text('回答未完成'):status==='completed'?I18n.text('已完成'):status==='partial'||status==='limited'?I18n.text('部分完成'):status==='needs_input'||status==='review_required'?I18n.text('需要补充信息'):I18n.text('已停止');}
-function agentResultCounts(sources,citations){return I18n.text('使用 '+sources+' 份资料 · '+citations+' 处来源引用');}
-function agentTaskResult(job,snap){
- const messages=snap.messages||[],calls=messages.filter(m=>m.role==='tool'),hex=id=>/^[a-f0-9]{32}$/.test(String(id||''));
- // #26 input sources vs generated outputs: ids this task created/copied are deliverables, not sources. The
- // artifact itself stays in artifactId / the open button; counts and source chips must not include it.
- const createdIds=new Set(calls.filter(m=>m.status==='done'&&['create_document','create_presentation','copy_presentation','export_video_project'].includes(m.tool)&&hex(m.result?.id)).map(m=>m.result.id));
- const sourceId=id=>hex(id)&&!createdIds.has(id);
- const sourceIds=[...new Set(calls.flatMap(m=>(m.sourceIds||[]).filter(sourceId)))];if(!sourceIds.length)for(const m of calls)for(const r of m.result?.references||[])if(sourceId(r?.fileId)&&!sourceIds.includes(r.fileId))sourceIds.push(r.fileId);
- const citations=[...new Set(messages.filter(m=>m.role==='agent'&&!m.meta&&!m.interrupted).flatMap(m=>(m.sourceIds||[]).filter(sourceId)))];
- const artifact=[...calls].reverse().find(m=>['create_document','create_presentation','copy_presentation','edit_presentation','replace_document_text','export_video_project',...spreadsheetWrites].includes(m.tool)&&m.status==='done'&&hex(m.result?.id));
- const reply=[...messages].reverse().find(m=>m.role==='agent'&&!m.meta&&!m.interrupted);
- return {id:uid(),role:'result',kind:'task',local:false,errorKind:String(snap.errorKind||''),status:String(snap.status||'stopped'),title:String(artifact?(artifact.result.name||artifact.args?.name||artifact.args?.title||''):'').slice(0,200),summary:String(snap.verification?.summary||reply?.text||'').slice(0,600),sourceCount:sourceIds.length,citationCount:citations.length,sourceIds:sourceIds.slice(0,24),artifactId:artifact?.result?.id||'',deliveryFormat:artifact?.tool==='export_video_project'?artifact.result.format:'',goal:job.goal||''};
-}
-function agentResultCard(m){
- const artifactId=/^[a-f0-9]{32}$/.test(String(m.artifactId||''))&&(!m.deliveryFormat||byId(m.artifactId))?m.artifactId:'';
- const counts=m.sourceCount||m.citationCount?agentResultCounts(m.sourceCount||0,m.citationCount||0):'';
- const ids=(m.sourceIds||[]).filter(id=>byId(id));
- const sources=ids.length?`<div class="agent-sources">${agentSourceButtons(ids)}</div>`:`<p class="agent-result-note">${I18n.text('本次任务未引用资料')}</p>`;
- return `<article class="agent-result ${artifactId?'agent-result-artifact':'agent-result-compact'}" data-agent-result="${esc(m.id)}"><header class="agent-result-head"><span class="agent-result-status" data-state="${esc(agentResultState(m.errorKind==='output_limit'?'partial':m.status))}">${svg(m.status==='completed'?'check':'info')}<span>${esc(agentResultStatus(m.status,m.errorKind))}</span></span>${m.title?`<h3 data-user-content>${esc(m.title)}</h3>`:''}</header>${counts?`<p class="agent-result-counts">${esc(counts)}</p>`:''}<div class="agent-result-actions">${artifactId?`${byId(artifactId)?.ownedDocument&&['MD','TXT','DOCX'].includes(byId(artifactId).ext)?`<button type="button" class="button secondary" data-pi-artifact="${esc(artifactId)}">${svg('panel')}${I18n.text('预览')}</button>`:''}<button type="button" class="text-button" data-agent-open-item="${esc(artifactId)}">${svg('external')}${I18n.text(m.deliveryFormat==='srt'?'打开 SRT':m.deliveryFormat==='mp4'?'播放 MP4':'打开文档')}</button>${m.deliveryFormat?`<button type="button" class="text-button" data-native="reveal" data-id="${esc(artifactId)}">${svg('folder')}${I18n.text('在文件夹中显示')}</button>`:''}`:''}${ids.length?`<details class="agent-result-sources"><summary class="text-button">${I18n.text('查看来源')}</summary>${sources}</details>`:''}<button type="button" class="text-button" data-agent-result-continue="${esc(m.id)}">${I18n.text(m.errorKind==='output_limit'?'分段继续':m.status==='needs_input'?'补充信息':'继续修改')}</button></div></article>`;
-}
-function agentLocalCard(m){
- // Native local answers self-localize from the goal language, so title/summary/stats/followups stay raw data.
- const stats=(m.stats||[]).slice(0,8).map(stat=>`<div class="agent-local-stat"><span>${esc(String(stat.label||''))}</span><b data-user-content>${esc(String(stat.value??''))}</b></div>`).join('');
- const items=(m.items||[]).slice(0,12).map(item=>`<button type="button" class="agent-source" data-agent-open-item="${esc(item.id)}" title="${esc(item.name)}" data-user-content>${svg(item.kind)}<span>${esc(item.name)}</span></button>`).join('');
- const followups=(m.followups||[]).slice(0,4).map(text=>`<button type="button" class="button secondary agent-local-followup" data-agent-local-followup="${esc(text)}" data-agent-result-id="${esc(m.id)}" data-user-content>${esc(I18n.text(text))}</button>`).join('');
- const shown=(m.items||[]).length,total=Number(m.total)||0;
- return `<article class="agent-result agent-result-local" data-agent-local="${esc(m.id)}"><header class="agent-result-head"><span class="agent-result-status" data-state="done">${svg('check')}<span>${I18n.text('本地完成')}</span></span><small>${I18n.text('未调用模型')}</small></header><h3 data-user-content>${esc(m.title?I18n.text(m.title):I18n.text('任务结果'))}</h3>${m.summary?`<p class="agent-result-summary" data-user-content>${esc(m.summary)}</p>`:''}${stats?`<div class="agent-local-stats">${stats}</div>`:''}${items?`<div class="agent-sources agent-local-items" aria-label="${I18n.text('相关资料')}">${items}</div>`:''}${m.truncated&&shown?`<small class="agent-result-note">${esc(I18n.text('仅显示前 '+shown+' 项'))}${total?` · ${esc(I18n.text('共 '+total+' 项'))}`:''}</small>`:''}${followups?`<div class="agent-result-actions">${followups}</div>`:''}</article>`;
-}
 function agentContinueResult(m){
  if(!m||agent.job)return;
  const artifact=/^[a-f0-9]{32}$/.test(String(m.artifactId||''))&&byId(m.artifactId)?m.artifactId:'';
@@ -874,16 +767,20 @@ function agentMessage(m){
  if(m.role==='error')return `<div class="agent-msg agent-error" role="alert"><span>${esc(m.text)}</span>${m.retryable&&m.taskId&&!agent.job?`<button type="button" class="text-button" data-agent-continue="${esc(m.taskId)}">${I18n.text('继续任务')}</button>`:''}${m.goal&&m.errorKind!=='output_limit'&&!agent.job?`<button type="button" class="text-button" data-agent-edit-request="${m.id}">${I18n.text('修改后重试')}</button>`:''}</div>`;
  if(m.role==='result'){
   if(m.kind==='weekly-report')return weeklyReportCard(m);
-  return m.kind==='local'?agentLocalCard(m):agentResultCard(m);
+  return m.kind==='local'?agentLocalCard(m):agentResultCard(m,agentSourceButtons);
  }
  const tool=AGENT_TOOLS[m.tool]||{icon:'info',label:m.tool},read=AGENT_READ.includes(m.tool);
  if(m.status==='failed'&&m.resolved)return `<article class="kok-repair-note" data-agent-card="${esc(m.id)}"><details><summary><code aria-hidden="true">[+]</code><span>${esc(I18n.text(tool.label))}</span><b>${I18n.language==='en'?'Recovered':'已修复'}</b>${svg('chevron')}</summary><p data-user-content>${esc(m.error||'')}</p></details></article>`;
- if(m.status==='done'&&(m.tool==='search_projects'||m.tool==='inspect_project'))return projectResultCard(m,tool);
+ if(m.status==='done'&&(m.tool==='search_projects'||m.tool==='inspect_project'))return projectResultCard(m,tool,canRevisePair(m));
  const webSource=agentWebResult(m);
  // The fallback repeats the tool label without explaining the proposed action.
  if(m.why==='研究任务所需的资料读取或成果操作。')m={...m,why:''};
- const controls=m.status==='pending'?`${m.grantEligible?`<label class="agent-grant"><input type="checkbox" data-agent-grant="${m.id}">${I18n.text('本任务内允许同类修改（这些资料，后续最多四次）')}</label>`:''}<div class="agent-card-actions"><button class="button secondary" data-agent-skip="${m.id}">${I18n.text('跳过')}</button><button class="button primary" data-agent-run="${m.id}">${svg('check')}${I18n.text('执行')}</button></div>`
+ const sibling={edit_spreadsheet:'replace_document_text',replace_document_text:'edit_spreadsheet'}[m.tool];
+ const revise=sibling&&agent.recovery?.options?.revisionSpreadsheetId&&m.taskId===agent.job?.id&&agent.messages.some(row=>row.taskId===m.taskId&&row.tool===sibling&&row.status==='pending')
+  ?`<button type="button" class="text-button" data-agent-revise="${m.id}">${I18n.language==='en'?'Revise this only':'只调整这份'}</button>`:'';
+ const controls=m.status==='pending'?`${m.grantEligible?`<label class="agent-grant"><input type="checkbox" data-agent-grant="${m.id}">${I18n.text('本任务内允许同类修改（这些资料，后续最多四次）')}</label>`:''}<div class="agent-card-actions">${revise}<button class="button secondary" data-agent-skip="${m.id}">${I18n.text('跳过')}</button><button class="button primary" data-agent-run="${m.id}">${svg('check')}${I18n.text('执行')}</button></div>`
   :m.status==='done'?`<div class="agent-card-actions"><span class="agent-status ok">${svg('check')}${I18n.text('已完成')}</span>${m.result?.id&&byId(m.result.id)?.ownedDocument&&['MD','TXT','DOCX','PPTX'].includes(byId(m.result.id).ext)?`<button type="button" class="text-button" data-pi-artifact="${esc(m.result.id)}">${svg('panel')}${I18n.text('预览')}</button>`:''}${m.undo?`<button class="text-button" data-agent-undo="${m.id}">${svg('undo')}${I18n.text('撤销')}</button>`:''}${m.result?.id&&byId(m.result.id)?`<button class="text-button" data-agent-open-item="${esc(m.result.id)}">${svg('external')}${I18n.text(m.result.projectRevision?'打开新版':'打开')}</button>`:''}</div>`
+  :m.status==='skipped'&&m.errorKind==='superseded'?`<div class="agent-card-actions"><span class="agent-status" data-agent-superseded>${I18n.language==='en'?'Superseded by new instructions':'已被新要求替代'}</span></div>`
   :m.status==='skipped'?`<div class="agent-card-actions"><span class="agent-status">${I18n.text('已跳过')}</span></div>`
   :m.status==='undone'?`<div class="agent-card-actions"><span class="agent-status">${I18n.text('已撤销')}</span></div>`
   :m.status==='failed'?`<div class="agent-card-actions"><span class="agent-status bad">${esc(m.error||I18n.text('执行失败'))}</span></div>`
@@ -896,7 +793,8 @@ const AGENT_STUDIO_ICONS={
  edit:'<svg class="ui-icon studio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4" width="6.5" height="6" rx="1.8" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.65"/><rect x="14" y="4" width="6.5" height="6" rx="1.8" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.65"/><rect x="8.75" y="14" width="6.5" height="6" rx="1.8" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><path d="M10 7h4M6.75 10v2h10.5v-2M12 12v2" stroke="currentColor" stroke-width="1.6"/></svg>',
  list:'<svg class="ui-icon studio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4" width="5" height="5" rx="1.4" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><rect x="3.5" y="11" width="5" height="5" rx="1.4" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><path d="M11.5 6.5h9M11.5 13.5h9M6 19.5h14.5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/><circle cx="6" cy="19.5" r="1.4" fill="currentColor"/></svg>',
  slide:'<svg class="ui-icon studio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.2" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="1.65"/><rect x="5.5" y="7" width="6" height="5" rx="1" fill="currentColor" fill-opacity=".22"/><path d="M14 8.2h4.5M14 11.2h3.5M12 17v3.5M8.5 20.5h7" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>',
- branch:'<svg class="ui-icon studio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="6.5" cy="6" r="2.3" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><circle cx="6.5" cy="18" r="2.3" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><circle cx="17.5" cy="10" r="2.3" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><path d="M6.5 8.3v7.4M8.8 18h4.2a4.5 4.5 0 0 0 4.5-4.5v-1.2" stroke="currentColor" stroke-width="1.65"/></svg>'
+ branch:'<svg class="ui-icon studio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="6.5" cy="6" r="2.3" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><circle cx="6.5" cy="18" r="2.3" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><circle cx="17.5" cy="10" r="2.3" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><path d="M6.5 8.3v7.4M8.8 18h4.2a4.5 4.5 0 0 0 4.5-4.5v-1.2" stroke="currentColor" stroke-width="1.65"/></svg>',
+ profile:'<svg class="ui-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="3.6" fill="currentColor" fill-opacity=".14" stroke="currentColor" stroke-width="1.75"/><path d="M5.2 19.2c1.2-3.2 3.8-4.7 6.8-4.7s5.6 1.5 6.8 4.7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>'
 };
 function agentStarterIcon(icon){return AGENT_STUDIO_ICONS[icon]||glyph(icon);}
 function agentStarterTone(icon){return ({example:'teal',edit:'indigo',list:'amber',slide:'rose',document:'sky',check:'teal',layers:'indigo',video:'rose',photo:'amber'})[icon]||'indigo';}
@@ -918,7 +816,7 @@ async function agentRefreshModel(){
   if(changed&&state.route==='agent')agentPaint({scroll:false});
  }catch{}
 }
-Kok.on('libraryChanged',()=>{if(state.route==='agent')agentRefreshModel();});
+Kok.on('libraryChanged',()=>{if(state.route==='agent'){agentRefreshModel();refreshProfileStatus();}});
 document.addEventListener('kok-ai-config-changed',event=>{
  const cfg=event.detail;
  agentModelState={model:String(cfg?.model||'').trim(),endpoint:String(cfg?.endpoint||'').trim(),loaded:true};
@@ -972,6 +870,7 @@ function agentAttachItems(ids){
 }
 function agentMore(anchor){
  GlassMenu.open(anchor,[
+  {key:'profile',label:I18n.text('个人档案'),icon:'edit',action:()=>openProfile().catch(fail)},
   {key:'personal',label:I18n.text('工作习惯与技能'),icon:'bookmark',action:()=>openPersonal().catch(fail)},
   {key:'tasks',label:I18n.text('任务记录'),icon:'list',action:()=>agentTaskRecords()},
   {key:'memory',label:I18n.text('长期记忆'),icon:'bookmark',action:()=>AgentPlatformUi.memories()},
@@ -1026,13 +925,14 @@ function agentView(){
    <button type="button" class="text-button agent-model-pill${agentModelState.model?' is-ready':''}" data-agent-model aria-label="${esc(I18n.text('切换模型'))}" title="${esc(agentModelState.model||I18n.text('配置模型'))}" aria-haspopup="menu" aria-expanded="false"><i class="agent-model-dot" aria-hidden="true"></i><span data-user-content>${esc(agentModelState.model||I18n.text('配置模型'))}</span></button>
    <button type="button" class="text-button agent-tree-button" data-agent-tree aria-label="${I18n.text('分支树')}" title="${I18n.text('分支树')}" ${busy?'disabled':''}>${AGENT_STUDIO_ICONS.branch}<span>${I18n.text('分支树')}</span></button>
    <button type="button" class="icon-button" data-agent-new aria-label="${I18n.text('新任务')}" title="${I18n.text('新任务')}" ${busy?'disabled':''}>${svg('plus')}</button>
+   <button type="button" class="icon-button agent-profile-button${profileStatus().active?' is-active':''}" data-agent-profile aria-label="${I18n.text('个人档案')}" title="${I18n.text('个人档案')}" ${busy?'disabled':''}>${AGENT_STUDIO_ICONS.profile}</button>
    ${AgentPlatformUi.button()}
    <button type="button" class="icon-button" data-agent-artifacts aria-label="${I18n.text('任务成果')}" title="${I18n.text('任务成果')}" aria-expanded="${AgentArtifacts.active}" ${AgentArtifacts.count?'':'hidden'}>${svg('document')}</button>
    <button type="button" class="icon-button" data-agent-more aria-label="${I18n.text('更多')}" title="${I18n.text('更多')}" aria-haspopup="menu" aria-expanded="false">${svg('more')}</button>
   </div>
  </div>
  <div class="agent-meta-strip"><div class="agent-meta-row">${agentContextUsageView()}<div class="agent-recovery">${agentRecoveryBar()}</div></div>${AgentOperations.view(agent.recovery&&(!agent.job||agent.job.id===agent.recovery.id)?agent.recovery:null,AGENT_TOOLS)}</div>
- <div class="agent-start-heading${recent.showing?' has-recent':''}"${empty?'':' hidden'}>${empty?agentLandscape():''}${recent.showing?'':`<h1>${I18n.text('有什么想法？')}</h1>`}</div>
+ <div class="agent-start-heading"${empty&&!recent.showing?'':' hidden'}><h1>${I18n.text('今天，想完成什么？')}</h1></div>
  ${recent.html}
  <div class="agent-stream" id="agent-stream" aria-live="polite" aria-busy="${busy}">${empty?'':agentEntries()}</div><div class="agent-review">${agentBatch()}</div>
  <button type="button" class="agent-latest text-button" data-agent-latest hidden>${I18n.text('回到最新')}${svg('arrow')}</button><form class="agent-composer" id="agent-form"><div class="agent-command-menu" id="agent-command-menu" role="listbox" hidden></div>${agentProjectBar()}<div class="agent-context">${agentContextChips()}</div>
@@ -1064,7 +964,7 @@ function agentPaint({scroll=true}={}){
   if(selector==='.agent-toolbar'){
    const status=old.querySelector('.agent-progress'),nextStatus=fresh.querySelector('.agent-progress');status.textContent=nextStatus.textContent;status.dataset.busy=nextStatus.dataset.busy;
    old.querySelector('[data-agent-title]').textContent=fresh.querySelector('[data-agent-title]').textContent;old.querySelector('[data-agent-sessions]').setAttribute('aria-expanded',String(!!agent.historyOpen));
-   const buttons=[...fresh.querySelectorAll('button')];old.querySelectorAll('button').forEach((button,index)=>{button.disabled=buttons[index].disabled;button.hidden=buttons[index].hidden;for(const attr of ['aria-label','title'])if(buttons[index].hasAttribute(attr))button.setAttribute(attr,buttons[index].getAttribute(attr));if(button.hasAttribute('data-agent-artifacts'))button.setAttribute('aria-expanded',String(AgentArtifacts.active));});
+   const buttons=[...fresh.querySelectorAll('button')];old.querySelectorAll('button').forEach((button,index)=>{button.disabled=buttons[index].disabled;button.hidden=buttons[index].hidden;for(const attr of ['aria-label','title'])if(buttons[index].hasAttribute(attr))button.setAttribute(attr,buttons[index].getAttribute(attr));if(button.hasAttribute('data-agent-artifacts'))button.setAttribute('aria-expanded',String(AgentArtifacts.active));if(button.hasAttribute('data-agent-profile'))button.classList.toggle('is-active',buttons[index].classList.contains('is-active'));});
    continue;
   }
   if(selector==='.agent-context-usage'){
@@ -1079,7 +979,14 @@ function agentPaint({scroll=true}={}){
  }
  const incoming=next.querySelector('#agent-stream'),keys=new Set([...incoming.children].map(e=>e.dataset.entry).filter(Boolean));stream.setAttribute('aria-busy',String(!!agent.job));
  for(const node of [...stream.children])if(!node.dataset.entry||!keys.has(node.dataset.entry))node.remove();
- for(const node of [...incoming.children]){const existing=node.dataset.entry?stream.querySelector(`[data-entry="${node.dataset.entry}"]`):null;if(!existing)stream.append(node);else if(existing.innerHTML!==node.innerHTML){const opened=[...existing.querySelectorAll('details')].map(d=>d.open);existing.innerHTML=node.innerHTML;existing.querySelectorAll('details').forEach((d,i)=>{if(!d.matches('.agent-tool-group'))d.open=!!opened[i];});existing.classList.add('agent-entry-updated');}}
+ for(const node of [...incoming.children]){const existing=node.dataset.entry?stream.querySelector(`[data-entry="${node.dataset.entry}"]`):null;if(!existing)stream.append(node);else if(existing.innerHTML!==node.innerHTML){
+   const opened=[...existing.querySelectorAll('details')].map(d=>({open:d.open,pending:!!d.closest('.agent-pending')}));
+   existing.innerHTML=node.innerHTML;
+   existing.querySelectorAll('details').forEach((d,i)=>{
+    if(!opened[i]||d.matches('.agent-tool-group'))return;
+    if(d.matches('.agent-diff')&&opened[i].pending!==!!d.closest('.agent-pending'))return;
+    d.open=opened[i].open;
+   });existing.classList.add('agent-entry-updated');}}
  const input=$('#agent-input');if(input&&document.activeElement!==input)input.value=agent.draft;
  I18n.localize(root);agentSyncInput();if(scroll&&wasNear)stream.scrollTop=stream.scrollHeight;agentUpdateScroll();agentRestoreFocus(previousFocus);
  if(wasEmpty!==page.classList.contains('is-empty')&&composerBox&&typeof CalmMotion!=='undefined'){
@@ -1096,7 +1003,7 @@ function agentApplySnapshot(snap){
  if(snap.projectId&&!agent.project?.id)agentHydrateProject(snap.projectId).then(found=>{if(found)agentPaint({scroll:false});}).catch(()=>{});
  const repaired=new Set((snap.calls||[]).filter(c=>c.resolved).map(c=>c.id));
  const rows=snap.messages.map(m=>{const old=agent.messages.find(x=>x.id===m.id&&x.taskId===id);const row={...m,taskId:id,resolved:repaired.has(m.id)};if(old){if(old.selected!==undefined)row.selected=old.selected;if(old.savedId)row.savedId=old.savedId;}if(!snap.running&&['pending','queued','running'].includes(row.status))row.status='paused';if(m.role==='tool')row.undo=agentNativeUndo(m);if(m.role==='error')row.retryable=!!(snap.retryable&&snap.resumable);return row;});
- const first=agent.messages.findIndex(m=>m.taskId===id),rest=agent.messages.filter(m=>m.taskId!==id);
+ const first=agent.messages.findIndex(m=>m.taskId===id),rest=agent.messages.filter(m=>m.taskId!==id&&!(m.resultTaskId===id&&snap.options?.revisionSpreadsheetId&&(snap.running||snap.status!==m.status)));
  agent.messages=first<0?[...rest,...rows]:[...rest.slice(0,first),...rows,...rest.slice(first)];
  if(!job&&snap.status==='review_required')agentSetPhase('核对已失效');
  if(job){agent.usage=snap.usage;if(snap.phase)agentSetPhase(snap.phase);if(!snap.running){agentFinish(job,snap);agentRestoreUnconsumed(snap);}}
@@ -1147,6 +1054,7 @@ async function agentTrack(job,snap){
  agentApplySnapshot(snap);return agentPull(snap.id);
 }
 async function agentDecide(id,run,batch=false,grant=false){
+ if(agent.inputFlight&&agent.recovery?.options?.revisionSpreadsheetId)return;
  const m=agent.messages.find(x=>x.id===id);if(!m||m.status!=='pending')return;
  // An approval belongs to the running task. A paused task first reloads its persisted proposals.
  if(!m.taskId||agent.job?.id!==m.taskId){m.status='skipped';agentPaint({scroll:false});return;}
@@ -1168,7 +1076,7 @@ async function agentTaskInput(mode,text,taskId){
  try{return await native(mode==='follow'?'agentTaskFollowUp':'agentTaskSteer',{taskId,text});}
  catch(error){
   // Older natives have no queue actions; keep steering usable through the urgent adjustment path.
-  if(mode==='follow')throw error;
+  if(mode==='follow'||agent.recovery?.options?.revisionSpreadsheetId)throw error;
   return native('agentTaskAdjust',{taskId,text});
  }
 }
@@ -1399,6 +1307,26 @@ async function runAgent(goal,skillOverride=null,weeklySkillCommand=false,fromCom
  try{await agentSave();if(job.cancelled)return;await agentTrack(job,await native('agentTaskStart',options));}
  catch(error){if(agent.job===job)agent.job=null;if(!job.id)agent.messages.push({id:uid(),role:'user',text:goal});agent.messages.push({id:uid(),role:'error',text:error.message,goal});if(!agent.draft){agent.draft=goal;const input=$('#agent-input');if(input)input.value=goal;}if(job.pendingInputs?.length)agentAppendDraft(job.pendingInputs.splice(0).map(item=>item.text));agentSetPhase('任务已停止');agentPaint();renderNav();}
 }
+function canRevisePair(message){
+ const snap=agent.recovery,options=snap?.options;
+ return !agent.job && !agent.inputFlight && agentAvailable() && !state.isPrivate &&
+  snap?.id===message.taskId && snap?.status==='completed' && snap.sessionId===agent.sessionId &&
+  options?.allowedToolsAuto && options.intent==='assist' && options.approvalPolicy!=='read_only' &&
+  agent.approvalPolicy!=='read_only' && !options.revisionArtifactId && options.scope.mode==='all' &&
+  agentScope().mode==='all' && snap.usage.requests<options.requestLimit;
+}
+async function startPairedRevision(message,text,projectRevision){
+ if(!canRevisePair(message))throw Error(I18n.text('资料已变化，请重新预览。'));
+ const taskId=message.taskId,job={id:taskId,goal:text,raw:'',partial:'',request:0,cancelled:false,autoQueue:false};
+ agent.job=job;
+ try{
+  const snap=await native('agentTaskAdjust',{taskId,text,projectRevision});
+  agent.context=snap.options.scope.ids;
+  agent.scope='selected';
+  agent.approvalPolicy='each';
+  await agentTrack(job,snap);
+ }catch(error){if(agent.job===job)agent.job=null;agentPaint();throw error;}
+}
 async function agentRespond(text){
  if(agent.job||!agentAvailable()||!agent.recovery?.respondable)return;
  const taskId=agent.recovery.id,job={id:taskId,goal:text,raw:'',partial:'',request:0,cancelled:false};agent.job=job;agent.draft='';const input=$('#agent-input');if(input)input.value='';agentSetPhase('生成方案');renderNav();agentPaint();
@@ -1576,9 +1504,16 @@ document.addEventListener('click',event=>{
  if(t.closest('[data-agent-clear-skill]')){if(agent.job)return;agent.skill='';agentPaint({scroll:false});return;}
  if(t.closest('[data-agent-pick]')){if(!agent.job)agentPickItems();return;}
  if(t.closest('[data-agent-personal]')){openPersonal().catch(fail);return;}
+ if(t.closest('[data-agent-profile]')){openProfile().catch(fail);return;}
  const learn=t.closest('[data-save-task-skill]');
  if(learn){learnTask(learn.dataset.saveTaskSkill).catch(fail);return;}
  const project=t.closest('[data-agent-open-project]');
+ const pair=t.closest('[data-chat-pair]');
+ if(pair){
+  const message=agent.messages.find(row=>row.id===pair.dataset.chatPair);
+  if(message&&canRevisePair(message))showPairedRevision(message,startPairedRevision);
+  return;
+ }
  const revision=t.closest('[data-chat-revise]');
  if(revision){prepareChatRevision(revision).catch(fail);return;}
  if(project){Kok.emit('agentOpenProject',{id:project.dataset.agentOpenProject,sourceId:project.dataset.agentReportSource});return;}
@@ -1599,6 +1534,15 @@ document.addEventListener('click',event=>{
  }
  if(t.closest('[data-agent-run]')){const id=t.closest('[data-agent-run]').dataset.agentRun,grant=document.querySelector(`[data-agent-grant="${id}"]`)?.checked||false;return agentDecide(id,true,false,grant);}
  if(t.closest('[data-agent-dock-run]')){const id=t.closest('[data-agent-dock-run]').dataset.agentDockRun,grant=document.querySelector(`[data-agent-grant="${id}"]`)?.checked||false;return agentDecide(id,true,false,grant);}
+ if(t.closest('[data-agent-revise]')){
+  const m=agent.messages.find(row=>row.id===t.closest('[data-agent-revise]').dataset.agentRevise);
+  if(m?.status==='pending'&&m.taskId===agent.job?.id&&!agent.inputFlight)showProposalCorrection(m,async text=>{
+   agent.inputFlight=true;agentSyncInput();
+   try{agentApplySnapshot(await native('agentTaskSteer',{taskId:m.taskId,proposalId:m.id,text}));}
+   finally{agent.inputFlight=false;agentSyncInput();}
+  });
+  return;
+ }
  if(t.closest('[data-agent-skip]'))return agentDecide(t.closest('[data-agent-skip]').dataset.agentSkip,false);
  if(t.closest('[data-agent-dock-skip]'))return agentDecide(t.closest('[data-agent-dock-skip]').dataset.agentDockSkip,false);
  if(t.closest('[data-agent-undo]'))return agentUndo(t.closest('[data-agent-undo]').dataset.agentUndo);
@@ -1767,7 +1711,7 @@ document.addEventListener('click',event=>{
 // The Agent owns its session state and view helpers. Other modules use this
 // explicit UI contract instead of depending on top-level function declarations.
 async function startAgentUi({startup}){
- if(!state.isPrivate){for(const tool of Kok.catalog().tools){if(!tool.write&&!AGENT_READ.includes(tool.name))AGENT_READ.push(tool.name);AGENT_TOOLS[tool.name]||={icon:'info',label:tool.title||tool.name};}if(agent.loaded)await agentAttach();else await agentLoad();if(!agent.nativeSkillsLoaded)await agentLoadNativeSkills();if(!agent.pluginsLoaded)await agentLoadNativePlugins();if(!agentModelState.loaded)agentRefreshModel();}
+ if(!state.isPrivate){for(const tool of Kok.catalog().tools){if(!tool.write&&!AGENT_READ.includes(tool.name))AGENT_READ.push(tool.name);AGENT_TOOLS[tool.name]||={icon:'info',label:tool.title||tool.name};}if(agent.loaded)await agentAttach();else await agentLoad();if(!agent.nativeSkillsLoaded)await agentLoadNativeSkills();if(!agent.pluginsLoaded)await agentLoadNativePlugins();if(!agentModelState.loaded)agentRefreshModel();if(!profileStatus().loaded)refreshProfileStatus();}
  if(startup&&!location.search.includes('preview=')&&agentAvailable()&&state.route==='overview'&&(state.settings.startPage||'agent')==='agent'){state.route='agent';render();}
 }
 export const AgentUi=Object.freeze({state:agent,presence:agentPresence,available:agentAvailable,open:openAgent,openProject,projectSessions:agentProjectSessions,attachItems:agentAttachItems,submit:agentAddInput,render:agentPaint,stop:stopAgent,save:agentSave,newSession:agentNew,scope:agentScope,updateScroll:agentUpdateScroll,tasks:agentTaskRecords,settings:agentSetupSettings,start:startAgentUi});

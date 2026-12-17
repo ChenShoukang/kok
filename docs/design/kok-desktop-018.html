@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>kok · Windows 0.18.0 / 桌面交互原型</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#faf9f5;--side:#f1f0eb;--surface:#fffefa;--fg:#212521;--weak:#676d66;--line:#dedfd7;--fill:#e5e5de;--accent:#17695f;--orange:#b13714;--green:#22634c;--soft:#e6f0e8;--cancel:#f9eae3;--shadow:0 9px 36px #493b1e0a,0 2px 4px #493b1e06;--ui:"Segoe UI Variable","Microsoft YaHei UI",sans-serif}
+:root.dark{color-scheme:dark;--bg:#151918;--side:#101312;--surface:#1d2221;--fg:#f1eee8;--weak:#a9b2a9;--line:#343a37;--fill:#2a312f;--accent:#85dacc;--orange:#ff986d;--green:#88d6ae;--soft:#1f352c;--cancel:#3d2923;--shadow:none}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 var(--ui);-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,2.4vw,36px);line-height:1.3;letter-spacing:-.04em}h2{font-size:21px;line-height:1.4}h3{font-size:15px}small,.sub{color:var(--weak);font-size:13px}button{cursor:pointer;background:none;border:0;border-radius:9px;display:inline-flex;align-items:center;gap:9px;font:inherit;font-weight:500;color:inherit;padding:9px 13px;justify-content:center;text-align:left}
+button:hover{background:var(--fill)}button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+button.primary{background:var(--fg);color:var(--bg);padding:11px 19px;font-weight:600}
+button.primary:hover{opacity:.86}.dark .file.f0{background:#21374c;color:#a6ccf9}.dark .file.f1{background:#1f392e;color:#99d7b3}.dark .file.f2{background:#402e22;color:#f0b992}
+button.line{border:1px solid var(--line)}svg{flex-shrink:0}button svg,.sub svg{vertical-align:middle}
+#root{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
+aside{padding:26px 15px 18px;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line);height:100vh;position:sticky;top:0;overflow:auto;gap:4px}
+.logo{height:33px;font:bold 27px/1 Arial;letter-spacing:-1.6px;display:flex;align-items:center;gap:9px;margin:0 10px 31px}
+.logo svg{width:32px}
+aside button{justify-content:flex-start;padding:11px 13px;gap:12px;width:100%;color:var(--weak)}
+aside button.active{color:var(--fg);background:var(--surface);box-shadow:0 1px 4px #201e1410;font-weight:600}
+.tag{color:var(--weak);font-size:12px;font-weight:500;letter-spacing:.04em}
+aside .tag{margin:28px 13px 6px}
+.sidebarFoot{margin-top:auto;padding-top:40px}.version{margin:14px 12px 0;color:var(--weak);font:12px Consolas,monospace}
+main{min-width:0}
+header,.row,.between{display:flex;align-items:center;gap:10px}
+.between,header{justify-content:space-between}
+header{padding:17px 30px;min-height:72px}
+header button{padding:7px 10px;font-size:13px}
+.dot{display:inline-block;width:7px;height:7px;background:var(--accent);border-radius:100%}
+section{width:min(90%,1050px);margin:auto;padding-bottom:36px}
+
+.hub{max-width:820px;width:88%;margin:clamp(24px,calc(43vh - 185px),290px) auto 0}
+.title{text-align:center;margin:14px 0 26px}
+.compose{border:1px solid var(--line);border-radius:19px;padding:22px 23px 17px;background:var(--surface);box-shadow:var(--shadow)}
+.prompt{font-size:17px;line-height:1.85;min-height:72px}
+.picker,.tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.picker button{color:var(--weak);font-size:13px;padding:7px 11px;border:1px solid transparent}
+.picker [aria-pressed=true]{color:var(--fg);background:var(--side);border-color:var(--line)}
+.caption{margin:30px 0 13px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tile{justify-content:flex-start;border:1px solid var(--line);border-radius:13px;gap:13px;padding:16px;min-width:0}
+.tile span,.tile b{display:block}.tile b{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.file{padding:9px;border-radius:9px;background:var(--fill);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.file.f0{color:#3469a1;background:#e3edf9}.file.f1{color:#317458;background:#e0eee6}.file.f2{color:#a05326;background:#f7e4d3}
+.layout{display:grid;grid-template-columns:minmax(0,.83fr) minmax(0,1.17fr);gap:clamp(24px,4vw,66px);padding-top:clamp(16px,6vh,64px)}
+
+.lead{margin:12px 0 24px;color:var(--weak);font-size:15px;line-height:1.8}
+.item{width:100%;justify-content:flex-start;gap:13px;padding:16px 10px;border-radius:0;border-bottom:1px solid var(--line)}
+.item.selected{background:var(--side);border-radius:10px;border-color:transparent}
+.item .status{margin-left:auto;font-size:13px;flex-shrink:0}
+.item b,.item small{display:block;overflow-wrap:anywhere}
+.yes{color:var(--green)}.hot{color:var(--orange)}
+.paper{background:var(--surface);border-radius:18px;box-shadow:var(--shadow);border:1px solid var(--line);overflow:hidden}
+.paper>div{padding:22px 26px}.paper .main{padding:28px}
+.paper .cap{border-bottom:1px solid var(--line);font-size:13px}
+.paper .actions{border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+.mini{font:12px/1.6 Consolas,monospace;letter-spacing:.07em;color:var(--weak)}
+.diff{padding:15px;border-radius:8px;display:flex;gap:16px;align-items:baseline;font-size:16px;margin-top:8px}
+.diff small{min-width:45px;color:inherit}.old{background:var(--cancel);color:var(--orange)}.new{background:var(--soft);color:var(--green)}
+.paper h2{margin:10px 0 16px}
+.note{font-size:13px;color:var(--weak);margin-top:22px;display:flex;gap:8px;align-items:flex-start}
+.note svg{flex-shrink:0;margin-top:2px}
+.plain{margin:14px 0;display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.plain button{font-size:13px;color:var(--weak)}
+.board{width:92%;max-width:740px;margin:4vh auto 0}
+.board h1{margin:8px 0 18px}
+.board .item{padding:20px 12px}.item>span:nth-child(2){min-width:0}.layout>div{min-width:0}.paper .cap{flex-wrap:wrap}.row{overflow-wrap:anywhere}.layout .status{max-width:31%}.main{overflow-wrap:anywhere}
+.board .paper{margin-top:20px}
+dialog{background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:18px;width:min(90%,510px);padding:26px}
+dialog::backdrop{background:#1c201f62;backdrop-filter:blur(3px)}
+
+dialog h2{margin:26px 0 10px}
+dialog .primary{margin-top:20px}
+.spacer{height:18px}.mono{font-family:Consolas,monospace}.end{margin-top:24px}
+@media(max-width:1060px){#root{grid-template-columns:168px 1fr}aside{padding:22px 9px}aside button{padding:10px;gap:8px}section{width:93%}.tile{padding:12px;gap:8px}.hub{width:93%}.paper .main{padding:21px}.layout{gap:20px}.item{padding:13px 6px;gap:8px}.file{padding:7px}}
+@media(max-width:910px){#root{display:block}aside{height:auto;position:static;flex-direction:row;align-items:center;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line)}aside .logo{margin:0 8px;font-size:20px}aside .logo svg{width:26px}aside .tag,.version{display:none}aside button{width:auto;font-size:13px;padding:7px}.sidebarFoot{padding:0;display:flex;margin:0 0 0 auto}header{padding:10px 4%;min-height:55px}.layout{grid-template-columns:1fr;max-width:645px}.lead{margin:6px 0 10px}.tiles{grid-template-columns:1fr}.compose>.between,.board .between,header{flex-wrap:wrap}.compose{padding:18px}.prompt{padding-bottom:18px}.board{width:95%}.diff{font-size:14px}.item .status{white-space:normal;max-width:105px}}
+@media(prefers-reduced-motion:no-preference){section{animation:enter .23s ease-out}@keyframes enter{from{transform:translateY(4px);opacity:.65}}}
+@media(max-height:780px){.title{margin:12px 0 18px}}
+
+</style>
+<div id="root"></div>
+<dialog id="details"></dialog>
+<script>
+const $=s=>document.querySelector(s);
+const icons={
+  agent:'M12 3C12 9 15 12 21 12C15 12 12 15 12 21C12 15 9 12 3 12C9 12 12 9 12 3ZM19 2v5m-2.5-2.5h5',
+  files:'M3 6h7l2 2h9v12H3ZM3 10h18',history:'M3 5v5h5M4 10a8.5 8.5 0 1 1 1.5 7M12 7v5l3 2',
+  doc:'M6 3h8l4.5 4.5V21H6ZM14 3v5h4M9 12h6m-6 4h5',sheet:'M3 4h18v16H3ZM3 9h18M3 14h18M10 9v11',
+  pic:'M3 4h18v16H3ZM4 17l5-6 4 4 3-3 5 5M16 8h.2',go:'M4 12h16m-6-6 6 6-6 6',check:'M4 12l5 5L20 6',
+  moon:'M20 15a9 9 0 0 1-11-12 9.2 9.2 0 1 0 11 12Z',sun:'M12 3V1m0 22v-2M3 12H1m22 0h-2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
+  reset:'M4 5v5h5M4 10a8.5 8.5 0 1 1 1.5 7',lock:'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+  pause:'M8 5v14M16 5v14',close:'M5 5l14 14M5 19 19 5',play:'M6 4l13 8-13 8Z',lang:'M3 5h12M9 2v3M5 8c2 4 4 6 7 7m0-10C10 11 7 14 3 16M12 21l5-12 5 12m-8-4h6'
+};
+const svg=(i,s=18)=>i?'<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[i]+'"/></svg>':'';
+const logo='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">  <rect x="1" y="1" width="62" height="62" rx="16" fill="#17181B"/>  <rect x="1.5" y="1.5" width="61" height="61" rx="15.5" stroke="#FFF" stroke-opacity=".16"/>  <g fill="#F6F7F3">    <path fill-rule="evenodd" d="M10 16H18V26L28 16H36L46 26V16H54V48H46V38L36 48H28L18 38V48H10Z M32 23L41 32L32 41L23 32Z"/>  </g></svg>';
+const blank=()=>({phase:'home',page:'work',mode:0,step:0,files:['pending','pending'],conflict:false,paused:false,en:false,dark:false});
+let S=blank();
+try{const restored=JSON.parse(sessionStorage.getItem('kok018-demo'));if(restored?.phase)S={...S,...restored}}catch{}
+const t=(z,e)=>S.en?e:z;
+const project=()=>t('湖畔放映会','Lakeside cinema');
+const names=()=>[t('入场通知.docx','Invitation.docx'),t('排期总表.xlsx','Schedule.xlsx'),t('活动海报.png','Poster.png')];
+const prompt=()=>[t('放映会从周六改到周日，帮我更新入场通知和排期表，海报先别动。','Move the screening from Saturday to Sunday. Update the invitation and schedule. Leave the poster alone.'),t('放映会要改到周日了，先帮我看看哪些文件需要调整，不要修改。','Check which files mention the Saturday screening. Keep all files unchanged.'),t('把入场通知里的周六改成周日，其他文件保留原样。','Change Saturday to Sunday in the invitation only.')][S.mode];
+const b=(id,label,icon='',cls='',extra='')=>'<button type="button" data-act="'+id+'" class="'+cls+'" '+extra+'>'+svg(icon)+label+'</button>';
+const fileIcon=i=>'<div class="file f'+i+'">'+svg(['doc','sheet','pic'][i],21)+'</div>';
+function state(i){
+  if(i===2||S.mode===2&&i===1||S.mode===1)return t('保持原样','Unchanged');
+  if(S.files[i]==='done')return t('已核对','Verified');
+  if(S.files[i]==='skip')return t('已跳过','Skipped');
+  if(S.files[i]==='undo')return t('已撤销','Undone');
+  if(S.phase==='review'&&i===S.step)return S.paused?t('已暂停','Paused'):S.conflict?t('待重读','Stale'):t('待确认','Review');
+  return t('待处理','Queued');
+}
+const locations=()=>[t('正文 · 第 2 段','Body · paragraph 2'),t('场次表 · C4','Shows · C4'),t('仅有读取记录','Previously read')];
+function fileRows(){
+  return names().map((name,i)=>{
+   const active=S.phase==='review'&&i===S.step;
+   const css=S.files[i]==='done'?'yes':active?'hot':'sub';
+   return b('file'+i,fileIcon(i)+'<span><b>'+name+'</b><small>'+locations()[i]+'</small></span><span class="status '+css+'">'+(S.phase==='home'?t('查看','Preview'):state(i))+'</span>','',active?'item selected':'item')
+  }).join('');
+}
+function home(){
+  return '<section class="hub"><h1 class="title">'+t('今天，想完成什么？','What shall we work on?')+'</h1>'+
+    '<div class="compose"><p class="prompt">'+prompt()+'</p><div class="between"><div class="picker">'+
+    [t('同步改期','Reschedule'),t('只查影响','Inspect only'),t('只改通知','Invitation only')].map((text,i)=>b('mode'+i,text,'','','aria-pressed="'+(i===S.mode)+'"')).join('')+
+    '</div>'+b('start',t('开始演示','Start demo'),'go','primary')+'</div></div>'+
+    '<div class="caption between"><h3>'+project()+'</h3><span class="sub">'+t('示例项目 · 已选 3 份文件','Sample project · 3 selected files')+'</span></div>'+
+    '<div class="tiles">'+names().map((name,i)=>b('file'+i,fileIcon(i)+'<span><b>'+name+'</b><small>'+[t('文档','Document'),t('工作簿','Workbook'),t('图片','Image')][i]+'</small></span>','','tile')).join('')+'</div></section>';
+}
+function panel(){
+  const i=S.step;
+  if(S.phase==='inspect')return '<div class="main"><span class="mini">01 / 01</span><h2>'+t('两处提到了周六','Two mentions of Saturday')+'</h2><p>'+t('通知第二段写着「周六 18:30 入场」，场次表 C4 记录了「周六」。海报曾被读取，暂时没有文字命中的依据。','The invitation and cell C4 refer to Saturday. The poster was read previously, with no confirmed match.')+'</p><div class="note">'+svg('lock')+t('只读检查结束，没有修改文件。','Read-only check complete. Nothing changed.')+'</div></div><div class="actions">'+b('finish',t('结束检查','Finish'))+b('both',t('继续修改两处','Review changes'),'go','primary')+'</div>';
+  if(S.paused)return '<div class="main"><h2>'+t('任务已暂停','Task paused')+'</h2><p>'+t('当前确认进度已在此标签页保留。','The review state is retained in this tab.')+'</p></div><div class="actions">'+b('resume',t('继续任务','Resume'),'play','primary')+'</div>';
+  const before=i?t('周六','Sat'):t('周六 18:30 入场，19:00 开映。','Saturday · Doors 18:30, film 19:00.');
+  const after=i?t('周日','Sun'):t('周日 18:30 入场，19:00 开映。','Sunday · Doors 18:30, film 19:00.');
+  return '<div class="cap between"><div class="row">'+fileIcon(i)+'<b>'+names()[i]+'</b></div><span class="mini">0'+(i+1)+' / 0'+(S.mode===2?1:2)+'</span></div><div class="main"><span class="sub">'+locations()[i]+'</span><h2>'+
+    (S.conflict?t('文件在外部发生了变化','The file changed externally'):i?t('调整放映日期','Update screening day'):t('调整入场日期','Update entry day'))+'</h2>'+
+    (S.conflict?'<p>'+t('已停用旧提案。重新读取后再确认，这一步不会写入。','The old proposal expired. Read the latest version before reviewing again.')+'</p>':
+    '<div class="diff old"><small>'+t('原文','Before')+'</small><s>'+before+'</s></div><div class="diff new"><small>'+t('改为','After')+'</small><b>'+after+'</b></div>')+
+    '<div class="note">'+svg('lock')+t('仅修改当前这一处，保留其他内容。','Only this change is in scope.')+'</div></div><div class="actions">'+
+    (S.conflict?b('reread',t('重新读取','Read again'),'reset','primary'):b('skip',t('跳过','Skip'),'','line')+b('approve',t('确认修改','Approve edit'),'check','primary'))+'</div>';
+}
+function task(){
+ const inspect=S.phase==='inspect';
+ return '<section class="layout"><div><div class="row tag"><span class="dot"></span>'+t('同一任务','Task')+' · K018</div><h2>'+project()+'</h2><p class="lead">'+prompt()+'</p>'+fileRows()+'</div><div><div class="paper">'+panel()+'</div><div class="plain">'+
+ (!inspect&&!S.paused?b('pause',t('暂停','Pause'),'pause')+(!S.conflict?b('conflict',t('模拟外部更改','Simulate a conflict'),'reset'):'')+(S.step===0&&S.mode===0?b('narrow',t('改口 · 只改通知','Switch to invitation only')):''):'')+
+ '</div></div></section>';
+}
+function board(){
+ const receipt=S.phase==='end'&&S.page==='work';
+ const count=S.files.filter(x=>x==='done').length;
+ const hist=S.page==='history';
+ let title=receipt?(S.mode===1?t('检查完毕，文件未改动','Checked. No edits.'):(S.files.includes('skip')?t('已跳过部分修改','Edits skipped'):S.files.includes('undo')?t('撤销后状态','After undo'):t('已核对全部修改','All edits verified'))):hist?t('任务记录','History'):project();
+ return '<section class="board"><h1>'+title+'</h1>'+
+   (hist?(S.phase==='home'?'<p>'+t('还没有任务记录。','No task history yet.')+'</p>':b('work',svg('history')+' K018 · '+project()+' · '+statusText(),'','line')):
+   '<p class="lead">'+(receipt?t('已修改并回读 '+count+' 份文件。其余文件保留原样。','Edited and verified '+count+' files. All other files remain unchanged.'):t('示例项目内的文件，点击查看当前内容。','Open a sample file to see its current contents.'))+'</p>'+fileRows())+
+   '<div class="plain end">'+(receipt?S.files.map((v,i)=>v==='done'?b('undo'+i,t('撤销','Undo')+' · '+names()[i],'reset','line'):'').join('')+b('reset',t('重新演示','Restart demo'),'go','primary'):b('work',t('返回工作台','Back to workspace'),'go','primary'))+'</div></section>';
+}
+function statusText(){
+  return S.phase==='home'?t('桌面交互原型','Desktop prototype'):S.phase==='end'?t('交付记录','Results'):S.phase==='inspect'?t('只读检查','Inspection'):S.paused?t('已暂停','Paused'):t('等待确认','Review pending');
+}
+function render(){
+ document.documentElement.lang=S.en?'en':'zh-CN';document.documentElement.classList.toggle('dark',S.dark);
+ const nav=(id,z,e,i)=>b(id,t(z,e),i,id===S.page?'active':'');
+ $('#root').innerHTML='<aside><div class="logo">'+logo+'kok</div>'+nav('work','工作台','Workspace','agent')+nav('files','项目文件','Project files','files')+nav('history','任务记录','History','history')+
+ (S.phase==='home'?'':'<div class="tag">'+t('当前任务','Current task')+'</div>'+b('work','<span class="dot"></span>'+project()))+
+ '<div class="sidebarFoot">'+b('theme',S.dark?t('浅色模式','Light mode'):t('深色模式','Dark mode'),S.dark?'sun':'moon')+b('lang',t('English','中文'),'lang')+'<div class="version">kok / 0.18.0</div></div></aside>'+
+ '<main><header><span class="row sub"><span class="dot"></span>'+statusText()+'</span><div class="tools"><span class="tag">'+t('模拟数据 · 不写入文件','Sample data · No file writes')+'</span>'+b('reset',t('重置','Reset'),'reset')+'</div></header>'+
+ (S.page!=='work'||S.phase==='end'?board():S.phase==='home'?home():task())+'</main>';
+ try{sessionStorage.setItem('kok018-demo',JSON.stringify(S))}catch{}
+
+}
+function preview(i){
+ const done=S.files[i]==='done',day=done?t('周日','Sunday'):t('周六','Saturday');
+ const d=$('#details');
+ d.innerHTML='<div class="between"><b>'+names()[i]+'</b>'+b('close','','close','','aria-label="'+t('关闭','Close')+'"')+'</div>'+
+ '<h2>'+project()+'</h2><p>'+
+ [day+t(' 18:30 入场，19:00 开映。',' · Doors 18:30, film 19:00.'),t('场次表 · C4 — ','Shows · C4 — ')+day,t('湖畔草坪 · 自由入场','Lakeside lawn · Free entry')][i]+'</p><div class="note">'+t('当前示例内容','Current sample')+' · '+(S.phase==='home'?t('原版','Original'):state(i))+'</div>'+b('close',t('返回','Back'),'','primary');
+ d.showModal();
+}
+function advance(action){
+ S.files[S.step]=action;
+ if(S.step===0&&S.mode===0)S.step=1;else S.phase='end';
+}
+document.addEventListener('click',e=>{
+ const btn=e.target.closest('button[data-act]');if(!btn)return;const id=btn.dataset.act;
+ if(id==='close')return $('#details').close();
+ if(id.startsWith('file')&&id!=='files')return preview(Number(id.slice(-1)));
+ if(['work','files','history'].includes(id))S.page=id;
+ else if(id==='lang')S.en=!S.en;
+ else if(id==='theme')S.dark=!S.dark;
+ else if(id.startsWith('mode'))S.mode=Number(id.slice(-1));
+ else if(id==='start')S.phase=S.mode===1?'inspect':'review';
+ else if(id==='both'){S.phase='review';S.mode=0}
+ else if(id==='finish')S.phase='end';
+ else if(id==='conflict')S.conflict=true;
+ else if(id==='reread')S.conflict=false;
+ else if(id==='pause')S.paused=true;
+ else if(id==='resume')S.paused=false;
+ else if(id==='narrow')S.mode=2;
+ else if(id==='approve')advance('done');
+ else if(id==='skip')advance('skip');
+ else if(id.startsWith('undo'))S.files[Number(id.slice(-1))]='undo';
+ else if(id==='reset')S={...blank(),dark:S.dark,en:S.en};
+ render();
+ const next=document.querySelector('[data-act="'+id+'"]')||$('main .primary');
+ if(next&&e.detail===0)next.focus();
+});
+render();
+</script>
+</html>

@@ -43,11 +43,9 @@ namespace kok {
   static bool PortableRelative(string value){return !String.IsNullOrWhiteSpace(value)&&value.Length<=4000&&!Path.IsPathRooted(value)&&!value.Contains(":")&&!value.Contains("\\")&&value.Split('/').All(p=>p!=""&&p!="."&&p!="..");}
   static PortableLibrary ReadPortable(ZipArchive zip){
    if(zip.Entries.Count>100000||zip.Entries.Select(e=>e.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=zip.Entries.Count)throw new InvalidDataException("Archive contains too many or duplicate entries.");var manifest=zip.GetEntry("manifest.json");if(manifest==null||manifest.Length>64*1024*1024)throw new InvalidDataException("Not a supported kok portable library.");PortableLibrary data;using(var reader=new StreamReader(manifest.Open(),Encoding.UTF8))data=Json.Deserialize<PortableLibrary>(reader.ReadToEnd());
-   if(data==null||data.format!="kok.portable"||(data.version!=1&&data.version!=2)||data.items==null||data.items.Count>10000||data.items.Any(e=>e==null||data.version==2&&!PortableRelative(e.path)||!AgentJournal.ValidId(e.id)||String.IsNullOrWhiteSpace(e.name)||e.name.Length>300||e.ext==null||!System.Text.RegularExpressions.Regex.IsMatch(e.ext,"^[A-Za-z0-9]{1,12}$")||!new[]{"video","music","photo","document","book"}.Contains(e.kind))||data.items.Select(e=>e.id).Distinct().Count()!=data.items.Count||data.files==null||data.files.Count>data.items.Count||data.files.Any(f=>f==null||!data.items.Any(e=>e.id==f.itemId)||f.file!="sources/"+f.itemId+"."+data.items.First(e=>e.id==f.itemId).ext.ToLowerInvariant()||f.sha256==null||!System.Text.RegularExpressions.Regex.IsMatch(f.sha256,"^[a-f0-9]{64}$")||f.size<0||f.size>2L*1024*1024*1024)||data.files.Select(f=>f.itemId).Distinct().Count()!=data.files.Count||data.files.Sum(f=>f.size)>8L*1024*1024*1024||data.workspace==null||data.workspace.clips==null||data.workspace.spaces==null||data.workspace.queries==null||data.workspace.recipes==null||data.collections==null)throw new InvalidDataException("Invalid portable library manifest.");
-   var names=new HashSet<string>(data.collections);
-   var logoNames=new HashSet<string>();
-   if(data.collectionLogos==null||data.collectionLogos.Any(logo=>!CollectionLogo.Valid(logo)||!names.Contains(logo.name)||!logoNames.Add(logo.name)))
-    throw new InvalidDataException("Invalid collection logos in portable library.");
+   bool logosValid=data?.collectionLogos!=null&&data.collectionLogos.All(CollectionLogo.Valid);
+   var check=AgentResearchKernel.RunLocal<Dictionary<string,object>>("portable_validate_manifest",new{data,logosValid},32000000);
+   if(!AgentTaskState.Get<bool>(check,"ok"))throw new InvalidDataException(ModuleContext.Text(check,"error"));
    return data;
   }
   public object PreviewKnowledgeRestore(string archive){EnsureNormalContent();using(var zip=ZipFile.OpenRead(archive)){var data=ReadPortable(zip);return new{items=data.items.Count,files=data.files.Count,clips=data.workspace.clips.Count,spaces=data.workspace.spaces.Count,externalReferences=data.items.Count-data.files.Count,created=data.created,producer=data.producer};}}
@@ -83,10 +81,7 @@ namespace kok {
   }
   public Entry CaptureSource(CaptureRequest request){return CapturePrepared(PrepareCapture(request,CancellationToken.None));}
   static string CaptureTitle(string name){
-   string title=String.IsNullOrWhiteSpace(name)?"Capture "+DateTime.Now.ToString("yyyy-MM-dd HHmmss"):name.Trim();
-   title=String.Concat(title.Select(ch=>Path.GetInvalidFileNameChars().Contains(ch)?'_':ch)).Trim().TrimEnd('.');
-   if(title.Length>100)title=title.Substring(0,100);
-   return title==""||System.Text.RegularExpressions.Regex.IsMatch(title,@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase)?"Capture "+title:title;
+   return ModuleContext.Text(AgentResearchKernel.RunLocal<Dictionary<string,object>>("capture_sanitize_title",new{name,fallbackTimestamp=DateTime.Now.ToString("yyyy-MM-dd HHmmss")}),"title");
   }
   internal Entry CapturePrepared(PreparedCapture ready){
    EnsureNormalContent();var request=ready.request;string fingerprint=ready.fingerprint;

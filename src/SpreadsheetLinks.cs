@@ -7,28 +7,14 @@ using System.Threading.Tasks;
 
 namespace kok {
     internal static class SpreadsheetLinkActions {
-        internal static object ChartSchema() {
-            return CapabilitySchema.Obj(ChartFields(), new[] { "id", "sheet", "range", "type" });
-        }
-
-        static Dictionary<string, object> ChartFields() {
-            return AgentRules.Props("id", AgentRules.Id, "sheet", AgentRules.Str("Worksheet name", 31),
-                "range", AgentRules.Str("Range including row of headers and first column of labels, e.g. A1:C6", 22),
-                "type", AgentRules.Str("Editable native chart", 6, new[] { "column", "line", "pie" }));
-        }
+        internal static object ChartSchema() { return ActionSchemas.ChartSchema(); }
 
         internal static ActionSpec[] Actions() {
-            var id = CapabilitySchema.Obj(CapabilitySchema.Fields("id", AgentRules.Id), new[] { "id" });
-            var refresh = CapabilitySchema.Obj(CapabilitySchema.Fields("id", AgentRules.Id, "signature", CapabilitySchema.Str(80)),
-                new[] { "id", "signature" });
-            var chart = ChartFields();
-            chart["signature"] = CapabilitySchema.Str(71);
-            chart["title"] = CapabilitySchema.Str(100);
             return new[] {
                 ModuleDefinitions.Action("spreadsheetLinks", Need.NormalLibrary, false, async (context, args) =>
-                    await Task.Run(() => context.Library.ListSpreadsheetLinks(ModuleContext.Text(args, "id"))), id),
+                    await Task.Run(() => context.Library.ListSpreadsheetLinks(ModuleContext.Text(args, "id"))), ActionSchemas.For("spreadsheetLinks")),
                 ModuleDefinitions.Action("spreadsheetRefreshPreview", Need.NormalLibrary, false, async (context, args) =>
-                    await Task.Run(() => context.Library.PreviewSpreadsheetLinks(ModuleContext.Text(args, "id"), context.Token)), id),
+                    await Task.Run(() => context.Library.PreviewSpreadsheetLinks(ModuleContext.Text(args, "id"), context.Token)), ActionSchemas.For("spreadsheetRefreshPreview")),
                 ModuleDefinitions.Action("spreadsheetRefreshApply", Need.NormalLibrary, true, async (context, args) => {
                     using (context.BeginWrite()) {
                         var operation = await Task.Run(() => context.Library.RefreshSpreadsheetLinks(ModuleContext.Text(args, "id"),
@@ -37,14 +23,14 @@ namespace kok {
                         context.Notify("libraryChanged", null);
                         return operation;
                     }
-                }, refresh),
+                }, ActionSchemas.For("spreadsheetRefreshApply")),
                 ModuleDefinitions.Action("spreadsheetCreateChart", Need.NormalLibrary, true, async (context, args) => {
                     using (context.BeginWrite()) {
                         var deck = await Task.Run(() => context.Library.CreateSpreadsheetChart(args, context.Token));
                         context.Notify("libraryChanged", null);
                         return deck;
                     }
-                }, CapabilitySchema.Obj(chart, new[] { "id", "sheet", "range", "type", "signature", "title" }))
+                }, ActionSchemas.For("spreadsheetCreateChart"))
             };
         }
     }
@@ -64,9 +50,9 @@ namespace kok {
             public SpreadsheetArtifactManifest manifest;
         }
         sealed class LinkChange {
-            public string artifactId, name, sheet, range, before, after, kind;
-            public string nextSheet, nextRange;
-            public bool changed;
+            public string artifactId = "", name = "", sheet = "", range = "", before = "", after = "", kind = "";
+            public string nextSheet = "", nextRange = "";
+            public bool changed = false;
         }
         sealed class LinkedUpdate {
             public Entry item;
@@ -80,13 +66,15 @@ namespace kok {
             public Dictionary<string, SpreadsheetDependency> resolved;
         }
 
-        static SpreadsheetDependency ChartBinding(Dictionary<string, object> args) {
-            return new SpreadsheetDependency {
-                id = Guid.NewGuid().ToString("N"), sourceItemId = ModuleContext.Text(args, "id"),
-                chartType = ModuleContext.Text(args, "type"), anchor = new SpreadsheetAnchor {
-                    sheet = ModuleContext.Text(args, "sheet"), range = ModuleContext.Text(args, "range").ToUpperInvariant()
-                }
-            };
+        static string BindingSignature(IEnumerable<SpreadsheetDependency> bindings) {
+            return StudyHash(bindings.Select(row => new { row.sourceItemId, row.sourceHash, row.anchor, row.text, row.chart }).ToArray());
+        }
+
+        void RequireCurrentBindings(IEnumerable<SpreadsheetDependency> bindings) {
+            foreach (var group in bindings.GroupBy(row => row.sourceItemId)) {
+                if (DocumentHash(SpreadsheetSource(group.Key).path) != group.First().sourceHash)
+                    throw new AgentConflictException(SpreadsheetTools.SourceChanged);
+            }
         }
 
         void ResolveSpreadsheetBindings(List<SpreadsheetDependency> bindings, Func<string, bool> allowed, CancellationToken token,
@@ -119,32 +107,17 @@ namespace kok {
             return Convert.FromBase64String(ModuleContext.Text(result, "base64"));
         }
 
-        static string BoundValue(SpreadsheetDependency row) {
-            if (row.chart == null) return row.text;
-            var data = row.chart;
-            return String.Join("\n", data.labels.Select((label, i) => label + "  " + String.Join(" · ",
-                data.series.Select(series => series.name + " = " + series.values[i].ToString("G", System.Globalization.CultureInfo.InvariantCulture)))));
-        }
-
-        static string BindingSignature(IEnumerable<SpreadsheetDependency> bindings) {
-            return StudyHash(bindings.Select(row => new { row.sourceItemId, row.sourceHash, row.anchor, row.text, row.chart }).ToArray());
-        }
-
-        void RequireCurrentBindings(IEnumerable<SpreadsheetDependency> bindings) {
-            foreach (var group in bindings.GroupBy(row => row.sourceItemId)) {
-                if (DocumentHash(SpreadsheetSource(group.Key).path) != group.First().sourceHash)
-                    throw new AgentConflictException(SpreadsheetTools.SourceChanged);
-            }
-        }
-
         static Dictionary<int, SpreadsheetDependency> SlideCharts(Dictionary<string, object> args) {
+            var reply = AgentResearchKernel.RunLocal<Dictionary<string, object>>("spreadsheet_slide_charts", new { slides = args.ContainsKey("slides") ? args["slides"] : null });
+            if (!AgentTaskState.Get<bool>(reply, "ok")) throw new FormatException(ModuleContext.Text(reply, "error"));
             var result = new Dictionary<int, SpreadsheetDependency>();
-            var slides = AgentTaskState.Get<List<Dictionary<string, object>>>(args, "slides");
-            for (int i = 0; i < slides.Count; i++) {
-                var chart = AgentTaskState.Get<Dictionary<string, object>>(slides[i], "sheet_chart");
-                if (chart != null) result.Add(i + 1, ChartBinding(chart));
+            foreach (var row in AgentTaskState.Get<List<Dictionary<string, object>>>(reply, "charts") ?? new List<Dictionary<string, object>>()) {
+                result.Add(AgentTaskState.Get<int>(row, "slideIndex"), new SpreadsheetDependency {
+                    id = Guid.NewGuid().ToString("N"), sourceItemId = ModuleContext.Text(row, "sourceItemId"),
+                    chartType = ModuleContext.Text(row, "chartType"),
+                    anchor = new SpreadsheetAnchor { sheet = ModuleContext.Text(row, "sheet"), range = ModuleContext.Text(row, "range") }
+                });
             }
-            if (result.Count > 6) throw new FormatException("Link up to six charts per presentation.");
             return result;
         }
 
@@ -167,9 +140,8 @@ namespace kok {
                 var output = BuildLinkedCreation(call.tool, call.args, state.InScope, CancellationToken.None);
                 if (output == null) return;
                 call.bindingSignature = BindingSignature(output.manifest.dependencies);
-                string summary = String.Join("\n", output.manifest.dependencies.Select(row =>
-                    SpreadsheetSource(row.sourceItemId).name + " · " + row.anchor.sheet + "!" + row.anchor.range + "\n" + BoundValue(row)));
-                call.afterText = summary.Length <= 18000 ? summary : summary.Substring(0, 17999) + "…";
+                var rows = output.manifest.dependencies.Select(row => new { sourceName = SpreadsheetSource(row.sourceItemId).name, row.anchor.sheet, row.anchor.range, row.text, row.chart }).ToArray();
+                call.afterText = ModuleContext.Text(AgentResearchKernel.RunLocal<Dictionary<string, object>>("spreadsheet_link_after_text", new { rows }), "text");
                 foreach (var stamp in AgentSourceStamps(output.manifest.dependencies.Select(row => row.sourceItemId))) call.sources[stamp.Key] = stamp.Value;
             } catch (InvalidDataException error) {
                 throw new FormatException(error.Message, error);
@@ -275,13 +247,12 @@ namespace kok {
                 if (strictAnchors && link.hash != hash) throw SpreadsheetArtifactXml.Changed();
                 SpreadsheetArtifactXml.Refresh(before, item.ext == "DOCX", id, plan.resolved, null);
                 plan.targets.Add(new LinkedUpdate { item = item, before = before, hash = hash });
-                foreach (var old in link.manifest.dependencies.Where(row => row.sourceItemId == id)) {
-                    var current = plan.resolved[old.id];
-                    string previous = BoundValue(old), next = BoundValue(current);
-                    plan.changes.Add(new LinkChange { artifactId = item.id, name = item.name, sheet = old.anchor.sheet, range = old.anchor.range,
-                        nextSheet = current.anchor.sheet, nextRange = current.anchor.range,
-                        before = previous, after = next, changed = previous != next, kind = old.chart == null ? "cell" : old.chart.type });
-                }
+                var diffReply = AgentResearchKernel.RunLocal<Dictionary<string, object>>("spreadsheet_link_changes", new {
+                    artifactId = item.id, artifactName = item.name,
+                    oldDependencies = link.manifest.dependencies.Where(row => row.sourceItemId == id).ToArray(),
+                    resolvedById = plan.resolved
+                });
+                plan.changes.AddRange(AgentTaskState.Get<List<LinkChange>>(diffReply, "changes") ?? new List<LinkChange>());
             }
             plan.signature = StudyHash(new { id, nextSourceId, sourceHash, targets = plan.targets.Select(target => new { target.item.id, target.hash }),
                 values = BindingSignature(resolved) });

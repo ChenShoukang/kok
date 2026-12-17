@@ -3,6 +3,10 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Threading;
 using System.Collections.Generic;
 using kok;
@@ -38,6 +42,62 @@ static class OsSandboxTests {
   spec = OsSandbox.WriteSpec(Path.Combine(root, "missing.exe"), new string[0], workspace);
   var invalid = RunHelper(spec);
   check(invalid.exit != 0 && invalid.stderr.Contains("sandbox"), "the sandbox helper rejects invalid executables without running anything");
+  // GrantRuntimeFile must only grant ALL APPLICATION PACKAGES (S-1-15-2-1), never a specific package SID.
+  string runtimeProbe = Path.Combine(root, "runtime-probe.dat");
+  File.WriteAllText(runtimeProbe, "probe");
+  OsSandbox.GrantRuntimeFile(runtimeProbe, readOnly: true);
+  OsSandbox.GrantRuntimeFile(runtimeProbe, readOnly: true);
+  var rules = File.GetAccessControl(runtimeProbe).GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
+  bool hasAllPackages = rules.Any(r => r.IdentityReference.Value == OsSandbox.AllApplicationPackagesSid && r.AccessControlType == AccessControlType.Allow && (r.FileSystemRights & FileSystemRights.Read) == FileSystemRights.Read);
+  bool hasSpecificPackageSid = rules.Any(r => r.IdentityReference.Value.StartsWith("S-1-15-2-", StringComparison.OrdinalIgnoreCase) && r.IdentityReference.Value != OsSandbox.AllApplicationPackagesSid);
+  check(hasAllPackages && !hasSpecificPackageSid, "GrantRuntimeFile adds ALL APPLICATION PACKAGES read access without adding a specific AppContainer package SID");
+  // Network isolation + abnormal termination cleanup using the bundled Node runtime.
+  string nodeExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime", "research", "node.exe");
+  if (File.Exists(nodeExe)) {
+   OsSandbox.GrantRuntimeFile(nodeExe, readOnly: false);
+   var listener = new TcpListener(IPAddress.Loopback, 0);
+   listener.Start();
+   int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+   bool accepted = false;
+   var acceptTask = listener.AcceptTcpClientAsync().ContinueWith(t => { if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) { accepted = true; t.Result.Dispose(); } });
+   try {
+    string netScript = Path.Combine(workspace, "net-probe.mjs");
+    File.WriteAllText(netScript, "import net from 'node:net';const s=net.connect({host:'127.0.0.1',port:" + port + "});s.on('connect',()=>{console.log('CONNECTED');process.exit(0);});s.on('error',e=>{console.log('BLOCKED:'+e.code);process.exit(2);});setTimeout(()=>process.exit(3),3000);\n");
+    string netSpec = OsSandbox.WriteSpec(nodeExe, new[] { "--preserve-symlinks-main", "--preserve-symlinks", netScript }, workspace);
+    var netResult = RunHelper(netSpec);
+    check(netResult.exit != 0 && !accepted && netResult.stdout.Contains("BLOCKED:"), "AppContainer sandbox blocks loopback TCP connections (no network capabilities)");
+   } finally { listener.Stop(); }
+   // Forced termination must leave no spec file and terminate the sandboxed child process via JobObject.
+   string marker = Path.Combine(workspace, "child-pid.txt");
+   string sleepScript = Path.Combine(workspace, "sleep-probe.mjs");
+   File.WriteAllText(sleepScript, "import fs from 'node:fs';fs.writeFileSync(" + Library.Json.Serialize(marker) + ",String(process.pid));setTimeout(()=>{},30000);\n");
+   string killSpec = OsSandbox.WriteSpec(nodeExe, new[] { "--preserve-symlinks-main", "--preserve-symlinks", sleepScript }, workspace);
+   int childPid = 0;
+   bool specDeletedWhileRunning = false;
+   using (var group = new DownloadProcessGroup())
+   using (var proc = new Process { StartInfo = OsSandbox.HelperStart(killSpec) }) {
+    proc.StartInfo.RedirectStandardInput = true;
+    proc.Start();
+    group.Attach(proc);
+    proc.StandardInput.Close();
+    var deadline = DateTime.UtcNow.AddSeconds(10);
+    while (DateTime.UtcNow < deadline && !File.Exists(marker)) Thread.Sleep(50);
+    if (File.Exists(marker)) Int32.TryParse(File.ReadAllText(marker).Trim(), out childPid);
+    specDeletedWhileRunning = !File.Exists(killSpec);
+    group.Stop();
+    proc.WaitForExit(5000);
+   }
+   bool childGone = childPid > 0;
+   if (childPid > 0) {
+    var deadline = DateTime.UtcNow.AddSeconds(5);
+    while (DateTime.UtcNow < deadline) {
+     try { using (var p = Process.GetProcessById(childPid)) { if (p.HasExited) break; } } catch (ArgumentException) { break; }
+     Thread.Sleep(50);
+    }
+    try { using (var p = Process.GetProcessById(childPid)) { childGone = p.HasExited; } } catch (ArgumentException) { childGone = true; }
+   }
+   check(specDeletedWhileRunning && !File.Exists(killSpec) && childGone, "forced termination of a sandboxed job leaves no temporary spec file and terminates the sandboxed child process");
+  }
   var library = new Library(Path.Combine(root, "library")); library.SetAppMode("smart", true);
   library.SaveAgentExecution(true, workspace, true);
   check(library.AgentExecutionEnabled && library.AgentSandboxEnabled && library.AgentExecutionRoot == workspace, "the execution sandbox setting is persisted with the workspace configuration");

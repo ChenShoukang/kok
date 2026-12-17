@@ -8,8 +8,18 @@ namespace kok {
             if(o==null)return new List<string>();
             IEnumerable<string> names;
             if(o.businessVersion>=1)names=AgentBusinessCore.Plan(o,adjustments).tools;
-            else if((!o.allowedToolsAuto&&o.allowedTools!=null)||library==null)
-                names=o.allowedTools??new List<string>();
+            else if(!o.allowedToolsAuto&&o.allowedTools!=null)names=o.allowedTools;
+            else if(library==null){
+                // Project the derived deliverables for legacy journals. The live host
+                // always plans again with the actual library and module policy.
+                var replay=new List<string>(o.allowedTools??Enumerable.Empty<string>());
+                if(o.allowedToolsAuto&&o.delivery!=null){
+                    replay.RemoveAll(name=>name=="create_document"||name=="create_presentation"||name=="copy_presentation");
+                    if(o.delivery.requiresDocumentArtifact)replay.Add("create_document");
+                    if(o.delivery.requiresPresentationArtifact)replay.AddRange(new[]{"create_presentation","copy_presentation"});
+                }
+                names=replay;
+            }
             else {
                 if(o.businessEnvironment==null)o.businessEnvironment=AgentBusinessCore.EnvironmentFor(o,library);
                 names=AgentBusinessCore.Plan(o,adjustments).tools;

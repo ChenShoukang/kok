@@ -16,7 +16,7 @@ $nativeRoot = if ($Executable) { Join-Path (Split-Path -Parent $electronExe) 're
 $bridgeExe = Join-Path $nativeRoot 'kok-agent.exe'
 if (-not (Test-Path -LiteralPath $bridgeExe)) { throw "C# bridge binary missing: $bridgeExe. Run build.ps1 first." }
 
-$auditRoot = if ($AuditDirectory) { [IO.Path]::GetFullPath($AuditDirectory) } else { Join-Path $projectRoot ('test-output\electron-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) }
+$auditRoot = if ($AuditDirectory) { [IO.Path]::GetFullPath($AuditDirectory) } else { Join-Path $projectRoot ('.tmp\electron-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) }
 New-Item -ItemType Directory -Path $auditRoot -Force | Out-Null
 
 foreach ($suite in $Suites) {
@@ -54,7 +54,7 @@ foreach ($suite in $Suites) {
         [IO.File]::WriteAllText((Join-Path $profile 'downloads.json'), (@{ffmpegFolder=$mediaFolder} | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
     }
 
-    $stages = if ($suite -in @('agent-legacy-project','agent-personal')) { @('pause','resume') } else { @('run') }
+    $stages = if ($suite -in @('agent-legacy-project','agent-personal','project-paired-revision')) { @('pause','resume') } else { @('run') }
     foreach ($stage in $stages) {
         $previousCdpEndpoint = $env:KOK_TEST_CDP_ENDPOINT
         $previousFixtureRuntime = $env:KOK_TEST_RUNTIME

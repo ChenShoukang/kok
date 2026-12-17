@@ -18,6 +18,7 @@ const call = z.object({
 const grant = z.object({ id: text, tool: text, ids: z.array(text), steering: z.number().int(), remaining: z.number().int() });
 const review = z.object({
   approvalPolicy: text, project: z.boolean(), planned: z.boolean().default(false), child: z.boolean(), foreground: z.boolean(),
+  pairedRevision: z.boolean().optional(), correctionQueued: z.boolean().optional(),
   steering: z.number().int(), grants: z.array(grant).max(1024),
 });
 const readiness = z.object({
@@ -104,6 +105,9 @@ function approval(command: Extract<Input, { operation: 'approval' }>) {
     return automatic ? { action: 'wait' } : fail('state', '请先继续任务并重新确认操作。');
   }
   if (review.approvalPolicy === 'read_only') return fail('approval', '只读任务不允许执行修改。');
+  // Between input.queued and task.adjusted an old click can still arrive from the renderer.
+  if (review.pairedRevision && review.correctionQueued)
+    return automatic ? { action: 'wait' } : fail('state', '用户要求已更新，请使用当前版本。');
   if (!command.approve) return { action: 'reject' };
   if (call.steering !== review.steering) {
     return automatic ? { action: 'wait' } : fail('state', '用户要求已更新，请使用当前版本。');
@@ -154,6 +158,9 @@ function next(command: Extract<Input, { operation: 'next' }>) {
       command.requests < command.requestLimit && !command.steer) return { action: 'retry_read', id: failure.id };
   if (failure) return fail(failure.errorKind ?? '', failure.error ?? '', true);
   const pending = calls.filter(call => call.status === 'pending');
+  // For a paired revision, a correction must take effect before an outstanding approval.
+  // Never interrupt an applied write, its read-back, or an uncertain operation above.
+  if (review.pairedRevision && command.steer) return { action: 'steer', id: command.steer };
   if (pending.length) {
     const automatic = pending.find(call => call.steering === review.steering && matchingGrant(review, call));
     return automatic ? { action: 'approve', id: automatic.id } : { action: 'wait', waitingForUser: true };

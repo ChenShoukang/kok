@@ -51,17 +51,16 @@ namespace kok {
             }catch{if(String.IsNullOrEmpty(entry.audio.title))entry.audio.title=entry.name;if(!preserve)entry.audio.source="unavailable";return false;}
         }
         public void UpdateAudio(Entry entry,Dictionary<string,object> args){
+            var v=AgentBusinessCore.Invoke<Dictionary<string,object>>("music_validate_update",new{args=args??new Dictionary<string,object>()});
+            if(!AgentTaskState.Get<bool>(v,"ok"))throw new InvalidDataException(ModuleContext.Text(v,"error"));
+            var parsed=AgentTaskState.Get<AudioDetails>(v,"audio");
             lock(gate){
-                var audio=entry.audio??new AudioDetails();string category=GetMusicString(args,"category",30);
-                if(!new[]{"music","recording","podcast","effect","other"}.Contains(category))throw new InvalidDataException("请选择有效的音频类型。");
-                audio.title=GetMusicString(args,"title",200);audio.albumArtist=GetMusicString(args,"albumArtist",200);audio.genre=GetMusicString(args,"genre",200);audio.category=category;audio.manual=true;audio.source=String.Equals(GetMusicString(args,"source",30),"musicbrainz",StringComparison.Ordinal)?"musicbrainz":"manual";
-                audio.recordingId=MusicId(GetMusicString(args,"recordingId",36));audio.releaseId=MusicId(GetMusicString(args,"releaseId",36));
-                int year=args.ContainsKey("year")?Convert.ToInt32(args["year"]):0,track=args.ContainsKey("track")?Convert.ToInt32(args["track"]):0;if(year<0||year>9999||track<0||track>9999)throw new InvalidDataException("年份或曲目编号无效。");audio.year=year;audio.track=track;
-                entry.artist=GetMusicString(args,"artist",200);entry.album=GetMusicString(args,"album",200);entry.audio=audio;Save();
+                var audio=entry.audio??new AudioDetails();
+                audio.title=parsed.title;audio.albumArtist=parsed.albumArtist;audio.genre=parsed.genre;audio.category=parsed.category;audio.manual=true;audio.source=parsed.source;
+                audio.recordingId=parsed.recordingId;audio.releaseId=parsed.releaseId;audio.year=parsed.year;audio.track=parsed.track;
+                entry.artist=ModuleContext.Text(v,"artist");entry.album=ModuleContext.Text(v,"album");entry.audio=audio;Save();
             }
         }
-        static string GetMusicString(Dictionary<string,object> args,string name,int length){return Limit(args.ContainsKey(name)?Convert.ToString(args[name]):"",length);}
-        static string MusicId(string value){Guid id;return Guid.TryParse(value,out id)?id.ToString():"";}
     }
     public sealed class MusicDirectory {
         static readonly SemaphoreSlim throttle=new SemaphoreSlim(1,1);static DateTime lastRequest=DateTime.MinValue;
@@ -84,14 +83,8 @@ namespace kok {
             }catch(HttpRequestException error){throw new InvalidDataException("无法连接音乐目录，请检查网络。",error);}finally{throttle.Release();}
         }
         public static List<MusicMatch> Parse(string json){
-            var root=(Dictionary<string,object>)Library.Json.DeserializeObject(json);var result=new List<MusicMatch>();object raw;if(!root.TryGetValue("recordings",out raw))return result;
-            foreach(Dictionary<string,object> row in ((object[])raw).Take(6)){
-                Func<Dictionary<string,object>,string,string> get=(r,k)=>r.ContainsKey(k)?Convert.ToString(r[k]):"";string artist="";
-                object credit;if(row.TryGetValue("artist-credit",out credit))artist=String.Concat(((object[])credit).OfType<Dictionary<string,object>>().Select(c=>get(c,"name")+get(c,"joinphrase")));
-                object releases;var albums=row.TryGetValue("releases",out releases)?((object[])releases).OfType<Dictionary<string,object>>().Take(2).ToList():new List<Dictionary<string,object>>();if(albums.Count==0)albums.Add(new Dictionary<string,object>());
-                int score;Int32.TryParse(get(row,"score"),out score);double duration;Double.TryParse(get(row,"length"),out duration);
-                foreach(var album in albums)result.Add(new MusicMatch{title=get(row,"title"),artist=artist,album=get(album,"title"),date=get(album,"date"),recordingId=get(row,"id"),releaseId=get(album,"id"),score=score,duration=duration/1000});
-            }return result.Take(10).ToList();
+            var r=AgentBusinessCore.Invoke<Dictionary<string,object>>("music_parse_brainz",new{json=json??""});
+            return AgentTaskState.Get<List<MusicMatch>>(r,"matches")??new List<MusicMatch>();
         }
     }
     public partial class MainWindow {

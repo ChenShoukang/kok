@@ -38,17 +38,15 @@ namespace kok {
         internal bool VisionEnabled { get { lock(gate) return config.vision; } }
         internal string SearchEndpoint { get { lock(gate) return config.searchEndpoint ?? ""; } }
         internal static string ValidateSearchEndpoint(string value){
-            value=(value??"").Trim();if(value.Length==0)return "";
-            if(value.Length>1000||value.Any(Char.IsControl))throw new InvalidDataException("搜索服务地址无效。");
-            string probe=value.Replace("{query}","kok");Uri uri;
-            if(!Uri.TryCreate(probe,UriKind.Absolute,out uri)||!String.IsNullOrEmpty(uri.UserInfo)||!(uri.Scheme=="https"||(uri.Scheme=="http"&&uri.IsLoopback)))throw new InvalidDataException("搜索服务需要 HTTPS；本机服务可使用 http://localhost 或 127.0.0.1。");
-            return value;
+            var reply=AgentResearchKernel.RunLocal<Dictionary<string,object>>("translation_endpoint",new{mode="search",value});
+            if(!AgentTaskState.Get<bool>(reply,"ok"))throw new InvalidDataException(ModuleContext.Text(reply,"error"));
+            return ModuleContext.Text(reply,"url");
         }
         static string Value(Dictionary<string,object> values,string key,string fallback) { return values.ContainsKey(key)?Convert.ToString(values[key]):fallback; }
         public static Uri Endpoint(string value) {
-            Uri uri;if(!Uri.TryCreate((value??"").Trim(),UriKind.Absolute,out uri)||!String.IsNullOrEmpty(uri.UserInfo)||!String.IsNullOrEmpty(uri.Query)||!String.IsNullOrEmpty(uri.Fragment)||!(uri.Scheme=="https"||(uri.Scheme=="http"&&uri.IsLoopback)))throw new InvalidDataException("请输入 HTTPS 接口地址；本机服务可使用 http://localhost 或 127.0.0.1。");
-            string path=uri.AbsoluteUri.TrimEnd('/');if(!uri.AbsolutePath.TrimEnd('/').EndsWith("/chat/completions",StringComparison.OrdinalIgnoreCase))path+="/chat/completions";
-            return new Uri(path);
+            var reply=AgentResearchKernel.RunLocal<Dictionary<string,object>>("translation_endpoint",new{mode="chat",value});
+            if(!AgentTaskState.Get<bool>(reply,"ok"))throw new InvalidDataException(ModuleContext.Text(reply,"error"));
+            return new Uri(ModuleContext.Text(reply,"url"));
         }
         public object SaveConfig(Dictionary<string,object> values) {
             lock(gate) {
@@ -70,9 +68,7 @@ namespace kok {
             catch(CryptographicException){throw new InvalidDataException("此密钥无法在当前 Windows 账户解密，请在 AI 翻译设置中重新填写。");}
         }
         public static List<string> SplitText(string text) {
-            var parts=new List<string>();text=(text??"").Replace("\r\n","\n");
-            for(int offset=0;offset<text.Length;){int length=Math.Min(1800,text.Length-offset);if(offset+length<text.Length){int edge=text.LastIndexOf('\n',offset+length-1,length);if(edge>offset+length/3)length=edge-offset+1;if(Char.IsHighSurrogate(text[offset+length-1]))length--; }parts.Add(text.Substring(offset,length));offset+=length;}
-            return parts;
+            return AgentTaskState.Get<List<string>>(AgentResearchKernel.RunLocal<Dictionary<string,object>>("translation_split",new{text},16000000),"parts")??new List<string>();
         }
         static string Fingerprint(AiConfig c,IList<string> parts) { using(var sha=SHA256.Create())return String.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(Library.Json.Serialize(new{version=2,endpoint=Endpoint(c.endpoint).AbsoluteUri,model=c.model,language=c.language,parts=parts}))).Select(b=>b.ToString("x2"))); }
         public async Task<TranslationResult> TranslateAsync(List<string> parts,CancellationToken cancellation,Action<int,int> progress,bool allowCache=true,string language=null,Action<int,List<string>> batchReady=null,bool fast=false) {
@@ -122,18 +118,13 @@ namespace kok {
             cancellation.ThrowIfCancellationRequested();Directory.CreateDirectory(cacheDir);if(allowCache)lock(gate)AtomicWrite(cachePath,Library.Json.Serialize(translated));
             return new TranslationResult{parts=translated.ToList(),cached=ranges.Count==0};
         }
-        static string HttpError(int status) { if(status==401||status==403)return "翻译服务认证失败，请检查密钥、模型权限与账户状态。";if(status==429)return "翻译服务额度不足或请求过于频繁，请检查账户后重试。";if(status==404)return "未找到翻译接口或模型，请检查 API 地址和模型名称。";if(status>=300&&status<400)return "翻译接口发生重定向，请在设置中填写最终接口地址。";return "翻译服务请求失败（HTTP "+status+"），请检查接口配置或稍后重试。"; }
+        static string HttpError(int status) {
+            return ModuleContext.Text(AgentResearchKernel.RunLocal<Dictionary<string,object>>("translation_http_error",new{status}),"message");
+        }
         public static List<string> ParseResponse(string json,int expected) {
-            try {
-                var root=Library.Json.DeserializeObject(json) as Dictionary<string,object>;
-                var choices=root["choices"] as object[];if(choices==null||choices.Length==0)throw new FormatException();
-                var choice=(Dictionary<string,object>)choices[0];if(choice.ContainsKey("finish_reason")&&Convert.ToString(choice["finish_reason"])=="length")throw new InvalidDataException("模型输出被截断，请更换输出额度更高的模型后重试。");
-                var message=(Dictionary<string,object>)choice["message"];string content=message["content"] as string;if(String.IsNullOrWhiteSpace(content))throw new FormatException();
-                content=content.Trim();if(content.StartsWith("```")){int first=content.IndexOf('\n'),last=content.LastIndexOf("```",StringComparison.Ordinal);if(first<0||last<=first)throw new FormatException();content=content.Substring(first+1,last-first-1).Trim();}
-                var value=(Dictionary<string,object>)Library.Json.DeserializeObject(content);var rows=value["translations"] as object[];if(rows==null||rows.Length!=expected)throw new FormatException();
-                var result=new string[expected];foreach(Dictionary<string,object> row in rows){int id=Convert.ToInt32(row["id"]);var text=row["text"] as string;if(id<0||id>=expected||text==null||result[id]!=null)throw new FormatException();result[id]=text;}
-                if(result.Any(x=>x==null))throw new FormatException();return result.ToList();
-            }catch(InvalidDataException){throw;}catch{throw new InvalidDataException("模型返回的译文格式不完整，未保存本次结果。请重试或更换模型。");}
+            var reply=AgentResearchKernel.RunLocal<Dictionary<string,object>>("translation_parse",new{json,expected},16000000);
+            if(!AgentTaskState.Get<bool>(reply,"ok"))throw new InvalidDataException(ModuleContext.Text(reply,"error"));
+            return AgentTaskState.Get<List<string>>(reply,"parts")??new List<string>();
         }
     }
 }

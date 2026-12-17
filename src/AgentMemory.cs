@@ -25,30 +25,37 @@ namespace kok {
   public List<AgentMemoryRecord> List(){lock(gate){return Read().items.Where(r=>r.ids.All(id=>library.Find(id)!=null)).Select(Clone).ToList();}}
   // Only fixed vocabulary leaves the store during discovery. A match never contains
   // a source name, argument, prior permission or the saved procedure itself.
-  static readonly string[] SkillTopics={"表格","工作簿","公式","单元格","汇总","合同","会议","纪要","预算","发票","报价","翻译","字幕","视频","海报","演示文稿","幻灯片","图表","排版","网页","检索","核对","提取","分析","整理","修改","导出","workbook","spreadsheet","invoice","budget","presentation","slides","caption","poster","translate","summarize"};
   public object SkillIndex(){
-   return List().Where(r=>r.kind=="skill").Select(r=>new{r.kind,r.id,r.title,r.revision,
-    description=String.Join(" ",SkillTopics.Where(term=>(r.text??"").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0).Take(10))}).ToArray();
+   var r=AgentBusinessCore.Invoke<Dictionary<string,object>>("memory_skill_index",new{items=List().Select(x=>new{x.kind,x.id,x.title,x.revision,x.text}).ToArray()});
+   return r.ContainsKey("rows")?r["rows"]:new object[0];
   }
   public string LastUndoToken(){lock(gate)return Read().history.LastOrDefault()?.token??"";}
   public bool Current(string id,string revision){lock(gate){return Read().items.Any(r=>r.id==id&&r.revision==revision&&Fresh(r));}}
   public AgentMemoryRecord Save(AgentMemoryRecord proposed,string expected){lock(gate){
-   Ensure();if(proposed==null||String.IsNullOrWhiteSpace(proposed.title)||proposed.title.Length>100||String.IsNullOrWhiteSpace(proposed.text)||proposed.text.Length>2000||proposed.ids==null||proposed.ids.Count>8||proposed.ids.Any(id=>!AgentJournal.ValidId(id)||library.Find(id)==null)||Regex.IsMatch(proposed.title+" "+proposed.text,@"sk-(?:proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|BEGIN .*PRIVATE KEY",RegexOptions.IgnoreCase))throw new InvalidDataException("记忆内容无效，请勿保存密钥或密码。");
-   var data=Read();var before=data.items.FirstOrDefault(r=>r.id==proposed.id);if((before==null?"":before.revision)!=(expected??""))throw new AgentConflictException("记忆已被修改，请重新打开后再操作。");
-   if(before!=null&&(before.kind??"")!=(proposed.kind??""))throw new AgentConflictException("记忆已被修改，请重新打开后再操作。");
-   if(!String.IsNullOrEmpty(proposed.kind)){
-    proposed.title=proposed.title.Trim();proposed.text=proposed.text.Trim();
-    if(!new[]{"habit","skill"}.Contains(proposed.kind)||proposed.ids.Count!=0||proposed.title.Length>40||proposed.title.Any(Char.IsControl)||proposed.title.IndexOfAny("「」".ToCharArray())>=0||proposed.text.Length>(proposed.kind=="habit"?240:700))throw new InvalidDataException("记忆内容无效，请勿保存密钥或密码。");
-    if(data.items.Any(r=>r!=before&&r.kind==proposed.kind&&String.Equals(r.title,proposed.title,StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("名称已存在，请改名或编辑已有记录。");
-    if(before==null&&proposed.kind=="habit"&&data.items.Count(r=>r.kind=="habit")>=6)throw new InvalidDataException("最多保留六条工作习惯，请先合并或删除。");
+   Ensure();var data=Read();
+   bool allSources=proposed?.ids!=null&&proposed.ids.All(id=>library.Find(id)!=null);
+   var v=AgentBusinessCore.Invoke<Dictionary<string,object>>("memory_validate_save",new{
+    proposed,existing=data.items.Select(r=>new{r.kind,r.id,r.title,r.text,r.revision,r.ids}).ToArray(),expected=expected??"",allSourcesExist=allSources
+   });
+   if(!AgentTaskState.Get<bool>(v,"ok")){
+    if(AgentTaskState.Get<bool>(v,"conflict"))throw new AgentConflictException(ModuleContext.Text(v,"error"));
+    throw new InvalidDataException(ModuleContext.Text(v,"error"));
    }
-   else if(before==null&&String.IsNullOrEmpty(expected)){var target=data.items.FirstOrDefault(r=>String.IsNullOrEmpty(r.kind)&&r.id!=proposed.id&&SameSourceSet(r.ids,proposed.ids)&&NearDuplicate(r.text,proposed.text));if(target!=null)before=target;}
-   if(before==null&&data.items.Count>=128)throw new InvalidDataException("长期记忆最多保存 128 条，请先整理记录。");
-   var next=Clone(proposed);next.id=before==null?(AgentJournal.ValidId(proposed.id)?proposed.id:Guid.NewGuid().ToString("N")):before.id;next.ids=next.ids.Distinct().ToList();next.sources=library.AgentSourceStamps(next.ids);next.revision=Guid.NewGuid().ToString("N");next.updated=DateTime.UtcNow.ToString("o");
+   string targetId=ModuleContext.Text(v,"targetId");
+   var before=String.IsNullOrEmpty(targetId)?null:data.items.FirstOrDefault(r=>r.id==targetId);
+   var next=Clone(proposed);next.title=ModuleContext.Text(v,"title");next.text=ModuleContext.Text(v,"text");
+   next.id=before==null?(AgentJournal.ValidId(proposed.id)?proposed.id:Guid.NewGuid().ToString("N")):before.id;next.ids=next.ids.Distinct().ToList();next.sources=library.AgentSourceStamps(next.ids);next.revision=Guid.NewGuid().ToString("N");next.updated=DateTime.UtcNow.ToString("o");
    data.items.RemoveAll(r=>r.id==next.id);data.items.Add(next);data.history.Add(new AgentMemoryChange{id=next.id,token=next.revision,before=Clone(before),after=Clone(next)});data.history=data.history.Skip(Math.Max(0,data.history.Count-80)).ToList();Write(data);return Clone(next);
   }}
   public string Delete(string id,string expected){lock(gate){var data=Read();var before=data.items.FirstOrDefault(r=>r.id==id);if(before==null||before.revision!=expected)throw new AgentConflictException("记忆已被修改，请重新打开后再操作。");string token=Guid.NewGuid().ToString("N");data.items.Remove(before);data.history.Add(new AgentMemoryChange{id=id,token=token,before=Clone(before)});data.history=data.history.Skip(Math.Max(0,data.history.Count-80)).ToList();Write(data);return token;}}
   public void Undo(string token){lock(gate){var data=Read();var change=data.history.LastOrDefault(h=>h.token==token);if(change==null)throw new InvalidDataException("记忆历史已不可用。");var current=data.items.FirstOrDefault(r=>r.id==change.id);var latest=data.history.LastOrDefault(h=>h.id==change.id);if(latest!=change||Library.Json.Serialize(current)!=Library.Json.Serialize(change.after))throw new AgentConflictException("记忆已被修改，请重新打开后再操作。");data.items.RemoveAll(r=>r.id==change.id);if(change.before!=null)data.items.Add(Clone(change.before));data.history.Remove(change);Write(data);}}
-  public List<AgentMemoryRecord> Search(string query,IEnumerable<string> allowed,int limit=3){lock(gate){var scope=new HashSet<string>(allowed);var terms=Regex.Matches((query??"").ToLowerInvariant(),@"[a-z0-9]{2,}|[\u3400-\u9fff]{1,}").Cast<Match>().SelectMany(m=>m.Value.Any(c=>c>127)&&m.Length>2?Enumerable.Range(0,m.Length-1).Select(i=>m.Value.Substring(i,2)):new[]{m.Value}).Distinct().Take(80).ToList();return Read().items.Where(r=>String.IsNullOrEmpty(r.kind)&&r.ids.All(scope.Contains)&&Fresh(r)).Select(r=>new{record=r,score=terms.Count(t=>(r.title+" "+r.text).ToLowerInvariant().Contains(t))}).Where(r=>r.score>0).OrderByDescending(r=>r.score).ThenByDescending(r=>r.record.updated,StringComparer.Ordinal).Take(Math.Max(1,Math.Min(5,limit))).Select(r=>Clone(r.record)).ToList();}}
+  public List<AgentMemoryRecord> Search(string query,IEnumerable<string> allowed,int limit=3){lock(gate){
+   var scope=new HashSet<string>(allowed);
+   var fresh=Read().items.Where(r=>String.IsNullOrEmpty(r.kind)&&r.ids.All(scope.Contains)&&Fresh(r)).ToList();
+   if(fresh.Count==0)return new List<AgentMemoryRecord>();
+   var r=AgentBusinessCore.Invoke<Dictionary<string,object>>("memory_search_lexical",new{query=query??"",items=fresh.Select(x=>new{x.id,x.title,x.text,x.updated}).ToArray(),limit});
+   var byId=fresh.ToDictionary(x=>x.id);
+   return (AgentTaskState.Get<List<string>>(r,"ids")??new List<string>()).Where(byId.ContainsKey).Select(id=>Clone(byId[id])).ToList();
+  }}
  }
 }

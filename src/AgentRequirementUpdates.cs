@@ -6,7 +6,9 @@ namespace kok {
     internal static class AgentRequirementUpdates {
         internal static bool IsTool(string name){return name=="update_task_spec"||name=="propose_task_spec";}
         internal static bool IndividuallyApproved(AgentTaskState task,AgentCall call){return call.tool=="propose_task_spec"&&task.options.requirementsVersion==1&&task.events.Any(e=>e.kind=="tool.started"&&AgentTaskState.Get<string>(e.data,"callId")==call.id&&AgentTaskState.Get<string>(e.data,"approval")=="individual_requirements");}
-        internal static AgentToolSpec[] Tools(){var proposal=Tool();proposal.Name="propose_task_spec";proposal.Title="确认变更交付要求";proposal.Write=true;proposal.Signature="propose_task_spec{baseRevision,userRevision,basis,changes}";proposal.Description="Propose a complex USER cancellation/replacement that conflicts with current host acceptance. Same strict typed schema and exact latest-user quotation as update_task_spec. The host shows actual before/after requirements and needs individual user approval before changing anything. Use update_task_spec for safe refinements; do not request approval for no-ops. This cannot change permissions, budgets, tools, workspace or source scope. Saved files remain. Never claim the proposal is already applied; never repeat a declined change without a new user request.";return new[]{Tool(),proposal};}
+        internal static AgentToolSpec[] Tools(){
+            return new[]{Tool("update_task_spec",false),Tool("propose_task_spec",true)};
+        }
         internal static Dictionary<string,object> Validate(AgentTaskState task,AgentCall call,bool allowReplacement){
             var result=AgentBusinessCore.Invoke<Dictionary<string,object>>("requirements_update",new{plan=AgentBusinessCore.Input(task.options,task.adjustments),revision=task.SpecRevision,proposal=call.args,allowReplacement});
             if(!AgentTaskState.Get<bool>(result,"valid"))throw new AgentFailure("validation",ModuleContext.Text(result,"error"));
@@ -23,13 +25,12 @@ namespace kok {
         }
         // Detailed field types have one source of truth in the SDK's Zod schema. The native boundary
         // revalidates them using the pure business worker before emitting an authoritative event.
-        internal static AgentToolSpec Tool(){return new AgentToolSpec{
-            Name="update_task_spec",Title="更新交付要求",Requires=Need.NormalLibrary,Mode="serial",CapabilityId="agent.update_task_spec",
-            Signature="update_task_spec{baseRevision,userRevision,basis,changes}",
-            Description="Fill complex USER requirement gaps in the current host specification. Use current revision/userRevision, quote the latest user's exact words as basis, and change only named fields. Supports purpose/audience (content guidance, not certification), document/format/sections, presentation/pages, measured length, chat-only, targeted edit, full reading, source subset and code verification. Cannot change permissions, tools, workspace, budgets or scope, or relax existing host-verifiable obligations; explicit user changes are first applied by the host. This is a model interpretation, not intent or completion proof. Unnamed fields and saved work remain. Simple tasks and no-ops need no update. Update before dependent writes.",
-            Properties=AgentRules.Props("baseRevision",new Dictionary<string,object>{{"type","integer"},{"minimum",0}},"userRevision",new Dictionary<string,object>{{"type","integer"},{"minimum",0}},"basis",AgentRules.Str("Exact latest USER quotation",800),"changes",CapabilitySchema.Obj(additional:true)),Required=new[]{"baseRevision","userRevision","basis","changes"},
-            Validate=(action,exists)=>{if(Library.Json.Serialize(action.args).Length>12000)throw new FormatException("Requirement update is too large");}
-        };}
+        internal static AgentToolSpec Tool(string name="update_task_spec",bool write=false){
+            var spec=ActionSchemas.Tool(name,write:write,capabilityId:"agent.update_task_spec",
+                validate:(action,exists)=>{if(Library.Json.Serialize(action.args).Length>12000)throw new FormatException("Requirement update is too large");});
+            spec.Mode="serial";
+            return spec;
+        }
     }
     public sealed partial class AgentTaskEngine {
         // Call while holding gate. The requirement event can survive a crash before these auxiliary

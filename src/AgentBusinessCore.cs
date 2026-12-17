@@ -27,14 +27,13 @@ namespace kok {
     // Transport and native permission facts only. Business decisions run in the bundled TypeScript core.
     internal static class AgentBusinessCore {
         static string application=AppDomain.CurrentDomain.BaseDirectory;
-        internal static string NodePath {get{return Path.Combine(application,"runtime","research","node.exe");}}
+        internal static string RuntimeDirectory {get{return Path.Combine(application,"runtime","research");}}
+        internal static string NodePath {get{return LocalExecutors.Host(RuntimeDirectory);}}
         internal static void Configure(string directory){if(!String.IsNullOrWhiteSpace(directory))application=Path.GetFullPath(directory);}
-        internal static bool Available(string directory){return File.Exists(Path.Combine(directory,"runtime","research","business.mjs"))&&File.Exists(Path.Combine(directory,"runtime","research","node.exe"));}
+        internal static bool Available(string directory){return File.Exists(Path.Combine(directory,"runtime","research","business.mjs"))&&File.Exists(LocalExecutors.Host(Path.Combine(directory,"runtime","research")));}
         internal static T Invoke<T>(string operation,object input,int maxResultLength=4000000){
-            string directory=Path.Combine(application,"runtime","research");
             if(!Available(application))throw new AgentFailure("runtime","TypeScript Agent 主体组件缺失，请完整解压新版安装包。",true);
-            var start=new ProcessStartInfo{FileName=Path.Combine(directory,"node.exe"),Arguments="--max-old-space-size=160 "+AgentExecution.QuoteArgument(Path.Combine(directory,"business.mjs")),WorkingDirectory=directory,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=new UTF8Encoding(false),StandardErrorEncoding=new UTF8Encoding(false)};
-            start.EnvironmentVariables.Remove("NODE_OPTIONS");start.EnvironmentVariables.Remove("NODE_PATH");
+            var start=LocalExecutors.StartInfo("business.mjs","Agent",160);
             using(var process=Process.Start(start)){
                 var output=process.StandardOutput.ReadToEndAsync();var errors=process.StandardError.ReadToEndAsync();
                 try{
@@ -61,7 +60,7 @@ namespace kok {
             return new AgentBusinessEnvironment{
                 workspace=AgentExecution.Configured(library),rendering=PresentationRenderer.Available,imageProject=AgentImageProjectTools.Target(options)!="",videoProject=AgentVideoProjectTools.Target(options)!="",videoSubtitleGeneration=options.videoSubtitleGeneration,
                 videoTranslation=!String.IsNullOrEmpty(options.videoTranslationLanguage),videoExport=!String.IsNullOrEmpty(options.videoExportFormat),
-                projectRevision=String.IsNullOrEmpty(options.revisionArtifactId)?"":library.ProjectRevisionKind(options.revisionArtifactId),
+                projectRevision=!String.IsNullOrEmpty(options.revisionSpreadsheetId)?"document+spreadsheet":String.IsNullOrEmpty(options.revisionArtifactId)?"":library.ProjectRevisionKind(options.revisionArtifactId),
                 currentProject=!String.IsNullOrEmpty(options.projectId),
                 tools=AgentRules.Tools.Where(tool=>ModuleRegistry.Builtins.ToolEnabled(tool.Name,library)).Select(tool=>tool.Name).ToList(),
                 selectedFormats=options.scope.mode=="selected"?(options.scope.ids??new List<string>()).Select(id=>library.Find(id)).Where(item=>item!=null).Select(item=>item.ext).Distinct().ToList():new List<string>()};

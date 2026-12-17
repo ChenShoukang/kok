@@ -85,7 +85,12 @@ static class AgentResearchTests {
             var created=state.calls.Single(c=>c.tool=="create_document"&&c.status=="done");string artifact=Convert.ToString(created.result["id"]);
             check(fixture.Lib.Find(artifact).ext=="DOCX"&&fixture.Lib.DocumentSource(artifact).text==report,"research: final file is actual DOCX with the expected saved body");
             check(state.calls.Count(c=>c.tool=="create_document")==1,"research: recovery never duplicates the approved creation");
-            check(state.plan.Count==0&&state.verification!=null,"research: formal model plan/finish calls are replaced by host verification");
+            check(state.automaticPlan&&state.PlanCurrent&&state.plan.Select(step=>step.id).SequenceEqual(new[]{"inputs","document","verify"})&&
+                state.plan.All(step=>step.status=="done"&&step.evidence.Count>0)&&!state.calls.Any(c=>c.tool=="update_plan"),
+                "research: the host records an automatic source, document and read-back plan with evidence, without model plan calls");
+            check(state.verification!=null&&state.calls.Any(c=>c.tool=="finish_task"&&c.providerId=="research-final"&&c.status=="done")&&
+                !state.calls.Any(c=>c.tool=="finish_task"&&c.providerId!="research-final"),
+                "research: only the host finishes and verifies the saved report");
             check(state.requests==3&&server.Count==3,"research: native request ledger counts all three framework HTTP requests");
             check(server.Bodies[2].Contains("hostReadBacks")&&server.Bodies[2].Contains("kok_call_id"),"research: actual automatic read-back receipts reach the SDK without another model read request");
             check(state.researchCheckpoint!=null&&state.researchCheckpoint.ContainsKey("snapshot"),"research: compressed SDK state persists in the encrypted native journal");

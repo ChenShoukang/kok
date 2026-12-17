@@ -28,8 +28,9 @@ export function deliveryGuidance(c: Contract, ctx: DeliveryContext) {
   if (c.RequiresDocument) {
     parts.push("DELIVERY ACCEPTANCE (host-verified): the CURRENT requirement needs a real library document" +
       (c.RequiredDocumentFormat ? " in " + c.RequiredDocumentFormat + " format" : "") +
-      (c.RequiredCount > 1 ? " (" + c.RequiredCount + " deliverables)" : "") +
-      ". The FINAL deliverable is the last document this task creates: it must still exist and belong to this task" +
+      (c.RequiredCount > 1
+        ? ". Check each of the last " + c.RequiredCount + " distinct documents. Each file must still exist and belong to this task"
+        : ". The FINAL deliverable is the last document this task creates: it must still exist and belong to this task") +
       (range ? ", the measured body length must be " + range : "") +
       ", and there must be a sufficient read-back of THAT file after its creation/last edit (read_items/read_document covering at least the first 8000 characters or the whole file).");
     if (!ctx.readOnly && ctx.reviewSections && c.RequiredSections.length) {

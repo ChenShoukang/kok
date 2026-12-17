@@ -13,16 +13,28 @@ const destination = path.join(root, 'dist/kok/runtime/research');
 const pkg = JSON.parse(await fs.readFile(path.join(runtime, 'package.json'), 'utf8'));
 execFileSync(process.execPath, [path.join(runtime, 'node_modules/typescript/bin/tsc'), '--project', path.join(runtime, 'tsconfig.json'), '--noEmit'], { stdio: 'inherit' });
 await fs.mkdir(destination, { recursive: true });
-await build({ entryPoints: [path.join(runtime, 'src/business-worker.ts')], outfile: path.join(destination, 'business.mjs'),
-  bundle: true, platform: 'node', format: 'esm', target: 'node24', minify: true, legalComments: 'eof' });
-await build({ entryPoints: [path.join(runtime, 'src/worker.ts')], outfile: path.join(destination, 'worker.mjs'),
-  bundle: true, platform: 'node', format: 'esm', target: 'node24', minify: true, legalComments: 'eof',
-  banner: { js: 'import { createRequire as __kokCreateRequire } from "node:module"; const require = __kokCreateRequire(import.meta.url);' },
-});
-await build({ entryPoints: [path.join(runtime, 'src/daemon.ts')], outfile: path.join(destination, 'daemon.mjs'),
+// The Electron utility process and the standalone worker use the same kernel.
+// Keep separate entry points so the small business process loads only its own dependencies.
+const agents = await build({
+  absWorkingDir: runtime, entryPoints: { business: 'src/business-worker.ts', worker: 'src/worker.ts', daemon: 'src/daemon.ts' },
+  outdir: destination, outExtension: { '.js': '.mjs' }, splitting: true, chunkNames: 'shared/[name]-[hash]', metafile: true,
   bundle: true, platform: 'node', format: 'esm', target: 'node22', minify: true, legalComments: 'eof',
   banner: { js: 'import { createRequire as __kokCreateRequire } from "node:module"; const require = __kokCreateRequire(import.meta.url);' },
 });
+// Guard the actual shipped import graph. Only a model step needs the Agent framework.
+const outputs = agents.metafile.outputs;
+const eager = new Set();
+function visit(name) {
+  if (eager.has(name)) return;
+  eager.add(name);
+  const output = outputs[name];
+  for (const input of ['src/kernel.ts','src/business/desktop-rules.ts','src/task-control.ts','src/tokenizer.ts']) {
+    if (Object.hasOwn(output.inputs, input)) throw Error('Daemon eagerly loads ' + input);
+  }
+  for (const dep of output.imports) if (!dep.external && dep.kind !== 'dynamic-import') visit(dep.path);
+}
+visit(Object.keys(outputs).find(name => outputs[name].entryPoint === 'src/daemon.ts'));
+console.log('Daemon static module bytes:', [...eager].reduce((sum, name) => sum + outputs[name].bytes, 0));
 const spreadsheet = await build({ absWorkingDir: root, entryPoints: ['runtime/executors/spreadsheet/executor.ts'],
   outfile: path.join(destination, 'spreadsheet.cjs'), bundle: true, platform: 'node', format: 'cjs',
   target: 'node22', minify: true, legalComments: 'eof', metafile: true, define: { 'import.meta.url': 'undefined' } });
@@ -34,6 +46,14 @@ const video = await build({ absWorkingDir: root, entryPoints: ['runtime/executor
   bundle: true, platform: 'node', format: 'cjs', target: 'node22', minify: true, legalComments: 'eof', external: ['sharp'], metafile: true });
 const web = await build({ absWorkingDir: root, entryPoints: ['runtime/executors/web/executor.ts'], outfile: path.join(destination, 'web.cjs'),
   bundle: true, platform: 'node', format: 'cjs', target: 'node22', minify: true, legalComments: 'eof', external: ['canvas'], metafile: true });
+await build({ absWorkingDir: root, entryPoints: ['runtime/executors/mcp/oauth.ts'], outfile: path.join(destination, 'mcp-oauth.cjs'),
+  bundle: true, platform: 'node', format: 'cjs', target: 'node22', minify: true, legalComments: 'eof' });
+await build({ absWorkingDir: root, entryPoints: ['runtime/executors/mcp/http-client.ts'], outfile: path.join(destination, 'mcp-http.cjs'),
+  bundle: true, platform: 'node', format: 'cjs', target: 'node22', minify: true, legalComments: 'eof' });
+await build({ absWorkingDir: root, entryPoints: ['runtime/executors/ooxml/executor.ts'], outfile: path.join(destination, 'ooxml.cjs'),
+  bundle: true, platform: 'node', format: 'cjs', target: 'node22', minify: true, legalComments: 'eof' });
+await build({ absWorkingDir: root, entryPoints: ['runtime/executors/workspace/executor.ts'], outfile: path.join(destination, 'workspace.cjs'),
+  bundle: true, platform: 'node', format: 'cjs', target: 'node22', minify: true, legalComments: 'eof' });
 for (const name of imagePackages) {
   const source = path.join(root, 'node_modules', name);
   await fs.cp(source, path.join(destination, 'node_modules', name), { recursive: true });
@@ -68,12 +88,17 @@ for (const directory of packageDirectories) {
 await fs.writeFile(path.join(destination, 'THIRD_PARTY_NOTICES.txt'), notices.join('\n'), 'utf8');
 await fs.copyFile(process.execPath, path.join(destination, 'node.exe'));
 const sha = async file => createHash('sha256').update(await fs.readFile(file)).digest('hex');
+const modules = {};
+for (const output of Object.keys(agents.metafile.outputs)) {
+  const file = path.resolve(runtime, output);
+  modules[path.relative(destination, file).split(path.sep).join('/')] = await sha(file);
+}
 await fs.writeFile(path.join(destination, 'manifest.json'), JSON.stringify({
   version: pkg.version, kernel: 'deepagents', deepagents: pkg.dependencies.deepagents,
   langgraph: pkg.dependencies['@langchain/langgraph'], language: 'TypeScript', protocolVersion: 1, checkpointFormat: 2, node: process.version,
   nodeSha256: await sha(path.join(destination, 'node.exe')),
-  workerSha256: await sha(path.join(destination, 'worker.mjs')),
-  businessCoreVersion: 1, businessWorkerSha256: await sha(path.join(destination, 'business.mjs')),
+  modules, workerSha256: modules['worker.mjs'],
+  businessCoreVersion: 1, businessWorkerSha256: modules['business.mjs'],
   videoExecutorSha256: await sha(path.join(destination, 'video.cjs')),
   webExecutorSha256: await sha(path.join(destination, 'web.cjs')),
   dependencyLockSha256: await sha(path.join(runtime, 'package-lock.json')),

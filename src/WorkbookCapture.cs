@@ -2,37 +2,18 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Collections.Generic;
 
 namespace kok {
     public partial class Library {
         static PreparedCapture PrepareWebTable(CaptureRequest request, CancellationToken token) {
-            if (!Uri.TryCreate(request.url, UriKind.Absolute, out var uri) ||
-                (uri.Scheme != "http" && uri.Scheme != "https") || uri.UserInfo != "" ||
-                request.text != "" || request.imageBase64 != "") {
-                throw new InvalidDataException("A web table capture requires one HTTP or HTTPS page.");
-            }
-
-            // Keep the page address stable when session parameters or fragments change.
-            string url = uri.GetLeftPart(UriPartial.Path);
-            var rows = request.table;
-            int width = rows.Length == 0 ? 0 : rows[0]?.Length ?? 0;
-            if (rows.Length < 1 || rows.Length > 500 || width < 1 || width > 64)
-                throw new InvalidDataException("The web table exceeds the supported row or column limit.");
-            var snapshot = new string[rows.Length][];
-            int textLength = 0;
-            for (int i = 0; i < rows.Length; i++) {
-                token.ThrowIfCancellationRequested();
-                var row = rows[i];
-                if (row == null || row.Length != width) throw new InvalidDataException("The table rows must have the same width.");
-                snapshot[i] = (string[])row.Clone();
-                foreach (string cell in snapshot[i]) {
-                    if (cell == null || cell.Length > 2000) throw new InvalidDataException("A table cell exceeds the text limit.");
-                    textLength += cell.Length;
-                    if (textLength > 180000) throw new InvalidDataException("The table exceeds the text limit.");
-                }
-            }
-            if (textLength == 0) throw new InvalidDataException("The web table is empty.");
-
+            token.ThrowIfCancellationRequested();
+            var check = AgentBusinessCore.Invoke<Dictionary<string, object>>("capture_validate_web_table", new {
+                request.url, request.text, request.imageBase64, request.table
+            });
+            if (!AgentTaskState.Get<bool>(check, "ok")) throw new InvalidDataException(ModuleContext.Text(check, "error"));
+            string url = ModuleContext.Text(check, "normalizedUrl");
+            var snapshot = AgentTaskState.Get<string[][]>(check, "rows");
             var workbook = SpreadsheetTools.Run("captureTable", new { rows = snapshot }, token);
             return new PreparedCapture {
                 request = new CaptureRequest { title = request.title, url = url },

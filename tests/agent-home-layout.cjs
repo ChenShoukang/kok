@@ -12,6 +12,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.setViewportSize({width:1440,height:1000});await page.emulateMedia({reducedMotion:'no-preference'});
   await page.evaluate(async()=>{await native('importSamples');await refresh();await setting({fontFamily:'system'});await applyFont();await AgentUi.newSession();});
   assert.equal(await page.locator('.topbar').isVisible(),false,'Library actions do not compete with the Agent composer');
+  assert.equal(await page.locator('.agent-start-heading img,.agent-art-options,.agent-landscape,#desk-clock').count(),0);
+  await page.locator('#agent-input').fill('稍后继续的任务');
+  await page.locator('#settings-button').click();
+  const launch=page.locator('#settings-panel-appearance [data-open-clock]');
+  await launch.click();
+  const clock=page.locator('#desk-clock');
+  assert.match(await clock.locator('time').textContent(),/^\d\d:\d\d$/);
+  assert.equal(await clock.locator('img').count(),0);
+  await page.screenshot({path:path.join(output,'clock.png'),animations:'disabled'});
+  await page.keyboard.press('Escape');
+  await clock.waitFor({state:'detached'});
+  await page.locator('[data-close-refined-settings]').click();
+  await page.waitForFunction(()=>!$('#small-dialog').open);
+  assert.equal(await page.locator('#agent-input').inputValue(),'稍后继续的任务');
+  await page.locator('#agent-input').fill('');
   for(const theme of ['light','dark']){
    await page.evaluate(async theme=>{await setting({theme});applyTheme();},theme);
    await page.screenshot({path:path.join(output,'agent-'+theme+'-1440.png'),animations:'disabled'});

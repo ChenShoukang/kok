@@ -78,7 +78,7 @@ namespace kok {
             }
             if(checkpoint!=null)input["resumeTools"]=(AgentTaskState.Get<List<AgentResearchCall>>(checkpoint,"calls")??new List<AgentResearchCall>()).Select(c=>AgentRules.Tools.FirstOrDefault(t=>t.Name==c.name)).Where(t=>t!=null&&t.Name!="finish_task").Select(t=>t.Schema()).ToArray();
             if(task.plan.Count>0||o.businessVersion>=1)input["executionPlan"]=new {
-                revision=task.planRevision,
+                revision=task.planRevision,pairedRevision=!String.IsNullOrEmpty(o.revisionSpreadsheetId),
                 automatic=task.plan.Count==0||task.automaticPlan,
                 current=task.PlanCurrent, steps=task.plan,
                 receipts=task.calls.Where(c=>!AgentCognition.IsControl(c.tool)&&c.status=="done"&&engine.Executed(c))

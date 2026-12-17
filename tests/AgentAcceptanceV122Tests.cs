@@ -19,6 +19,7 @@ class AgentAcceptanceV122Tests {
         AgentAcceptanceV122Tests.check=check;
         Directory.CreateDirectory(root);
         CrossDocumentMixed(root);
+        MultipleDocuments(root);
         CrossPresentationMixed(root);
         DeckSinglePageReadBack(root);
         EditWithoutPostRead(root);
@@ -95,6 +96,20 @@ class AgentAcceptanceV122Tests {
             try{AgentCognition.Run(engine,stored,Current);return "";}
             catch(AgentFailure error){return error.kind+": "+error.Message;}
         }
+    }
+
+    static void MultipleDocuments(string root){
+        var fx=new Fx(Path.Combine(root,"multiple-documents"),"请生成两份报告");
+        fx.state.options.requirementsVersion=1;
+        AgentBusinessCore.Prepare(fx.state.options,fx.lib,AppDomain.CurrentDomain.BaseDirectory);
+        fx.service.PrepareDelivery(fx.state.options);
+        var first=Output(fx.Doc("第一份","第一份报告的完整内容。"));
+        fx.Read(first);
+        Verify(fx.service.DeliveryProblem(fx.state)!="","multiple documents: a single saved and verified file is insufficient");
+        var second=Output(fx.Doc("第二份","第二份报告的完整内容。"));
+        Verify(fx.service.DeliveryProblem(fx.state).Contains(second),"multiple documents: identify the unread second file");
+        fx.Read(second);
+        Verify(fx.service.DeliveryProblem(fx.state)=="","multiple documents: two distinct saved and verified documents satisfy the request");
     }
 
     // #5 reproduction A: document A (20 chars) is read back, document B (150 chars) is not. The final

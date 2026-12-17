@@ -1,7 +1,7 @@
 import Fuse from 'fuse.js';
 import { affectedArtifacts, sourceChanged } from '../../../../ui/modules/project-impact-graph.mjs';
 
-interface FileInfo { id: string; name: string; kind: string }
+interface FileInfo { id: string; name: string; kind: string; editableFormat?: string }
 interface Project {
   id: string; name: string; updated: string; status: string;
   materials: FileInfo[]; artifacts: FileInfo[];
@@ -38,8 +38,14 @@ export function projectLookup(input: Request) {
   }).sort((a,b) => Number(b.status === 'affected') - Number(a.status === 'affected'));
   const affected = impacts.size;
   const changes = artifacts.filter(row => row.status === 'affected').slice(0, 20)
-    .map(({id, name, kind, changed, via}) => ({
-      id, name, kind, reason: changed[0]?.name || via[0]?.at(-1) || '', indirect: !changed.length,
+    .map(({id, name, kind, editableFormat, changed, via}) => ({
+      id, name, kind,
+      // Only managed originals with direct, available evidence can join a paired revision.
+      ...(editableFormat && ['DOCX','XLSX'].includes(editableFormat) && !restricted &&
+        changed.length && changed.every(row => row.status === 'changed') &&
+        (sources.get(id) || []).every(row => row.status === 'changed' || row.status === 'current')
+        ? { editableFormat, sourceIds: (sources.get(id) || []).map(row => row.id) } : {}),
+      reason: changed[0]?.name || via[0]?.at(-1) || '', indirect: !changed.length,
     }));
   return {
     project: { id: project.id, name: project.name, affected, restricted, changes },

@@ -1,4 +1,9 @@
-using System.Collections.Generic;
-namespace kok {internal static class DocumentToolDefinitions {internal static AgentToolSpec[] Tools(){return new[]{
-new AgentToolSpec{Requires=Need.NormalLibrary,CapabilityId="documents.createDocument",Name="create_document",Write=true,Signature="create_document{name,format:md|docx|txt,text,collection?}",Description="Propose a structured Markdown, Word (DOCX) or text document with headings, tables, quotes and lists. For live spreadsheet references in a DOCX, read_spreadsheet first and put {{sheet:itemId!SheetName!A1}} in the text. Use the actual source item ID, sheet and single-cell address; the host will resolve and preview the value before approval.",Properties=AgentRules.Props("name",AgentRules.Str("File name without extension",100),"format",AgentRules.Str("Format",4,new[]{"md","docx","txt"}),"text",AgentRules.Str("Full structured document text (Markdown syntax renders natively in both md and docx)",20000),"collection",AgentRules.Str("Optional collection",100)),Required=new[]{"name","format","text"}}
-}.ConcatDocumentEdits();}}}
+namespace kok {
+    internal static class DocumentToolDefinitions {
+        internal static AgentToolSpec[] Tools() {
+            return new[] {
+                ActionSchemas.Tool("create_document", write: true, capabilityId: "documents.createDocument")
+            }.ConcatDocumentEdits();
+        }
+    }
+}

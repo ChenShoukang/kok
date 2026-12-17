@@ -25,19 +25,10 @@ namespace kok {
 
     internal static class ProjectReportActions {
         internal static ActionSpec[] Actions() {
-            var fields = CapabilitySchema.Fields("projectId", AgentRules.Id, "sourceId", AgentRules.Id,
-                "nextSourceId", AgentRules.Id, "label", CapabilitySchema.Str(48));
-            var required = fields.Keys.ToArray();
-            fields.Add("skillRevision", CapabilitySchema.Str(64));
-            fields.Add("rebind", AgentRules.Arr("Replacement anchors for this edition", 100, CapabilitySchema.Obj(
-                CapabilitySchema.Fields("id", AgentRules.Id, "sheet", CapabilitySchema.Str(31), "range", CapabilitySchema.Str(32)),
-                new[] { "id", "sheet", "range" })));
-            var preview = CapabilitySchema.Obj(new Dictionary<string, object>(fields), required);
-            fields.Add("signature", CapabilitySchema.Str(80));
             return new[] {
                 ModuleDefinitions.Action("projectSpreadsheetState", Need.NormalLibrary, false, async (context, args) =>
                     await Task.Run(() => context.Library.ReadProjectSpreadsheetState(ModuleContext.Text(args, "projectId")), context.Token),
-                    CapabilitySchema.Obj(CapabilitySchema.Fields("projectId", AgentRules.Id), new[] { "projectId" })),
+                    ActionSchemas.For("projectSpreadsheetState")),
                 ModuleDefinitions.Action("projectReportSkillSave", Need.NormalLibrary, true, async (context, args) => {
                     using (context.BeginWrite()) {
                         await Task.Run(() => context.Library.SaveProjectReportSkill(ModuleContext.Text(args, "projectId"),
@@ -45,12 +36,10 @@ namespace kok {
                         context.Notify("libraryChanged", null);
                         return true;
                     }
-                }, CapabilitySchema.Obj(CapabilitySchema.Fields("projectId", AgentRules.Id, "revision", CapabilitySchema.Str(64), "skill",
-                    CapabilitySchema.Obj(CapabilitySchema.Fields("name", CapabilitySchema.Str(48), "sourceRule", CapabilitySchema.Str(12),
-                        "series", CapabilitySchema.Str(100), "labelStyle", CapabilitySchema.Str(12), "prefix", CapabilitySchema.Str(24)),
-                        new[] { "name", "sourceRule", "series", "labelStyle", "prefix" })), new[] { "projectId", "revision", "skill" })),
+                }, ActionSchemas.For("projectReportSkillSave")),
                 ModuleDefinitions.Action("projectSpreadsheetPreview", Need.NormalLibrary, false, async (context, args) =>
-                    await Task.Run(() => context.Library.PreviewProjectSpreadsheet(args, context.Token), context.Token), preview),
+                    await Task.Run(() => context.Library.PreviewProjectSpreadsheet(args, context.Token), context.Token),
+                    ActionSchemas.For("projectSpreadsheetPreview")),
                 ModuleDefinitions.Action("projectSpreadsheetDeliver", Need.NormalLibrary, true, async (context, args) => {
                     using (context.BeginWrite()) {
                         var operation = await Task.Run(() => context.Library.DeliverProjectSpreadsheet(args, context.Token), context.Token);
@@ -58,7 +47,7 @@ namespace kok {
                         context.Notify("libraryChanged", null);
                         return new { operationId = operation.id };
                     }
-                }, CapabilitySchema.Obj(fields, required.Concat(new[] { "signature" }).ToArray()))
+                }, ActionSchemas.For("projectSpreadsheetDeliver"))
             }.Concat(ProjectSpreadsheetTemplateActions.Actions()).Concat(ExcelDesktopActions.Actions()).ToArray();
         }
     }
@@ -92,33 +81,22 @@ namespace kok {
             lock (gate) {
                 var project = ReportProject(id);
                 var links = ProjectLinkedArtifacts(project).SelectMany(link => link.manifest.dependencies.Select(binding => new {
-                    link.item, binding.id, binding.sourceItemId, binding.anchor.sheet, binding.anchor.range, chart = binding.chart?.type
+                    binding.id, binding.sourceItemId, itemName = link.item.name, itemExt = link.item.ext, binding.anchor.sheet, binding.anchor.range, chart = binding.chart?.type
                 })).ToArray();
                 var periods = ReportPeriods(project).ToArray();
-                var delivered = new HashSet<string>(periods.SelectMany(period => period.files).Select(file => file.id));
-                return new {
-                    skill = project.weeklyReportSkill, skillRevision = StudyHash(project.weeklyReportSkill),
-                    usedSourceIds = periods.Select(period => period.sourceId).Distinct().ToArray(),
-                    sources = links.GroupBy(link => link.sourceItemId).Select(group => new {
-                        file = ReportReference(group.Key),
-                        bindings = group.Select(row => new { row.id, name = row.item.name, row.item.ext, row.sheet, row.range, row.chart }).ToArray()
-                    }).ToArray(),
-                    periods = periods.Take(12).Select(period => new {
-                        period.operationId, period.label, source = ReportReference(period.sourceId),
-                        files = period.files.Select(file => ReportReference(file.id)).ToArray()
-                    }).ToArray(),
-                    originals = ArchivedReportArtifacts(project).Distinct().Where(file => !delivered.Contains(file)).Select(ReportReference).ToArray()
-                };
+                var refIds = links.Select(l => l.sourceItemId).Concat(periods.Select(p => p.sourceId))
+                    .Concat(periods.SelectMany(p => p.files).SelectMany(f => new[] { f.id, f.previousId }))
+                    .Where(x => !String.IsNullOrEmpty(x)).Distinct().ToArray();
+                var refs = refIds.ToDictionary(refId => refId, ReportReference);
+                return AgentResearchKernel.RunLocal<Dictionary<string, object>>("project_spreadsheet_state", new {
+                    skill = project.weeklyReportSkill, skillRevision = StudyHash(project.weeklyReportSkill), links, periods, refs
+                });
             }
         }
 
         internal void SaveProjectReportSkill(string id, string revision, ProjectReportSkill skill) {
-            if (skill == null || String.IsNullOrWhiteSpace(skill.name) ||
-                !new[] { "series", "project", "current" }.Contains(skill.sourceRule) ||
-                !new[] { "period", "date", "workbook" }.Contains(skill.labelStyle) ||
-                new[] { skill.name, skill.series, skill.prefix }.Any(text => text == null || text.Any(Char.IsControl)) ||
-                skill.sourceRule == "series" && String.IsNullOrWhiteSpace(skill.series))
-                throw new InvalidDataException("周报技能设置无效。");
+            var check = AgentResearchKernel.RunLocal<Dictionary<string, object>>("project_report_skill_validate", new { skill });
+            if (!AgentTaskState.Get<bool>(check, "ok")) throw new InvalidDataException(ModuleContext.Text(check, "error"));
             lock (gate) {
                 var project = ReportProject(id);
                 var previous = project.weeklyReportSkill;
@@ -141,17 +119,19 @@ namespace kok {
             if (args.ContainsKey("skillRevision") && ModuleContext.Text(args, "skillRevision") != StudyHash(project.weeklyReportSkill))
                 throw SpreadsheetArtifactXml.Changed();
             string sourceId = ModuleContext.Text(args, "sourceId");
-            string label = ModuleContext.Text(args, "label").Trim();
-            if (label.Length == 0 || label.Any(Char.IsControl)) throw new InvalidDataException("请填写本期名称。");
+            var checkedRebinds = AgentResearchKernel.RunLocal<Dictionary<string, object>>("project_report_rebinds", new {
+                label = ModuleContext.Text(args, "label"), rebind = args.ContainsKey("rebind") ? args["rebind"] : null
+            });
+            if (!AgentTaskState.Get<bool>(checkedRebinds, "ok")) {
+                string msg = ModuleContext.Text(checkedRebinds, "error");
+                if (ModuleContext.Text(checkedRebinds, "errorType") == "format") throw new FormatException(msg);
+                throw new InvalidDataException(msg);
+            }
+            string label = ModuleContext.Text(checkedRebinds, "label");
             var source = SpreadsheetSource(ModuleContext.Text(args, "nextSourceId"));
             var links = ProjectLinkedArtifacts(project, true).Where(link => link.manifest.dependencies.Any(row => row.sourceItemId == sourceId)).ToArray();
             if (links.Length == 0) throw new InvalidDataException("当前项目没有引用这份表格的 Word 或 PowerPoint 文件。");
-            var overrides = new Dictionary<string, SpreadsheetAnchor>();
-            foreach (var row in AgentTaskState.Get<ProjectReportRebind[]>(args, "rebind") ?? new ProjectReportRebind[0]) {
-                if (overrides.ContainsKey(row.id) || String.IsNullOrWhiteSpace(row.sheet) || String.IsNullOrWhiteSpace(row.range))
-                    throw new FormatException("请为每个要更改的引用位置填写工作表和选区。");
-                overrides.Add(row.id, new SpreadsheetAnchor { sheet = row.sheet, range = row.range.Trim().ToUpperInvariant() });
-            }
+            var overrides = AgentTaskState.Get<Dictionary<string, SpreadsheetAnchor>>(checkedRebinds, "overrides") ?? new Dictionary<string, SpreadsheetAnchor>();
             var plan = PlanSpreadsheetRefresh(sourceId, source.id, DocumentHash(source.path), links, token, true, overrides);
             return new ProjectReportPlan {
                 project = project, source = source, refresh = plan, sourceId = sourceId, label = label,
@@ -168,11 +148,7 @@ namespace kok {
         }
 
         static string ReportFileName(string baseName, string label) {
-            var invalid = Path.GetInvalidFileNameChars();
-            string suffix = " · " + new String(label.Select(ch => invalid.Contains(ch) ? '-' : ch).ToArray()).TrimEnd(' ', '.');
-            int length = Math.Min(baseName.Length, 100 - suffix.Length);
-            if (length > 0 && Char.IsHighSurrogate(baseName[length - 1])) length--;
-            return baseName.Substring(0, length).TrimEnd() + suffix;
+            return ModuleContext.Text(AgentResearchKernel.RunLocal<Dictionary<string, object>>("project_report_filename", new { baseName, label }), "name");
         }
 
         Entry StageProjectReportFile(Operation operation, List<string> files, Entry template, string name, byte[] bytes) {

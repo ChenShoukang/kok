@@ -177,12 +177,13 @@ export async function openPersonal(){
   </section>`;
  };
  showSmall(memoryHeading(title())+`<p class="dialog-description">${hint}${tr(' 该开关跨会话生效。开启后会自动匹配已保存的技能，关闭后仍可点名调用。',' This setting applies across sessions. Enable it for automatic matching of saved skills. Named calls work even when off.')}</p>
-  <div class="agent-memory-actions">${button('new',tr('添加工作习惯','Add preference'))}${button('toggle',AgentUi.state.useMemory?tr('关闭长期记忆','Disable memory'):tr('启用长期记忆','Enable memory'))}</div>
+  <div class="agent-memory-actions">${button('profile',tr('个人档案','Personal profile'))}${button('new',tr('添加工作习惯','Add preference'))}${button('toggle',AgentUi.state.useMemory?tr('关闭长期记忆','Disable memory'):tr('启用长期记忆','Enable memory'))}</div>
   <div class="agent-memory-list kok-memory-cards">${group('habit')}${group('skill')}</div>
   <button type="button" class="text-button" data-close-small>${I18n.text('关闭')}</button>`);
  for(const b of document.querySelectorAll('#small-dialog [data-personal]'))b.onclick=async()=>{
   const action=b.dataset.personal,r=rows.find(row=>row.id===b.closest('article')?.dataset.personalId);
   try{
+   if(action==='profile'){const {openProfile}=await import('./agent-profile.mjs');return await openProfile();}
    if(action==='new')return editPersonal({kind:'habit',title:'',text:''});
    if(action==='toggle'){AgentUi.state.useMemory=!AgentUi.state.useMemory;await AgentUi.save();AgentUi.render();return await openPersonal();}
    if(action==='edit')return editPersonal(r);

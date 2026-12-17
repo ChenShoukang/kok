@@ -10,7 +10,7 @@ using System.Collections.Generic;
 namespace kok {
     // Long-lived JSONL worker. When running under Electron, connects to the persistent
     // Node utilityProcess daemon over loopback TCP (zero per-task cold start); otherwise
-    // spawns the bundled node.exe + worker.mjs process.
+    // starts worker.mjs with the packaged runtime.
     internal sealed class AgentResearchKernel : IDisposable {
         readonly Process process;
         readonly TcpClient socket;
@@ -26,31 +26,40 @@ namespace kok {
         internal static bool Available(string appDirectory){
             int port;string token;if(DaemonConfigured(out port,out token))return true;
             string root=Path.Combine(appDirectory,"runtime","research");
-            return File.Exists(Path.Combine(root,"node.exe"))&&File.Exists(Path.Combine(root,"worker.mjs"));
+            return File.Exists(LocalExecutors.Host(root))&&File.Exists(Path.Combine(root,"worker.mjs"));
         }
-        // Electron and the CLI call the same portable task-control functions.
         internal static T Control<T>(object command){
+            return RunLocal<T>("task_control",command);
+        }
+
+        // The Electron daemon is already authenticated for this process. Pure rules use a fresh
+        // request socket and no session state. A headless invocation uses the same bundled rules.
+        internal static T RunLocal<T>(string operation,object command,int maxResultLength=4000000){
             int port;string token;
-            if(!DaemonConfigured(out port,out token))return AgentBusinessCore.Invoke<T>("task_control",command);
+            if(!DaemonConfigured(out port,out token))return AgentBusinessCore.Invoke<T>(operation,command,maxResultLength);
+            bool control=operation=="task_control";
+            string type=control?"task_control":"desktop_rule";
+            int timeout=control?4000:8000;
             try{
-                using(var client=new TcpClient{NoDelay=true,ReceiveTimeout=4000,SendTimeout=4000}){
+                using(var client=new TcpClient{NoDelay=true,ReceiveTimeout=timeout,SendTimeout=timeout}){
                     client.Connect("127.0.0.1",port);
                     using(var stream=client.GetStream())
                     using(var writer=new StreamWriter(stream,new UTF8Encoding(false),1024,true))
                     using(var reader=new StreamReader(stream,new UTF8Encoding(false),false,1024,true)){
                         writer.WriteLine(Library.Json.Serialize(new{type="auth",token}));
-                        writer.WriteLine(Library.Json.Serialize(new{type="task_control",version=1,input=command}));
+                        writer.WriteLine(Library.Json.Serialize(new{type,version=1,operation,input=command}));
                         writer.Flush();
                         string line=reader.ReadLine();
-                        if(line==null)throw new IOException("Task control worker closed the connection.");
+                        if(line==null)throw new IOException("Local worker closed the connection.");
+                        if(!control&&line.Length>maxResultLength)throw new AgentFailure("runtime","TypeScript 业务结果过大。",true);
                         var response=Library.Json.Deserialize<Dictionary<string,object>>(line);
-                        if(AgentTaskState.Get<string>(response,"type")!="task_control_result")
-                            throw new AgentFailure("runtime","TypeScript 任务状态或审批数据无效。");
+                        if(AgentTaskState.Get<string>(response,"type")!=type+"_result")
+                            throw new AgentFailure("runtime",control?"TypeScript 任务状态或审批数据无效。":"TypeScript 本地业务计算失败。");
                         return AgentTaskState.Get<T>(response,"value");
                     }
                 }
-            }catch(IOException){return AgentBusinessCore.Invoke<T>("task_control",command);}
-            catch(SocketException){return AgentBusinessCore.Invoke<T>("task_control",command);}
+            }catch(IOException){return AgentBusinessCore.Invoke<T>(operation,command,maxResultLength);}
+            catch(SocketException){return AgentBusinessCore.Invoke<T>(operation,command,maxResultLength);}
         }
 
         internal AgentResearchKernel(string appDirectory){
@@ -66,11 +75,7 @@ namespace kok {
             }
             string root=Path.Combine(appDirectory,"runtime","research");
             if(!Available(appDirectory))throw new AgentFailure("runtime","研究内核运行组件缺失，请完整解压新版安装包。",true);
-            var start=new ProcessStartInfo(Path.Combine(root,"node.exe"),"\""+Path.Combine(root,"worker.mjs")+"\""){
-                WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,
-                RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
-                StandardOutputEncoding=new UTF8Encoding(false),StandardErrorEncoding=new UTF8Encoding(false)
-            };
+            var start=LocalExecutors.StartInfo("worker.mjs","Agent",0,root);
             // Provider keys enter only over stdin. Disable ambient tracing for local private source text.
             start.EnvironmentVariables.Remove("LANGCHAIN_API_KEY");start.EnvironmentVariables.Remove("LANGSMITH_API_KEY");
             start.EnvironmentVariables["LANGCHAIN_TRACING_V2"]="false";start.EnvironmentVariables["LANGSMITH_TRACING"]="false";

@@ -47,14 +47,12 @@ namespace kok {
             return AgentBusinessCore.Invoke<AgentArtifactReport>("review_artifact",new{id=id,kind="presentation",fileVersion=library.PresentationCoverageDigest(id),deck=saved,sources=ReadSources(library,task,id),userInstructions=UserInstructions(task)});
         }
 
-        internal static AgentToolSpec DocumentTool(){return Tool("inspect_document","检查文档成果","Inspect the actual saved managed MD/TXT/DOCX: version, measured Hanzi/non-whitespace characters/English words and required sections with nonempty bodies. For current task deliverables, checks read sources for: explicit attendance claims beyond source headcount/estimates, workflow sequence steps presented as current progress, and recording prohibitions expanded into extra management rules or fixed allowed-field lists. Findings carry the saved line and original evidence. Keep the source qualification or read affirmative evidence before repairing. This check does not certify all facts or DOCX layout and adds no source-reading coverage.",true);}
-        internal static AgentToolSpec PresentationTool(){return Tool("inspect_presentation","检查演示文稿","Inspect the actual PPTX version and each parsed slide for off-canvas objects, text intersections, small text and estimated overflow. For current task deliverables, also checks read sources for explicit attendance claims, workflow steps stated as current progress, and recording restrictions expanded into extra management rules. Findings carry page and shape IDs for targeted edits. This is not a substitute for Office rendering or full content review.",false);}
-        static AgentToolSpec Tool(string name,string title,string description,bool document) {
-            return new AgentToolSpec{Name=name,Title=title,Write=false,Requires=Need.NormalLibrary,CapabilityId=document?"documents.documentSource":"presentations.readPresentation",
-                Signature=name+"{id"+(document?",required_sections?":"")+"}",Description=description,
-                Properties=document?AgentRules.Props("id",AgentRules.Id,"required_sections",AgentRules.Arr("Literal section titles to check; at most 12",12,AgentRules.Str("Section title",60))):AgentRules.Props("id",AgentRules.Id),Required=new[]{"id"},
-                Validate=(action,exists)=>{if(!AgentJournal.ValidId(ModuleContext.Text(action.args,"id"))||!exists(ModuleContext.Text(action.args,"id")))throw new FormatException("unknown or out-of-scope file ID");if(document){var sections=AgentTaskState.Get<List<string>>(action.args,"required_sections")??new List<string>();if(sections.Count>12||sections.Any(section=>String.IsNullOrWhiteSpace(section)||section.Length>60||section.Any(Char.IsControl)))throw new FormatException("Invalid section checks");}},
-                Read=(library,state,call,token)=>Task.Run(()=>{
+        internal static AgentToolSpec DocumentTool(){return Tool("inspect_document",true);}
+        internal static AgentToolSpec PresentationTool(){return Tool("inspect_presentation",false);}
+        static AgentToolSpec Tool(string name,bool document) {
+            return ActionSchemas.Tool(name,capabilityId:document?"documents.documentSource":"presentations.readPresentation",
+                validate:(action,exists)=>{if(!AgentJournal.ValidId(ModuleContext.Text(action.args,"id"))||!exists(ModuleContext.Text(action.args,"id")))throw new FormatException("unknown or out-of-scope file ID");if(document){var sections=AgentTaskState.Get<List<string>>(action.args,"required_sections")??new List<string>();if(sections.Count>12||sections.Any(section=>String.IsNullOrWhiteSpace(section)||section.Length>60||section.Any(Char.IsControl)))throw new FormatException("Invalid section checks");}},
+                read:(library,state,call,token)=>Task.Run(()=>{
                     token.ThrowIfCancellationRequested();
                     string id=ModuleContext.Text(call.args,"id");
                     bool deliverable=state.createdArtifactIds.Contains(id)||state.calls.Any(c=>c.status=="done"&&AgentTaskState.EditTargetId(c)==id);
@@ -62,7 +60,7 @@ namespace kok {
                     var sections=(AgentTaskState.Get<List<string>>(call.args,"required_sections")??new List<string>()).Concat(requirement==null?Enumerable.Empty<string>():requirement.requiredSections).Distinct();
                     var report=document?Document(library,id,sections,requirement,deliverable?state:null):Presentation(library,id,deliverable?state:null);
                     return new Dictionary<string,object>{{"text",Library.Json.Serialize(report)},{"id",report.id},{"artifactReview",report}};
-                },token)};
+                },token));
         }
     }
 

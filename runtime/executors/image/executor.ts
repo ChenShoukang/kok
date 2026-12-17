@@ -100,6 +100,13 @@ function safeName(name: string) {
   return Array.from(usable).slice(0, 72).join('').replace(/^[. ]+|[. ]+$/g, '') || 'Image';
 }
 
+function captionSummary(recipeName: string, index: number, output: ImageOutput) {
+  const dimensions = `${recipeName} · 尺寸 ${index} · ${output.width} × ${output.height} px`;
+  if (!output.caption) return `${dimensions}\n无标题`;
+  const c = output.caption;
+  return `${dimensions}\n标题 ${c.text}\n距左边 ${c.x}% · 距顶部 ${c.y}% · 字号 ${c.size}% · 颜色 ${c.color}`;
+}
+
 async function captionEdit(recipe: ImageRecipe, output: unknown, changes: unknown) {
   const index = range(output, 1, recipe.outputs.length, '海报尺寸编号', true) - 1;
   const patch = record(changes);
@@ -114,7 +121,14 @@ async function captionEdit(recipe: ImageRecipe, output: unknown, changes: unknow
   const after = updated.outputs[index];
   if (JSON.stringify(before) === JSON.stringify(after)) throw new Error('所选标题属性没有变化。');
   if (after.caption) await captionOverlay(after.caption, after.width, after.height);
-  return { recipe: updated, before, after, output: index + 1 };
+  return {
+    recipe: updated,
+    before,
+    after,
+    output: index + 1,
+    beforeText: captionSummary(recipe.name, index + 1, before),
+    afterText: captionSummary(recipe.name, index + 1, after)
+  };
 }
 
 const previewData = (bytes: Buffer) => 'data:image/jpeg;base64,' + bytes.toString('base64');
@@ -123,6 +137,34 @@ export async function execute(request: unknown) {
   try {
     const action = record(request);
     if (action.operation === 'vision_jpeg') return { ok: true, value: await prepareVisionFrame(action) };
+    if (action.operation === 'validate_project') {
+      const id = typeof action.id === 'string' ? action.id : '';
+      const text = typeof action.text === 'string' ? action.text.replace(/^\uFEFF/, '') : '';
+      let manifest: Record<string, unknown>;
+      try { manifest = record(JSON.parse(text)); } catch { throw new Error('图片工程文件无效。'); }
+      const rawSources = Array.isArray(manifest.sources) ? manifest.sources : null;
+      const rawRecipe = manifest.recipe && typeof manifest.recipe === 'object' && !Array.isArray(manifest.recipe)
+        ? (manifest.recipe as Record<string, unknown>) : null;
+      if (manifest.id !== id || manifest.version !== 1 || !rawSources || rawSources.length < 1 || rawSources.length > 12 || !rawRecipe) {
+        throw new Error('图片工程文件无效。');
+      }
+      const parsedSources: Array<{ id: string; name: string; signature: string }> = [];
+      for (const row of rawSources) {
+        if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('图片工程文件无效。');
+        const r = row as Record<string, unknown>;
+        const sid = typeof r.id === 'string' ? r.id : '';
+        const sig = typeof r.signature === 'string' ? r.signature : '';
+        if (!itemId.test(sid) || !signaturePattern.test(sig)) throw new Error('图片工程文件无效。');
+        parsedSources.push({ id: sid, name: typeof r.name === 'string' ? r.name : '', signature: sig });
+      }
+      const readText = JSON.stringify({
+        name: typeof rawRecipe.name === 'string' ? rawRecipe.name : '',
+        sources: parsedSources.map(s => s.name),
+        recipe: rawRecipe,
+        note: 'Output positions are percentages, measured from the top and left edges. Output numbering starts at 1.'
+      });
+      return { ok: true, value: { manifest, recipe: rawRecipe, sources: parsedSources, readText } };
+    }
     const recipe = normalizeRecipe(action.recipe);
     if (action.operation === 'caption_edit') return { ok: true, value: await captionEdit(recipe, action.output, action.changes) };
     const inputs = sources(action.sources);

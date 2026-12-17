@@ -8,6 +8,7 @@ Start with the [user guide](GUIDE.en.md). Find help by the task you want to comp
 
 | Goal | Read |
 | --- | --- |
+| v0.18.0 Windows desktop | [Plan (Chinese)](PLAN_0.18.0.md) · [Interactive concept](design/kok-desktop-018.html) |
 | v0.16 completion criteria and publication hold | [Completion checklist (Chinese)](archive/V016_COMPLETION_CHECKLIST.md) |
 | v0.16.3 typed requirement refinements, provenance and recovery | [Implementation, validation and limits (Chinese)](VALIDATION_0.16.3.md) |
 | Reuse established open-source projects and replace custom mechanisms | [Reuse-first implementation plan (Chinese)](archive/OPEN_SOURCE_REUSE_PLAN.md) |

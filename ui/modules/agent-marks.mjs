@@ -1,5 +1,5 @@
-// Text marks borrow the sun and waterline from the home screen.
-export const horizon = '<span class="kok-horizon" aria-hidden="true"><span> .+++. \n+#####+\n#######</span>\n--===--\n  ---  </span>';
+// The compact status mark echoes the two facing K shapes in the app icon.
+export const horizon = '<span class="kok-horizon" aria-hidden="true"><span>| /\\ |\n|&lt;  &gt;|\n| \\/ |</span></span>';
 
 export function progressMark(done,total){
  if(!total)return '';

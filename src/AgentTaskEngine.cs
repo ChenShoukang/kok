@@ -61,7 +61,7 @@ namespace kok {
         // Pi-style native queues: steering enters the next turn boundary without cancelling the in-flight
         // model request; follow-up continues the same task only when the run would otherwise finish.
         // Adjust stays the separate urgent-correction path (it still cancels pending proposals).
-        public void EnqueueInput(string text,string mode){
+        public void EnqueueInput(string text,string mode,string proposalId=null){
             if(!IsRunning)throw new InvalidOperationException("任务未在运行，无法加入队列。");
             validate();text=(text??"").Trim();mode=(mode??"").Trim();
             if(mode!="steer"&&mode!="follow")throw new InvalidDataException("输入类型无效。");
@@ -70,7 +70,16 @@ namespace kok {
                 if(!IsRunning||Cancellation.IsCancellationRequested)throw new InvalidOperationException("任务未在运行，无法加入队列。");
                 var queued=State.QueuedInputs;if(queued.Count>=MaxQueuedInputs)throw new InvalidDataException("待处理输入最多 8 条。");
                 if(queued.Sum(i=>i.text.Length)+text.Length>MaxQueuedInputChars)throw new InvalidDataException("待处理输入总长度不能超过 8000 字符。");
-                Emit("input.queued",new{inputId=Guid.NewGuid().ToString("N"),text,mode});
+                string keepTool=null;
+                if(!String.IsNullOrEmpty(proposalId)){
+                    var proposal=State.calls.FirstOrDefault(c=>c.id==proposalId&&c.status=="pending"&&c.steering==State.steerVersion);
+                    if(mode!="steer"||String.IsNullOrEmpty(State.options.revisionSpreadsheetId)||queued.Any(i=>i.mode=="steer")||
+                        proposal==null||proposal.tool!="edit_spreadsheet"&&proposal.tool!="replace_document_text")
+                        throw new InvalidDataException("预览已更新，请重新选择。");
+                    keepTool=proposal.tool=="edit_spreadsheet"?"replace_document_text":"edit_spreadsheet";
+                }
+                Emit("input.queued",new{inputId=Guid.NewGuid().ToString("N"),text,mode,keepTool});
+                if(mode=="steer"&&!String.IsNullOrEmpty(State.options.revisionSpreadsheetId))Signal();
             }
         }
         internal bool ConsumeSteering(AgentTaskState task){return ConsumeInput(task,"steer");}
@@ -78,6 +87,12 @@ namespace kok {
         bool ConsumeInput(AgentTaskState task,string mode,string inputId=null){lock(gate){
             var item=(task??State).QueuedInputs.FirstOrDefault(i=>i.mode==mode&&(inputId==null||i.id==inputId));
             if(item==null)return false;
+            if(mode=="steer"&&!String.IsNullOrEmpty(State.options.revisionSpreadsheetId)){
+                // Persist consumption and new instructions together so replay cannot lose a correction.
+                Emit("task.adjusted",new{text=item.text,inputId=item.id,item.keepTool});
+                RetireObsoleteRequirementProposals();
+                return true;
+            }
             Emit("input.consumed",new{inputId=item.id,mode=item.mode,turnId=(string)null});
             // task.adjusted is the proven injection path: user dialogue row, steerVersion++, plan and
             // verification invalidation, grant revocation. No tool.skipped: steering never cancels tools.
@@ -96,6 +111,8 @@ namespace kok {
                     validate();Cancellation.Token.ThrowIfCancellationRequested();
                     RetireObsoleteRequirementProposals();
                     call=State.calls.FirstOrDefault(c=>c.id==callId);
+                    // A stale preview was already retired above. Never start it or record another decision.
+                    if(State.SupersededProposal(call))return;
                     var decision=AgentTaskControl.Approval(State,call,IsRunning,approve,batch,grant,automatic,automaticAllowed?.Invoke()==true);
                     decision.Check();
                     if(decision.action=="wait")return;
@@ -104,7 +121,8 @@ namespace kok {
                         throw new InvalidOperationException("请先继续任务并重新确认操作。");
                     if(automatic&&automaticAllowed?.Invoke()!=true)return;
                     if(decision.targets!=null&&automaticAllowed?.Invoke()!=true)throw new AgentFailure("approval","此操作不能授予本任务许可。");
-                    if(Blocked(call))return;
+                    // A before-call hook can revise the task and retire this write while we hold the gate.
+                    if(Blocked(call)||call.status!="pending")return;
                     journal.CheckCapacity(State.id,600000);
                     if(decision.grantId!=null)Emit("approval.used",new{grantId=decision.grantId,callId=call.id});
                     if(decision.targets!=null)Emit("approval.granted",new{grant=new AgentApprovalGrant{id=Guid.NewGuid().ToString("N"),tool=call.tool,ids=decision.targets.ToList(),steering=State.steerVersion}});

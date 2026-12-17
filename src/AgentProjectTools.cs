@@ -8,18 +8,12 @@ namespace kok {
     // Workspace registration and Windows data access. Ranking and impact analysis run in the TS worker.
     internal static class AgentProjectTools {
         internal static IEnumerable<AgentToolSpec> Tools() {
-            yield return Lookup("search_projects", "查找项目", "Search existing projects by a short project, source or artifact name. Omit query for recent projects. Read only.",
-                "query", AgentRules.Str("Short name or keyword", 100));
-            yield return Lookup("inspect_project", "检查项目影响", "Check saved sources and affected artifacts, including indirect impacts. Use an ID from search_projects, or omit for the current project. Read only.",
-                "project_id", AgentRules.Str("Project ID, not a file ID", 32));
+            yield return Lookup("search_projects");
+            yield return Lookup("inspect_project");
         }
 
-        static AgentToolSpec Lookup(string name, string title, string description, string key, object field) {
-            var properties = AgentRules.Props(key,field);
-            var schema = CapabilitySchema.Obj(properties);
-            return new AgentToolSpec { Name=name, Title=title, Signature=name+"{"+key+"?}", Description=description,
-                Properties=properties, Required=Array.Empty<string>(), Requires=Need.NormalLibrary, CapabilityId="workspace."+name,
-                Validate=(action,exists)=>CapabilitySchema.Check(schema,action.args) };
+        static AgentToolSpec Lookup(string name) {
+            return ActionSchemas.Tool(name, capabilityId: "workspace." + name, validate: ActionSchemas.SchemaValidator(name));
         }
     }
 
@@ -46,7 +40,7 @@ namespace kok {
             object Describe(string id) {
                 var item=normalLibrary.Find(id);
                 if(item!=null && allowed.Contains(id))
-                    return new { id, name=ProjectText(item.name,100,""), kind=normalLibrary.ProjectRevisionKind(id) };
+                    return new { id, name=ProjectText(item.name,100,""), kind=normalLibrary.ProjectRevisionKind(id), editableFormat=item.ownedDocument ? item.ext : "" };
                 if(!restricted && item==null && normalLibrary.ProjectRevisionKind(id)=="image")
                     return new { id, name=ProjectText(normalLibrary.SavedPosterName(id),100,"海报工程"), kind="image" };
                 return null;

@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { planTask, deriveContract, renderingRequired } from '../src/business/planning.ts';
 import { reviewArtifact, reviewSources } from '../src/business/review.ts';
+import { automaticPlan } from '../src/business/work-plan.ts';
+import { taskControl } from '../src/task-control.ts';
+import { shapeTaskReceipts } from '../src/business/task-model.ts';
+import { legacyMessage, legacyDiagnostic } from '../src/business/legacy-intent.ts';
 import { codeProblem, deliveryProblem } from '../src/business/completion.ts';
 
 const names=['search_library','read_items','review_sources','list_collections','calculate','recall_result','update_plan','finish_task','read_document','create_document','replace_document_text','inspect_document','read_presentation','create_presentation','edit_presentation','copy_presentation','inspect_presentation','render_presentation','read_image','load_skill','workspace_info','search_workspace','read_workspace_file','git_workspace','list_folder','read_text_file','write_text_file','run_command','apply_workspace_patch','start_command_job','read_command_job','wait_command_job','cancel_command_job','open_browser','read_browser','browser_action','search_memory','remember_memory','mcp_call','list_mcp_tools'];
@@ -53,6 +57,12 @@ test('business: a linked weekly report can read workbook ranges alongside meetin
  assert.equal(explicit.RequiresFullSourceCoverage, true);
  const ordinary = deriveContract({ ...scenario, goal: '根据所选会议纪要和资料生成报告，请说明工作表的来历。' });
  assert.equal(ordinary.RequiresFullSourceCoverage, true);
+ const cells = planTask(input('把所选 XLSX 的预算工作表 B2 改为 35，再把副本的 B2 改为 40，重算公式，最后创建报价清单 CSV。', {
+  environment: { workspace: false, rendering: false, tools: [...names, 'read_spreadsheet', 'create_spreadsheet', 'edit_spreadsheet', 'recalculate_sheet'], selectedFormats: ['XLSX'] }
+ }));
+ assert.equal(cells.contract.RequiresTargetedEdit, false);
+ assert.equal(cells.contract.RequiresDocument, false);
+ assert(cells.tools.includes('edit_spreadsheet') && cells.tools.includes('recalculate_sheet') && cells.tools.includes('create_spreadsheet'));
 });
 test('business: an attached image project exposes scoped caption edits and supports read-only mode',()=>{
  const scenario=input('把尺寸 2 的标题向上移动到 14%。',{environment:{workspace:true,rendering:true,imageProject:true,tools:[...names,'read_image_project','edit_image_project'],selectedFormats:['PNG']}});
@@ -184,4 +194,161 @@ test('business: the standalone pure worker answers a real stdin request with no 
  let output='',errors='';child.stdout.on('data',data=>output+=data);child.stderr.on('data',data=>errors+=data);
  child.stdin.write(JSON.stringify({version:1,operation:'plan',input:input('生成8页PPT')})+'\n');
  const exit=await new Promise((resolve,reject)=>{child.on('exit',resolve);child.on('error',reject);});assert.equal(exit,0,errors);const result=JSON.parse(output);assert.equal(result.ok,true);assert.equal(result.value.language,'TypeScript');assert.equal(result.value.contract.RequestedPages,8);
+});
+
+test('business: explicit upper, lower and approximate lengths reach saved-file acceptance',()=>{
+ for(const [phrase,expected] of [
+  ['不超过500字',[true,true,false]],['最多500字',[true,true,false]],['500字以内',[true,true,false]],
+  ['至少500字',[false,true,true]],['不低于500字',[false,true,true]],['约500字',[true,true,true]],['500字左右',[true,true,true]]
+ ]){
+  const plan=planTask(input('请生成一份 DOCX 报告，'+phrase,{requirementsVersion:1}));
+  const c=plan.contract;
+  assert(c.RequiresDocument && plan.tools.includes('create_document'));
+  const requirement={...delivery().requirement,minChars:c.MinLength,maxChars:c.MaxLength,requiredFormat:c.RequiredDocumentFormat};
+  assert.deepEqual([450,500,550].map(length=>!deliveryProblem(delivery({requirement,document:artifact({length})}))),expected,phrase);
+ }
+});
+test('business: a coordinated pair, a source list and a report-to-deck conversion have distinct outputs',()=>{
+ const planFor=goal=>planTask(input(goal,{requirementsVersion:1}));
+ for(const goal of ['写一份报告和8页PPT','写一份报告以及8页PPT','写一份报告、8页PPT','写一份报告，另做8页PPT','写一份报告并制作8页PPT']){
+  const {contract:c,tools}=planFor(goal);
+  assert(c.RequiresDocument && c.RequiresPresentation && !c.RequiresTargetedEdit,goal);
+  assert(tools.includes('create_document') && tools.includes('create_presentation'),goal);
+  assert.equal(c.RequestedPages,8);
+ }
+ for(const goal of ['把这份报告改成8页PPT，保留原稿','把这份报告制作成8页PPT，保留原稿','根据报告和数据生成8页PPT','生成8页活动方案PPT']){
+  const {contract:c,tools}=planFor(goal);
+  assert(!c.RequiresDocument && c.RequiresPresentation && !c.RequiresTargetedEdit,goal);
+  assert(tools.includes('create_presentation'),goal);
+  assert.equal(c.RequestedPages,8);
+ }
+ const retitle=planFor('把这份报告标题改成PPT制作说明').contract;
+ assert(retitle.RequiresTargetedEdit && !retitle.RequiresPresentation);
+ assert.equal(planFor('根据两份报告写总结').contract.RequiredCount,1);
+});
+test('business: distinct current documents must each pass format, length, ownership, read-back and review',()=>{
+ for(const [i,word] of ['一','两','三'].entries()){
+  const c=deriveContract(input('请生成'+word+'份报告',{requirementsVersion:1}));
+  assert.equal(c.RequiredCount,i+1);
+  const requirement={...delivery().requirement,requiredCount:c.RequiredCount};
+  assert.equal(!deliveryProblem(delivery({requirement})),i===0);
+  const documents=Array.from({length:i+1},(_,n)=>artifact({id:'doc'+n}));
+  assert.equal(deliveryProblem(delivery({requirement,documents})),'');
+ }
+ const requirement={...delivery().requirement,requiredCount:2};
+ const check=documents=>deliveryProblem(delivery({requirement,documents}));
+ assert.match(check([artifact(),artifact()]),/只有 1 份/);
+ for(const bad of [{owned:false},{exists:false},{readable:false},{readBack:false},{format:'TXT'},{length:50},{qualityErrors:['missing section']}]){
+  assert.match(check([artifact(),artifact({id:'earlier',...bad})]),/earlier/);
+ }
+ assert.equal(check([artifact(),artifact({id:'second'}),artifact({id:'old',length:1})]),'');
+});
+
+test('business: legacy journals keep explicit bounds, prior scope and ordered adjustments',()=>{
+ const allowed=['a','b','c'];
+ const messages=['根据第二份资料写一份Word文档，至少500字','仅看第二份和第三份，改用 Markdown','改为300字','取消字数限制','全部资料'];
+ const legacy=messages.map(raw=>legacyMessage(raw,raw,allowed));
+ assert.equal(legacy[2].length,null);
+ const replay=n=>deriveContract(input(messages[0],{allowed,adjustments:messages.slice(1,n),legacy}));
+ assert.equal(replay(3).MinLength,500);
+ assert.deepEqual(replay(3).RequiredSourceIds,['b','c']);
+ assert.equal(replay(3).RequiredDocumentFormat,'MD');
+ assert.equal(replay(4).MinLength,0);
+ assert.deepEqual(replay(5).RequiredSourceIds,allowed);
+ assert.deepEqual(legacyMessage('only the third document','',allowed).sources,['c']);
+ assert.equal(legacyMessage('仅看第十份','',allowed).sources,null);
+ assert.equal(legacyDiagnostic('不要新建文件，直接回复','直接回复',allowed).chat,true);
+ assert.equal(legacyDiagnostic('制作八页的幻灯片','制作八页的幻灯片',allowed).pages,8);
+});
+
+test('business: multi-document progress counts unique saves and waits for every current read-back',()=>{
+ const create=id=>({tool:'create_document',outputId:id,kok_call_id:'create-'+id});
+ const read=id=>({tool:'read_document',sources:[id],current:true,kok_call_id:'read-'+id});
+ const rows=receipts=>automaticPlan({
+  taskSpec:{goal:'请生成两份报告',scope:{mode:'all',ids:[]},deliverables:[{kind:'document',count:2}]},
+  tools:['update_plan','create_document','read_document'].map(name=>({function:{name}})),
+  executionPlan:{current:true,automatic:true,receipts}
+ });
+ assert.equal(rows([create('a'),create('a'),read('a')])[0].status,'in_progress');
+ const saved=[create('a'),read('a'),create('b')];
+ assert.deepEqual(rows(saved).map(row=>row.status),['done','in_progress']);
+ assert.deepEqual(rows([...saved,read('b')]).map(row=>row.status),['done','done']);
+});
+test('business: reading and editing instructions distinguish source coverage and revisions',()=>{
+ assert(deriveContract(input('完整阅读这份PPT并总结，直接在聊天里回复。')).RequiresFullSourceCoverage);
+ assert(!deriveContract(input('只看第一份资料，写一段简要摘要')).RequiresFullSourceCoverage);
+ const rewritten=deriveContract(input('Rewrite this existing report without creating another document.'));
+ assert(rewritten.RequiresTargetedEdit && !rewritten.RequiresDocument);
+ assert.equal(deriveContract(input('制作8页PPT',{adjustments:['不要8页。']})).RequestedPages,0);
+ assert.equal(deriveContract(input('制作8页PPT',{adjustments:['改为5页PPT，不要8页。']})).RequestedPages,5);
+});
+
+test('paired corrections precede pending approvals but wait for writes and preserve ordinary queues',()=>{
+ const call={id:'old',tool:'edit_spreadsheet',status:'pending',steering:1,retryable:false};
+ const review={approvalPolicy:'each',project:true,child:false,foreground:true,steering:1,grants:[],pairedRevision:true,correctionQueued:true};
+ const next={operation:'next',state:{status:'waiting',phase:'',error:'',errorKind:'',retryable:false,cancelRequested:false},
+  calls:[call],review,writing:false,requests:4,requestLimit:12,forced:true,steer:'new'};
+ assert.deepEqual(taskControl(next),{action:'steer',id:'new'});
+ assert.equal(taskControl({...next,writing:true}).action,'wait');
+ assert.equal(taskControl({...next,calls:[{...call,status:'failed',errorKind:'uncertain_write'}]}).action,'fail');
+ assert.equal(taskControl({...next,review:{...review,pairedRevision:false}}).action,'wait');
+ assert.equal(taskControl({...next,steer:null,follow:'later',review:{...review,correctionQueued:false}}).action,'wait');
+ const decision={operation:'approval',review,call,active:true,approve:true,batch:false,grant:false,automatic:false};
+ assert.equal(taskControl(decision).action,'fail');
+ assert.equal(taskControl({...decision,approve:false}).action,'fail');
+ assert.equal(taskControl({...decision,automatic:true}).action,'wait');
+ assert.equal(taskControl({...decision,review:{...review,correctionQueued:false}}).action,'apply');
+});
+
+test('paired progress keeps both targets and requires current evidence after a short correction',()=>{
+ const doc={tool:'replace_document_text',outputId:'doc',kok_call_id:'write',current:true};
+ const sheet={tool:'edit_spreadsheet',outputId:'sheet',kok_call_id:'cell',current:true,verified:true};
+ const read={tool:'read_document',sources:['doc'],current:true,kok_call_id:'read'};
+ const rows=receipts=>automaticPlan({
+  taskSpec:{goal:'修改两份文件',scope:{mode:'selected',ids:['doc','sheet']},deliverables:[],targetedEdit:true},
+  guidance:{latestUser:'结束时间也往后推半小时。'},
+  tools:['update_plan','read_document','read_spreadsheet','replace_document_text','edit_spreadsheet'].map(name=>({function:{name}})),
+  executionPlan:{current:true,automatic:true,pairedRevision:true,receipts}
+ });
+ assert.deepEqual(rows([doc,read]).map(r=>r.id),['inputs','cells','edit','verify']);
+ assert.deepEqual(rows([doc,read]).map(r=>r.status),['done','in_progress','done','pending']);
+ assert.equal(rows([doc,read,{...sheet,current:false}]).at(-1).status,'pending');
+ assert.equal(rows([{...doc,current:false},read,sheet]).at(-1).status,'pending');
+ assert.equal(rows([doc,read,sheet]).at(-1).status,'done');
+});
+
+test('receipt wording distinguishes retired proposals from user refusals and undone saves',()=>{
+ const calls=['superseded','user','restart'].map(error=>({id:error,tool:'edit_spreadsheet',status:'skipped',error}));
+ calls.push({id:'undo',tool:'replace_document_text',status:'done',opUndone:true});
+ const result=shapeTaskReceipts({calls,budget:14000,maxExactChars:12000});
+ assert.match(result.superseded,/superseded/);
+ assert.match(result.user,/rejected/);
+ assert.match(result.restart,/reopened/);
+ assert.match(result.undo,/undone/);
+});
+
+test('paired project revisions expose two editors only after explicit selection, respecting read-only policy',()=>{
+ const request=input('只检查。',{adjustments:['对照来源，修改表格和文档正文。']});
+ request.environment.projectRevision='document+spreadsheet';
+ request.environment.tools=[...names,'edit_spreadsheet','read_spreadsheet','create_spreadsheet','recalculate_sheet'];
+ const edits=planTask(request);
+ assert.equal(edits.contract.RequiresTargetedEdit,true);
+ assert.deepEqual(edits.tools.filter(t=>!t.startsWith('read_')&&!['update_plan','finish_task'].includes(t)),
+   ['replace_document_text','edit_spreadsheet']);
+ for(const change of [{approvalPolicy:'read_only'},{intent:'discuss'},{adjustments:['先别改文件。']}]){
+   const plan=planTask({...request,...change});
+   assert(!plan.tools.some(t=>t==='edit_spreadsheet'||t==='replace_document_text'));
+ }
+});
+
+test('paired delivery requires both matching current receipts even if an edit constraint disappears',()=>{
+ const evidence={requirement:{requiresTargetedEdit:true},workspaceVersion:0,
+   pairedRevision:{documentId:'doc',spreadsheetId:'sheet',sheetVerified:true},
+   edit:{id:'doc',readable:true,readBack:true,qualityErrors:[]}};
+ assert.equal(deliveryProblem(evidence),'');
+ assert.match(deliveryProblem({...evidence,edit:null}),/doc/);
+ assert.match(deliveryProblem({...evidence,edit:{...evidence.edit,id:'other'}}),/doc/);
+ assert.match(deliveryProblem({...evidence,edit:{...evidence.edit,readBack:false}}),/回读/);
+ assert.match(deliveryProblem({...evidence,requirement:{chatOnly:true},
+   pairedRevision:{...evidence.pairedRevision,sheetVerified:false}}),/sheet/);
 });

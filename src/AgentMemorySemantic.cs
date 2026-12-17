@@ -25,9 +25,9 @@ namespace kok {
             try {
                 if (new FileInfo(VectorFile).Length > 2 * 1024 * 1024) throw new InvalidDataException();
                 var data = Library.Json.Deserialize<AgentMemoryVectorData>(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(VectorFile), null, DataProtectionScope.CurrentUser)));
-                if (data == null || data.items == null || data.items.Count > 128 || data.items.Any(v => v == null || !AgentJournal.ValidId(v.revision) || v.values == null || v.values.Count < 2 || v.values.Count > 16384 || v.values.Any(x => Double.IsNaN(x) || Double.IsInfinity(x)))) throw new InvalidDataException();
-                if (data.key != key) return new AgentMemoryVectorData { key = key };
-                return data;
+                var check = AgentBusinessCore.Invoke<Dictionary<string, object>>("memory_validate_vectors", new { key, data });
+                if (!AgentTaskState.Get<bool>(check, "valid")) throw new InvalidDataException();
+                return AgentTaskState.Get<bool>(check, "matchedKey") ? data : new AgentMemoryVectorData { key = key };
             } catch { return new AgentMemoryVectorData { key = key }; }
         }
         void WriteVectors(AgentMemoryVectorData data) {
@@ -65,16 +65,17 @@ namespace kok {
                 data.items = data.items.Where(v => fresh.Any(r => r.revision == v.revision)).Take(128).ToList();
                 lock (vectorGate) WriteVectors(data);
                 var queryVector = (await embedder.Embed(config, new[] { query }, token))[0];
-                var semantic = fresh.Select(r => { var v = data.items.FirstOrDefault(x => x.revision == r.revision); return new { record = r, score = v == null ? -1d : v.values.Zip(queryVector, (a, b) => a * b).Sum() }; })
-                    .Where(x => x.score >= config.minimumSimilarity).OrderByDescending(x => x.score).Take(Math.Max(limit, 8)).ToList();
-                if (semantic.Count == 0) return lexical;
-                var scores = new Dictionary<string, double>();
-                int position = 0;
-                foreach (var row in lexical) scores[row.id] = 1d / (60 + ++position);
-                position = 0;
-                foreach (var row in semantic) { double before; scores[row.record.id] = (scores.TryGetValue(row.record.id, out before) ? before : 0) + 1d / (60 + ++position); }
+                var ranked = AgentBusinessCore.Invoke<Dictionary<string, object>>("memory_rank_hybrid", new {
+                    fresh = fresh.Select(r => new { r.id, r.revision }).ToArray(),
+                    vectors = data.items,
+                    queryVector,
+                    lexicalIds = lexical.Select(r => r.id).ToArray(),
+                    minimumSimilarity = config.minimumSimilarity,
+                    limit
+                });
+                var ids = AgentTaskState.Get<List<string>>(ranked, "ids") ?? new List<string>();
                 var byId = fresh.ToDictionary(r => r.id);
-                return scores.OrderByDescending(pair => pair.Value).Where(pair => byId.ContainsKey(pair.Key)).Take(Math.Max(1, Math.Min(5, limit))).Select(pair => byId[pair.Key]).ToList();
+                return ids.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
             } catch (OperationCanceledException) { throw; } catch (Exception) { return lexical; }
         }
 
@@ -82,10 +83,9 @@ namespace kok {
             if (left == null || right == null) return false;
             return new HashSet<string>(left.Where(id => id != null)).SetEquals(new HashSet<string>(right.Where(id => id != null)));
         }
-        static string Normalize(string text) { return new string((text ?? "").ToLowerInvariant().Where(c => Char.IsLetterOrDigit(c) || c >= 0x4e00 && c <= 0x9fff).ToArray()); }
         internal static bool NearDuplicate(string left, string right) {
-            string a = Normalize(left), b = Normalize(right);
-            return a.Length >= 8 && a == b;
+            var r = AgentBusinessCore.Invoke<Dictionary<string, object>>("memory_near_duplicate", new { left = left ?? "", right = right ?? "" });
+            return AgentTaskState.Get<bool>(r, "duplicate");
         }
     }
 }

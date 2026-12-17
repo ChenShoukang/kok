@@ -1,5 +1,13 @@
 # kok changelog
 
+## v0.18.0 · Preview
+
+- **Coordinated DOCX + XLSX revisions**: Inspect a project, select one kok-managed DOCX and one XLSX, then preview, approve and undo text and cell changes separately in the same task. Send updated instructions during review, choose “Revise this only” when both previews are pending, and resume after a restart with receipts for saved changes.
+- **Persistent Agent Personal Profile**: Added a toolbar-accessible Personal Profile panel in Agent organizing Collaboration Style, User Profile and Default Delivery Conventions in one place, with four practical presets (Direct & Practical, Rigorous Review, Executive & Slides, Engineering & Code), quick style rule chips, encrypted local storage, live prompt preview and safe clearing without removing unrelated habits or skills.
+- **Single-runtime packaging & zero-copy AppContainer sandbox**: Reuses the bundled Electron host as the single Node runtime (omitting standalone `node.exe`, -92.5 MB), replaces `SharpToken.dll`, `NCrontab.dll` and five transitive .NET DLLs (-8.9 MB) with the shared lazy `js-tiktoken` `cl100k_base` encoder in the persistent TypeScript daemon, and grants `ALL APPLICATION PACKAGES` (`S-1-15-2-1`) in-place on the four read-only Electron host files—eliminating the ~250 MiB temporary runtime copy per sandbox job while verifying network isolation and clean forced termination.
+- **TypeScript migration & reliability**: Reduced production C# by 20.02% in lines and 25.23% in bytes versus `v0.17.0` (42.31% C# share across native + runtime, zero production compiler warnings); fixed multi-document acceptance counts, length bound parsing, and spreadsheet cell-edit intent detection; external workbook or source changes invalidate stale previews and skipping required edits leaves tasks partial.
+- [Installation, release scope and validation notes](docs/RELEASE_NOTES.md)
+
 ## v0.17.0 · Preview
 
 - The Windows ZIP launches the Electron desktop app. Projects and library data stay on this computer.
