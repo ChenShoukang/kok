@@ -10,6 +10,9 @@ $versionFile = Join-Path $electronDist 'version'
 if (!(Test-Path -LiteralPath $electronExe) -or !(Test-Path -LiteralPath $versionFile) -or (Get-Content -LiteralPath $versionFile -Raw).Trim() -ne $electronVersion) {
     & npm.cmd --prefix $shellDir ci --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw 'Unable to install the locked Electron runtime.' }
+    # Electron 45+ ships an explicit install-electron script instead of running a postinstall hook.
+    & node (Join-Path $shellDir 'node_modules\electron\install.js')
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $electronExe)) { throw 'Unable to download the locked Electron binary.' }
 }
 & (Join-Path $root 'build.ps1') -Test:(-not $SkipTests)
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
