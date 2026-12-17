@@ -57,6 +57,8 @@ foreach ($suite in $Suites) {
     $stages = if ($suite -in @('agent-legacy-project','agent-personal','project-paired-revision')) { @('pause','resume') } else { @('run') }
     foreach ($stage in $stages) {
         $previousCdpEndpoint = $env:KOK_TEST_CDP_ENDPOINT
+        $previousExecutable = $env:KOK_TEST_EXECUTABLE
+        $previousNativeRoot = $env:KOK_TEST_NATIVE_ROOT
         $previousFixtureRuntime = $env:KOK_TEST_RUNTIME
         $previousWebFixture = $env:KOK_TEST_ALLOW_LOOPBACK_WEB
         $previousLegacyStage = $env:KOK_TEST_LEGACY_STAGE
@@ -69,6 +71,8 @@ foreach ($suite in $Suites) {
         $arguments += @('--kok-debug', '--test-silent', '--data-dir', ('"' + $profile + '"'))
         $process = Start-Process -FilePath $electronExe -ArgumentList $arguments -PassThru -WindowStyle Hidden
         $env:KOK_TEST_PROFILE = $profile
+        $env:KOK_TEST_EXECUTABLE = $electronExe
+        $env:KOK_TEST_NATIVE_ROOT = $nativeRoot
         $env:KOK_TEST_RUNTIME = Join-Path $nativeRoot 'runtime\research'
         try {
             $ready = $false
@@ -102,6 +106,8 @@ foreach ($suite in $Suites) {
             if ($code -ne 0) { throw "Electron suite failed: $suite" }
         } finally {
             $env:KOK_TEST_CDP_ENDPOINT = $previousCdpEndpoint
+            $env:KOK_TEST_EXECUTABLE = $previousExecutable
+            $env:KOK_TEST_NATIVE_ROOT = $previousNativeRoot
             $env:KOK_TEST_RUNTIME = $previousFixtureRuntime
             $env:KOK_TEST_ALLOW_LOOPBACK_WEB = $previousWebFixture
             $env:KOK_TEST_LEGACY_STAGE = $previousLegacyStage
