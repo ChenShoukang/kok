@@ -2,14 +2,14 @@
 
 [English](DEVELOPMENT.en.md) · [项目首页](../README.md) · [v0.18.0 计划](PLAN_0.18.0.md)
 
-仓库版本为 v0.17.0 公开预览，工作区包含 v0.18.0 开发内容。版本号、发布开关和打包结果分别核对。开发候选使用独立目录。
+当前仓库版本为 **v0.18.0 Preview**。版本号、发布开关和打包结果由 `tools/check-version.cjs` 与 CI 分别核对；本地开发候选包输出到 `dist/candidates/` 独立目录。
 
 ## 从入口追踪一次任务
 
 | 位置 | 职责 |
 | --- | --- |
 | `shell/main.cjs`、`shell/preload.cjs` | Electron 窗口、渲染进程沙箱、隔离的消息桥与本地资源协议 |
-| `ui/index.html`、`ui/modules/` | 兼容脚本按顺序加载。Agent 入口为 `agent-runtime.mjs`，结果、差异和项目选择分别见 `agent-results.mjs`、`agent-markup.mjs` 和 `agent-project-results.mjs` |
+| `ui/index.html`、`ui/modules/` | 兼容脚本按顺序加载。Agent 入口为 `agent-runtime.mjs`，个人档案、结果、差异和项目选择分别见 `agent-profile.mjs`、`agent-results.mjs`、`agent-markup.mjs` 和 `agent-project-results.mjs` |
 | `shell/bridge-client.cjs`、`src/` | 通过 JSON-RPC 调用无界面的 `kok-agent.exe`。宿主校验读写范围、持久化任务与执行文件操作 |
 | `runtime/research/src/` | 常驻内核、工具规划、任务控制与交付判定。部分业务调用仍通过独立 Node 进程执行 |
 | `runtime/executors/` | TypeScript 执行器。迁移统计使用 `node tools/measure-migration.ts` |

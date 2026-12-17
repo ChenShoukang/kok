@@ -4,11 +4,11 @@ For a topic-based manual (setup, the three areas, Agent, library, settings and r
 [kok help center (Chinese)](help/index.md). This page is the fuller historical guide; some details may lag the
 current version.
 
-v0.9.0 adds source indexing, local semantic search, browser capture, Windows OCR and portable export/restore. See the [new workflow guide](LIBRARY_0.9.0.en.md).
+v0.18.0 adds coordinated DOCX + XLSX project revisions, the persistent Agent Personal Profile panel, and single-runtime Electron packaging with zero-copy AppContainer sandboxing; see [Release notes](RELEASE_NOTES.md). Source indexing, local semantic search, browser capture, Windows OCR and portable export/restore are covered in the [v0.9.0 workflow guide](LIBRARY_0.9.0.en.md).
 
 [中文](GUIDE.md) · [Project home](../README.en.md) · [Documentation](README.en.md)
 
-kok connects local media, images, documents and books to one workflow for organizing and recording what matters. Use it for playback and reading, or go further with notes, source-linked Clips, topic Spaces and optional AI. This guide describes v0.10.1 Preview; available controls depend on mode, enabled modules and format.
+kok connects local media, images, documents and books to one workflow for organizing and recording what matters. Use it for playback and reading, or go further with notes, source-linked Clips, topic Spaces and optional AI. Available controls depend on mode, enabled modules and format.
 
 The top level is organized by what you are doing: **Agent, My works and Library**. Agent asks and runs tasks; My works creates, continues and organizes projects; Library watches, listens, reads and manages content on its own. File types and tools open inside each area; the private folder and Settings stay at the bottom of the rail.
 

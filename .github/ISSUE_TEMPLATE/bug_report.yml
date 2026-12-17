@@ -11,13 +11,13 @@ body:
     id: version
     attributes:
       label: kok 版本 / App version
-      placeholder: 例如 v0.8.1 / v0.6.2-r2
+      placeholder: 例如 v0.18.0 / v0.17.0
     validations:
       required: true
   - type: input
     id: environment
     attributes:
-      label: Windows、WebView2 与屏幕缩放 / Windows, WebView2 and display scale
+      label: Windows、Electron 内核与屏幕缩放 / Windows, Electron and display scale
       description: 填写已知信息即可 / Include what you know.
     validations:
       required: true

@@ -15,16 +15,16 @@ v0.17.0 起使用随包的 Electron；v0.16.x 旧包使用 Microsoft 的 [WebVie
 
 ## 下载并运行
 
-1. 打开 GitHub 发布页下载 `kok-0.17.0-win-x64.zip` 和对应的 `.sha256` 校验文件（如需开始菜单快捷方式，可一并下载 `kok-0.17.0-install.ps1`）。[v0.17.0 Preview](https://github.com/ChenShoukang/kok/releases/tag/v0.17.0)
+1. 打开 GitHub 发布页下载 `kok-0.18.0-win-x64.zip` 和对应的 `.sha256` 校验文件（如需开始菜单快捷方式，可一并下载 `kok-0.18.0-install.ps1`）。[v0.18.0 Preview](https://github.com/ChenShoukang/kok/releases/tag/v0.18.0)
 2. 校验下载的 ZIP（可选）：将文件哈希与 `.sha256` 内容比较。
 3. 把完整 ZIP 解压到一个**可写目录**（例如 `D:\Apps\kok`），保留 `kok.exe` 旁随包附带的文件和目录。
 4. 双击 `kok.exe` 启动。
 
-## v0.17.0 可选安装方式
+## v0.18.0 可选安装方式
 
-直接使用便携版时，完整解压 ZIP，运行顶层 `kok.exe`。已有资料库请先退出旧版并备份整个 `data` 文件夹。
+直接使用便携版时，完整解压 ZIP，运行顶层 `kok.exe`（v0.18.0 起由 Electron 统一承载桌面与 Node 运行时，无需额外安装 Node.js）。已有资料库请先退出旧版并备份整个 `data` 文件夹。
 
-如果希望从开始菜单启动，把同一版本的 `kok-0.17.0-install.ps1` 和原始 ZIP 放在同一目录。在允许执行本地脚本的 PowerShell 中运行 `.\kok-0.17.0-install.ps1`。脚本核对 ZIP 的 SHA-256，为当前用户安装到 `%LOCALAPPDATA%\Programs\kok` 的独立版本目录，创建带版本号的开始菜单快捷方式。若系统限制脚本执行，直接使用便携版即可。
+如果希望从开始菜单启动，把同一版本的 `kok-0.18.0-install.ps1` 和原始 ZIP 放在同一目录。在允许执行本地脚本的 PowerShell 中运行 `.\kok-0.18.0-install.ps1`。脚本核对 ZIP 的 SHA-256，为当前用户安装到 `%LOCALAPPDATA%\Programs\kok` 的独立版本目录，创建带版本号的开始菜单快捷方式。若系统限制脚本执行，直接使用便携版即可。
 
 通过快捷方式启动时，资料库位于 `%LOCALAPPDATA%\kok\Library`，后续安装的版本也会使用它。旧便携版资料不会自动迁移。升级前先备份资料库，避免同时打开两个版本。卸载时只移除对应版本的程序目录和开始菜单快捷方式，保留资料库。
 

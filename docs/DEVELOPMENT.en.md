@@ -2,12 +2,12 @@
 
 [中文](DEVELOPMENT.md) · [Project home](../README.en.md) · [v0.18.0 plan](PLAN_0.18.0.md)
 
-The current preview is v0.17.0. The working tree includes development changes for v0.18.0. Check the version and release settings separately before publishing.
+The current repository version is **v0.18.0 Preview**. Version numbers, release switches and package hashes are verified by `tools/check-version.cjs` and CI; local candidate builds write to isolated folders under `dist/candidates/`.
 
 ## Execution path
 
 - `shell/main.cjs` hosts Electron. The sandboxed renderer communicates through `shell/preload.cjs`.
-- `ui/index.html` loads compatibility scripts in order. The agent entry point is `ui/modules/agent-runtime.mjs`. See `agent-results.mjs`, `agent-markup.mjs` and `agent-project-results.mjs` for receipts, diffs and project selection.
+- `ui/index.html` loads compatibility scripts in order. The agent entry point is `ui/modules/agent-runtime.mjs`. See `agent-profile.mjs`, `agent-results.mjs`, `agent-markup.mjs` and `agent-project-results.mjs` for Personal Profile, receipts, diffs and project selection.
 - `shell/bridge-client.cjs` connects to the headless .NET Framework helper in `src/` over JSON-RPC. The helper enforces file access, journals tasks and applies approved changes.
 - `runtime/research/src/` contains the persistent kernel, task control, planning and verification. Some business logic still uses short-lived Node processes. See also `runtime/executors/` and `node tools/measure-migration.ts`.
 

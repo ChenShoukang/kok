@@ -2,13 +2,13 @@
 
 中文 · [English](ROADMAP.en.md)
 
-> 更新于 2026-12-12。kok 要做 **一个有审美、了解个人工作习惯的 Windows 本地 Agent**。用户可以回到自己的资料、项目和作品，接着完成下一次交付。v0.17.0 现已作为公开预览版发布，后续将按路线图继续优化与完善。[长期技术与产品规划](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 里程碑清单](docs/MILESTONES_0.17_TO_1.0.md)
+> 更新于 2026-12-17。kok 要做 **一个有审美、了解个人工作习惯的 Windows 本地 Agent**。用户可以回到自己的资料、项目和作品，接着完成下一次交付。v0.18.0 现已作为公开预览版发布（含同任务 DOCX + XLSX 联合修订、Agent 常驻个人档案、单一 Electron 运行时、零拷贝 AppContainer 沙箱及生产 C# 净减 20%+），后续将继续按路线图推进真实场景打磨与演进。[长期技术与产品规划](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 里程碑清单](docs/MILESTONES_0.17_TO_1.0.md) · [v0.18.0 验证记录](docs/CANDIDATE_0.18.0_2026-12-17.md)
 
-## v0.18.0 · Windows 桌面优先
+## v0.18.0 · Windows 桌面优先（已发布 Preview）
 
-[版本计划与迁移清单](docs/PLAN_0.18.0.md) · [可交互桌面原型](docs/design/kok-desktop-018.html) · [界面规范与验收](docs/design/DESKTOP_0.18.0.md)
+[发布说明](docs/RELEASE_NOTES.md) · [版本计划与迁移清单](docs/PLAN_0.18.0.md) · [实测与轻量化记录](docs/CANDIDATE_0.18.0_2026-12-17.md) · [可交互桌面原型](docs/design/kok-desktop-018.html) · [界面规范与验收](docs/design/DESKTOP_0.18.0.md)
 
-一个任务贯穿文档和表格，先找出受影响的文件，再逐项确认、重启续做、逐份核对。新业务统一用 TypeScript，目标是生产 C# 的行数和字节数都比 v0.17.0 至少减少 20%。原型使用模拟资料。下方早期工期和版本标签保留作历史参考。
+一个任务贯穿文档和表格，先找出受影响的文件，再逐项确认、局部调整、重启续做、逐份核对；新增 Agent 常驻「个人档案」面板（4 套预设 + 协作风格 / 个人画像 / 默认交付约定）；完成单一 Electron 运行时、零拷贝 AppContainer 沙箱与共享懒加载分词器轻量化，生产 C# 较 v0.17.0 净减 20.02% 行数与 25.23% 字节。下方早期工期和版本标签保留作历史参考。
 
 ## 个人 Agent 与设计
 

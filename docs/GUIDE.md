@@ -2,7 +2,7 @@
 
 第一次用 kok，可以从[帮助中心](help/index.md)开始，按步骤[写下第一篇笔记](help/getting-started/first-work.md)或[用资料做报告和 PPT](help/getting-started/first-agent-project.md)。本页是常用功能速查。
 
-v0.9.0 新增正文索引、本机语义检索、浏览器采集、Windows OCR 与便携导出恢复，操作和边界见[新功能指南](LIBRARY_0.9.0.md)。
+v0.18.0 新增同任务 DOCX + XLSX 联合修订（见[同一任务联合修订](help/works/continue-editing.md#同一任务联合修订文档与表格)）与 Agent 常驻[个人档案](help/agent/memory-schedules.md#个人档案)；正文索引、本机语义检索、浏览器采集、Windows OCR 与便携导出恢复见[资料库新功能指南](LIBRARY_0.9.0.md)。
 
 [English](GUIDE.en.md) · [项目首页](../README.md) · [文档目录](README.md)
 

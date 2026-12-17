@@ -4,7 +4,7 @@ kok 是一个本地优先的工作台。你可以读、看、听电脑里的资�
 
 [入门](#由此开始) · [Agent](#agent) · [我的作品](#我的作品) · [资料库](#资料库) · [设置](#设置) · [常见问题](reference/faq.md)
 
-这份帮助适用于 **v0.15.0 Preview**。下载、系统要求和更新方式见[安装 kok](getting-started/install.md)。
+这份帮助适用于 **v0.18.0 Preview**。下载、系统要求和更新方式见[安装 kok](getting-started/install.md)。
 
 
 ## 由此开始
@@ -23,6 +23,8 @@ kok 是一个本地优先的工作台。你可以读、看、听电脑里的资�
 
 | 你想做什么 | 操作说明 |
 | --- | --- |
+| 在同一任务中同时修订文档和表格 | [同一任务联合修订文档与表格](works/continue-editing.md#同一任务联合修订文档与表格) |
+| 配置 Agent 的协作风格、个人画像与默认交付约定 | [个人档案、长期记忆与计划任务](agent/memory-schedules.md#个人档案) |
 | 新建 PPT、双击改字或拖动换页 | [制作与编辑演示文稿](works/presentations.md) |
 | 做一份下周可换表继续交付的客户周报 | [从表格开始做客户周报](getting-started/first-agent-project.md#做一期可接着更新的客户周报) |
 | 改报告中的一段，或找回旧稿 | [编辑、对比与恢复文档](works/create-documents.md) |
@@ -50,7 +52,7 @@ kok 是一个本地优先的工作台。你可以读、看、听电脑里的资�
 - [发起一个 Agent 任务](agent/start-task.md)
 - [审查与撤销修改](agent/review-changes.md)
 - [找回结果与继续任务](agent/results-history.md)
-- [长期记忆与计划任务](agent/memory-schedules.md)
+- [个人档案、长期记忆与计划任务](agent/memory-schedules.md)
 - [外部工具 MCP](agent/mcp.md)
 - [技能、用量与费用](agent/skills-budget.md)
 

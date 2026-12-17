@@ -2,13 +2,13 @@
 
 [中文](ROADMAP.md) · English
 
-> Updated 2026-12-12. kok is a **local Windows personal agent designed around how you work and the quality of what you deliver**. Return to your files, projects and deliverables to pick up where you left off. v0.17.0 is now published as a public preview; remaining roadmap scope and polish continue in upcoming updates. [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md)
+> Updated 2026-12-17. kok is a **local Windows personal agent designed around how you work and the quality of what you deliver**. Return to your files, projects and deliverables to pick up where you left off. **v0.18.0** is now published as a public preview (delivering coordinated DOCX + XLSX revisions, the persistent Agent Personal Profile, single-runtime Electron packaging, zero-copy AppContainer sandboxing and >20% production C# reduction). [Product and engineering plan (Chinese)](docs/LONG_TERM_PLAN_0.17_TO_1.0.md) · [M0–M8 milestone tracker (Chinese)](docs/MILESTONES_0.17_TO_1.0.md) · [v0.18.0 validation (Chinese)](docs/CANDIDATE_0.18.0_2026-12-17.md)
 
-## v0.18.0 · Windows desktop
+## v0.18.0 · Windows desktop (Published Preview)
 
-[Release plan and migration targets (Chinese)](docs/PLAN_0.18.0.md) · [Interactive desktop concept](docs/design/kok-desktop-018.html) · [Design checks (Chinese)](docs/design/DESKTOP_0.18.0.md)
+[Release notes](docs/RELEASE_NOTES.md) · [Release plan and migration targets (Chinese)](docs/PLAN_0.18.0.md) · [Validation and slimming record (Chinese)](docs/CANDIDATE_0.18.0_2026-12-17.md) · [Interactive desktop concept](docs/design/kok-desktop-018.html) · [Design checks (Chinese)](docs/design/DESKTOP_0.18.0.md)
 
-Keep a single task across a document and a workbook. Identify affected files, review each change, resume after a restart and verify every saved output. Move business logic to TypeScript and target a 20% reduction in both C# production lines and bytes from the v0.17.0 baseline. The concept uses simulated files. The estimates below are historical.
+Keep a single task across a document and a workbook: identify affected files, review each change, adjust one preview without discarding the other, resume after a restart and verify every saved output. Includes the persistent Agent Personal Profile panel (four presets, Collaboration Style, User Profile and Default Delivery Conventions), single-runtime Electron packaging with zero-copy AppContainer sandboxing, and a 20.02% line / 25.23% byte reduction in production C# vs. v0.17.0. The milestone estimates below are historical.
 
 ## Personal agent and design
 

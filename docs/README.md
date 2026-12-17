@@ -8,7 +8,7 @@
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
-| v0.18.0 桌面端与 TypeScript 迁移 | [执行计划](PLAN_0.18.0.md) · [桌面原型](design/kok-desktop-018.html) · [视觉规范](design/DESKTOP_0.18.0.md) |
+| v0.18.0 联合修订、个人档案与轻量化发布 | [发布说明](RELEASE_NOTES.md) · [验证与轻量化记录](CANDIDATE_0.18.0_2026-12-17.md) · [执行计划](PLAN_0.18.0.md) · [桌面原型](design/kok-desktop-018.html) · [视觉规范](design/DESKTOP_0.18.0.md) |
 | v0.16 什么时候算做完、为什么暂不发布 | [整体完成清单与发行条件](archive/V016_COMPLETION_CHECKLIST.md) |
 | v0.16.3 结构化需求补齐、用户原话与重启恢复 | [实现、验证与边界](VALIDATION_0.16.3.md) |
 | 开源项目怎么复用、哪些自写代码需要替换 | [开源复用优先路线](archive/OPEN_SOURCE_REUSE_PLAN.md) |
