@@ -55,10 +55,20 @@ jobs:
             dist/kok-*-win-x64.zip.sha256
             dist/kok-*-install.ps1
   agent-ui:
-    name: Release package desktop integration
+    name: Release package desktop integration (${{ matrix.shard }})
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: core-media
+            suites: ui,app-modes,works-navigation,agent-home-layout,image-projects,image-agent,agent-profile
+          - shard: agent-core
+            suites: agent-research,agent-foundation,agent-coding,agent-reviews,agent-evidence,agent-requirements,agent-requirement-change
+          - shard: agent-projects
+            suites: agent-project-sources,project-paired-revision,agent-web,agent-vision,agent-browser,spreadsheet,spreadsheet-links
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
@@ -72,13 +82,15 @@ jobs:
         with:
           name: kok-windows-2025-win-x64
           path: dist
-      - name: Exercise the release ZIP with local fixtures
+      - name: Exercise the release ZIP with local fixtures (${{ matrix.shard }})
         shell: pwsh
-        run: ./tools/test-package.ps1
+        env:
+          KOK_ELECTRON_SUITES: ${{ matrix.suites }}
+        run: ./tools/test-package.ps1 -ElectronSuites ($env:KOK_ELECTRON_SUITES -split ',')
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: agent-desktop-evidence
+          name: agent-desktop-evidence-${{ matrix.shard }}
           if-no-files-found: ignore
           path: |
             test-output/**/results.json

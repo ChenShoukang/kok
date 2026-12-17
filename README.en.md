@@ -1,28 +1,53 @@
-# kok · Personal AI workspace for Windows
+<p align="center">
+  <img src="docs/assets/logo.png" alt="kok" width="72" height="72">
+</p>
 
-Describe a task, inspect the sources the agent used, and decide which changes to save. Projects, task records, personal profiles and work files stay on your PC.
+# kok · Personal AI Workspace for Windows
 
-[Download the v0.18.0 preview](https://github.com/ChenShoukang/kok/releases/tag/v0.18.0) · [中文](README.md) · [User guide](docs/GUIDE.en.md) · [Development](docs/DEVELOPMENT.en.md)
+Describe a task, inspect the exact sources the agent read, and decide item by item which changes to save. Projects, task records, personal profiles, and work files stay on your PC.
 
-## Try a weekly report
+[Download v0.18.0 Preview](https://github.com/ChenShoukang/kok/releases/tag/v0.18.0) · [中文](README.md) · [User Guide](docs/GUIDE.en.md) · [Release Notes](docs/RELEASE_NOTES.md) · [Development](docs/DEVELOPMENT.en.md)
 
-1. Download `kok-0.18.0-win-x64.zip` and its SHA-256 file. Verify the archive, extract it in full and launch `kok/kok.exe`. Windows 10 or 11 x64 and .NET Framework 4.8 are required. A per-user installer is also available.
-2. Choose Smart mode and [configure a model provider](docs/AI_PROVIDERS.md) for agent tasks. Pure mode supports offline library use.
-3. In My works, start a client report with the first spreadsheet and meeting notes in `samples/weekly-report`. Check the report and slides against the inputs.
-4. Reopen the project with the second spreadsheet. Review where the total changes from 30 to 55 before adopting the updates. [Walkthrough in Chinese](docs/help/getting-started/first-agent-project.md)
+![kok v0.18.0 Agent Workspace](docs/screenshots/v018-agent-en.png)
 
-## Where to work
+## Core Capabilities (v0.18.0)
 
-- **Agent** lets you configure your Personal Profile (collaboration style, user profile and default delivery conventions), select sources, preview changes, review saved results and continue eligible tasks.
-- **My works** reopens projects, coordinates joint DOCX + XLSX revisions, and continues editing documents, slides, spreadsheets, posters and subtitle drafts.
-- **Library** keeps local files searchable and tracks reading and playback progress, notes and excerpts.
+| Area | What you can do |
+| --- | --- |
+| **Agent Workspace** | Pick source scope and configure your Personal Profile, state a goal, inspect real reading receipts and diff previews, approve changes one by one, and verify saved results |
+| **My Works** | Manage projects, coordinate joint DOCX + XLSX revisions in one task, continue editing documents, PPTX decks, spreadsheets, posters, and subtitle drafts, and trace source updates |
+| **Local Library** | Import and search local videos, photos, music, documents (PDF / DOCX / MD / TXT), and books (EPUB) with notes, excerpts, and saved reading/playback progress |
 
-**New in v0.18.0**: coordinated DOCX + XLSX revisions in a single task with separate diff previews, targeted “Revise this only” adjustments, restart resume and independent undo; a persistent **Personal Profile** panel in Agent with four practical presets, quick style rules and editable encrypted storage; and a leaner single-runtime Electron package with zero-copy AppContainer sandboxing (0-byte temp overhead and verified network isolation) and a shared lazy TypeScript tokenizer. [Release notes](docs/RELEASE_NOTES.md) · [Development plan](docs/PLAN_0.18.0.md)
+### What’s New in v0.18.0
 
-## Limits
+- **Persistent Personal Profile**: Accessible from the Agent toolbar with four practical presets (*Direct & Practical*, *Rigorous Review*, *Executive & Slides*, *Engineering & Code*), quick style rules, user profile, and default delivery conventions. Stored locally with Windows DPAPI encryption, applied across sessions, and editable or clearable anytime.
+- **Coordinated DOCX + XLSX Revisions**: Update linked report documents and spreadsheets in a single task with separate diff previews, targeted “Revise this only” steering, restart resume, and independent undo.
+- **Single-Runtime Slimming & Zero-Copy Sandbox**: Consolidated onto a single Electron runtime and persistent TypeScript business kernel with a shared lazy tokenizer (removing redundant native DLLs), plus in-place zero-copy Windows AppContainer sandboxing (0-byte temp runtime copy, network access blocked).
 
-Remote models may receive selected content, enabled personal profile preferences and task context. Check the scope and provider policy before sharing sensitive material. Source links reflect previous reads. Verify the actual passages and cells yourself. A successful save and read-back cannot establish factual accuracy.
+## Interface Preview (v0.18.0 Screenshots)
 
-Keep backups of important originals. The library index does not contain all source files. Undo is available for supported operations. Basic DOCX edits can change complex formatting. Media encoding and local speech recognition may require optional components.
+### Personal Profile (Style Presets, User Context & Delivery Defaults)
 
-[Formats](docs/FORMATS.en.md) · [Documentation](docs/README.en.md) · [Roadmap](ROADMAP.en.md) · [Changelog](CHANGELOG.en.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+![kok v0.18.0 Personal Profile](docs/screenshots/v018-profile-en.png)
+
+### My Works (Projects, Drafts & Media/Document Tools)
+
+![kok v0.18.0 My Works](docs/screenshots/v018-works-en.png)
+
+## Quick Start: Try a Weekly Report
+
+1. Download `kok-0.18.0-win-x64.zip` and its `.sha256` file, verify the checksum, extract the archive in full, and launch `kok/kok.exe` (requires Windows 10 / 11 x64 and .NET Framework 4.8). A checksum-pinned per-user installer is also available.
+2. Choose **Smart mode** and [configure a compatible model provider](docs/AI_PROVIDERS.md) for Agent tasks, or switch to **Pure mode** anytime for fully offline library use.
+3. In **My works → New client update**, select the week-1 spreadsheet and meeting notes in `samples/weekly-report`, then inspect the generated report against the inputs.
+4. Reopen the project with the week-2 spreadsheet and review how the budget total changing from `30` to `55` affects the draft before approving updates. [Walkthrough (Chinese)](docs/help/getting-started/first-agent-project.md)
+
+## Limits & Boundaries
+
+- **Local storage vs. remote models**: Your library, journals, and personal profile stay on disk. When you use a remote model provider, selected sources, enabled personal profile preferences, and task context may be sent to that endpoint—review scope and provider policies before sharing sensitive data.
+- **Human verification**: Source links reflect prior reads; always check actual passages, cells, and diff previews yourself. A successful save and read-back cannot prove factual accuracy.
+- **Originals & backups**: Importing files never moves originals, and library backups do not copy every external source file. Undo covers supported operations only; keep backups of important originals.
+- **Formats & optional tools**: Basic DOCX edits may alter complex layouts. Playback depends on system codecs, and media export or local speech recognition may require optional components. [Supported Formats](docs/FORMATS.en.md)
+
+---
+
+[User Guide](docs/GUIDE.en.md) · [Documentation](docs/README.en.md) · [Roadmap](ROADMAP.en.md) · [Changelog](CHANGELOG.en.md) · [Development Plan](docs/PLAN_0.18.0.md) · [MIT License](LICENSE) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)

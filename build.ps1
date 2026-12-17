@@ -38,18 +38,15 @@ if (-not (Test-Path $compiler)) {
 $out = Join-Path $root 'dist\kok'
 New-Item -ItemType Directory -Force $out | Out-Null
 & (Join-Path $root 'tools\prepare-media.ps1')
-& (Join-Path $root 'tools\prepare-agent.ps1')
 & (Join-Path $root 'tools\prepare-research-runtime.ps1')
 & (Join-Path $root 'tools\prepare-pdfium.ps1')
 $tagLibrary=Join-Path $root 'tools\media-source\TagLibSharp.dll'
-$agentLibraries=@((Get-Content -LiteralPath (Join-Path $root 'tools\agent-dependencies.json') -Raw | ConvertFrom-Json) | ForEach-Object {Join-Path $root ('tools\agent-source\lib\'+$_.id+'.dll')})
 $references = @('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Web.Extensions.dll','System.Xml.dll','System.Xml.Linq.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Net.Http.dll','System.Security.dll')
 $wpf = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\WPF'
 $references += (Join-Path $wpf 'UIAutomationClient.dll'),(Join-Path $wpf 'UIAutomationTypes.dll')
 $facade=Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL\netstandard\v4.0_2.0.0.0__cc7b13ffcd2ddd51\netstandard.dll'
 if(-not(Test-Path -LiteralPath $facade)){throw '.NET Framework 4.8 netstandard support is required.'}
 $references += $facade
-if ($agentLibraries.Count -gt 0) { $references += $agentLibraries }
 $references += $tagLibrary
 $arguments = @('/nologo','/langversion:latest','/nullable:disable','/target:exe','/platform:x64','/optimize+','/utf8output',('/out:' + (Join-Path $out 'kok-agent.exe')))
 if (Test-Path (Join-Path $root 'ui\kok.ico')) { $arguments += '/win32icon:' + (Join-Path $root 'ui\kok.ico') }
@@ -65,7 +62,6 @@ foreach ($name in @('kok.exe','kok.exe.config','Microsoft.Web.WebView2.Core.dll'
 Copy-Item $tagLibrary -Destination $out -Force
 Copy-Item -LiteralPath (Join-Path $root 'tools\sqlite\sqlite3.dll') -Destination $out -Force
 Copy-Item -LiteralPath (Join-Path $root 'tools\pdfium-source\pdfium.dll') -Destination $out -Force
-if ($agentLibraries.Count -gt 0) { Copy-Item $agentLibraries -Destination $out -Force }
 & (Join-Path $root 'tools\copy-runtime-ui.ps1') -Destination (Join-Path $out 'ui')
 # Remove only known, byte-identical original TTFs left by older local builds.
 foreach($font in (Get-Content -LiteralPath (Join-Path $fontRoot 'manifest.json') -Raw | ConvertFrom-Json).files){

@@ -37,7 +37,6 @@ foreach ($file in @('main.cjs','preload.cjs','bridge-client.cjs','executors.cjs'
 }
 # Keep the C# executable and assemblies together. Stage only runtime inputs from the native build.
 $nativeFiles = @('kok-agent.exe','kok-agent.exe.config','README.md','README.en.md','TagLibSharp.dll','pdfium.dll','sqlite3.dll')
-$nativeFiles += @((Get-Content -LiteralPath (Join-Path $root 'tools\agent-dependencies.json') -Raw | ConvertFrom-Json) | ForEach-Object { $_.id+'.dll' })
 foreach ($file in $nativeFiles) { Copy-Item -LiteralPath (Join-Path $source $file) -Destination $nativeApp }
 & (Join-Path $root 'tools\copy-runtime-ui.ps1') -Destination (Join-Path $nativeApp 'ui')
 & node (Join-Path $root 'tools\stage-runtime.cjs') $nativeApp
