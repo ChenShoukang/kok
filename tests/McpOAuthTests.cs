@@ -43,7 +43,7 @@ static class McpOAuthTests {
  public static void Run(string root,Action<bool,string> check){RunAsync(root,check).GetAwaiter().GetResult();}
  static async Task RunAsync(string root,Action<bool,string> check){
   Directory.CreateDirectory(root);
-  string verifierHash="";string authorizeChallenge="";string resourceParameter="";int registrations=0,exchanges=0,refreshes=0,protectedRequests=0;bool protectedResourceServed=false;
+  string verifierHash="";string resourceParameter="";int registrations=0,exchanges=0,refreshes=0,protectedRequests=0;bool protectedResourceServed=false;
   using(var fixture=new Fixture()){
    fixture.Handler=request=>{
     string path=request.path.Split('?')[0];

@@ -130,15 +130,10 @@ namespace kok {
                 string executable = ResolveExecutable(command);
                 if (executable == null) throw new InvalidDataException("沙箱模式需要可解析的 .exe 可执行文件；请提供完整路径。");
                 string spec = null;
+                SandboxRuntime runtime = null;
                 try {
-                    // Grant ALL APPLICATION PACKAGES (S-1-15-2-1) directly on the immutable Electron host files
-                    // so AppContainer executes kok.exe in-place with zero temporary copy and without breaking
-                    // Electron's install_dir_access.cc startup check.
                     if (bundled && Path.GetFileName(executable).Equals("kok.exe", StringComparison.OrdinalIgnoreCase)) {
-                        string hostDir = Path.GetDirectoryName(executable);
-                        foreach (var file in OsSandbox.NodeFiles) {
-                            OsSandbox.GrantRuntimeFile(Path.Combine(hostDir, file), readOnly: file != "kok.exe");
-                        }
+                        runtime = new SandboxRuntime(executable);
                     } else try { OsSandbox.GrantFile(executable); } catch (UnauthorizedAccessException) { } catch (InvalidDataException) { }
                     spec = OsSandbox.WriteSpec(executable, args, cwd);
                     var helper = OsSandbox.HelperStart(spec);
@@ -146,6 +141,7 @@ namespace kok {
                     RunProcess(helper, timeout, token, out output, out errorText, out exit);
                 } finally {
                     if (spec != null) { try { File.Delete(spec); } catch { } }
+                    runtime?.Dispose();
                 }
                 engine = "appcontainer";
             } else {

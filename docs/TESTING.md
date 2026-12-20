@@ -8,13 +8,13 @@
 
 ## Windows 沙箱定向回归
 
-在项目根目录运行以下命令。将路径换成本轮候选 ZIP，检查输出目录内 `archive.json` 的 `passed`、`appContainer`、`runtimePermissionsUnchanged` 和 `temporaryRuntimeRemoved` 均为 true。
+在项目根目录运行以下命令。将路径换成本轮候选 ZIP，检查输出目录内 `archive.json` 的 `passed`、`appContainer`、`runtimePermissionsUnchanged` 和 `zeroCopyRuntime`、`concurrentOwnerExitVerified`、`interruptedRecoveryVerified`、`bridgeRecoveryVerified`、`desktopRelaunchVerified` 均为 true。
 
 ```powershell
 $previous = $env:KOK_TEST_PAIR_CASE
 try {
     $env:KOK_TEST_PAIR_CASE = 'parallel'
-    .\tools\test-package.ps1 -Archive .\dist\candidates\20261217-161606-cd738674\kok-0.18.0-win-x64.zip -AppContainer -ElectronSuites agent-foundation,agent-coding,app-modes,project-paired-revision
+    .\tools\test-package.ps1 -Archive .\dist\kok-0.18.1-win-x64.zip -AppContainer -ElectronSuites agent-foundation,agent-coding,app-modes,project-paired-revision
 } finally {
     $env:KOK_TEST_PAIR_CASE = $previous
 }
@@ -24,7 +24,7 @@ try {
 
 日常开发只验受影响的入口。会话迁移可用 `npm --prefix runtime/research run check` 做类型检查，更新本地构建后用 `& ./tools/test-electron.ps1 -Suites agent-coding` 验证重开、回执和续接。发布前集中跑整包回归。同一 ZIP 的 SHA-256 一致时，沿用已通过的结果，补验改到的测试或缺失的路径。
 
-用 `package.ps1` 生成 Windows ZIP 和 SHA-256。`tools/test-package.ps1` 校验并解压 ZIP，从其中的 `kok.exe` 启动 Electron，覆盖首页、模式切换、项目、表格和海报等流程。传入包含 FFmpeg 和 FFprobe 的目录时，可以从同一 ZIP 运行视频工程和字幕交付检查。发布以 [路线图各部分的完成状态](MILESTONES_0.17_TO_1.0.md) 和整包验收为准。
+用 `./package.ps1 -Compact` 生成同一版本的 7z 和 ZIP，逐文件比对后运行 `./tools/publish-release.ps1 -ValidateOnly` 校验两份摘要与安装脚本。主分支推送只验证。`release.channel` 为 `stable` 时按正式版生成发布信息，`preview` 对应预览版。发布需要显式开启 `release.publish`，并推送与版本和修订号匹配的标签。`tools/test-package.ps1` 校验并解压 ZIP，从其中的 `kok.exe` 启动 Electron，覆盖首页、模式切换、项目、表格和海报等流程。传入包含 FFmpeg 和 FFprobe 的目录时，可以从同一 ZIP 运行视频工程和字幕交付检查。发布以 [路线图各部分的完成状态](MILESTONES_0.17_TO_1.0.md) 和整包验收为准。
 
 旧项目验收用上一版 Windows 助手生成一个带旧任务记录的项目，再用当前 Electron 打开同一资料库。执行 `./tools/test-electron.ps1 -Suites agent-legacy-project -LegacyProjectHelper <旧版 kok-agent.exe 路径>`。在原会话中批准第一处修改，暂停任务，关闭并重启应用。继续原任务后，核对原待审批操作、第二次独立确认、两次写入回执和任务状态记录。第二处批准前保持文件原值和模型请求计数。[旧项目验收](../tests/agent-legacy-project.cjs)
 

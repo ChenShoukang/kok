@@ -35,6 +35,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.locator('#promptCache').uncheck();await page.locator('#ai-form [type=submit]').click();await page.waitForFunction(()=>!$('#small-dialog').open);
   assert.equal(await page.evaluate(async()=>(await native('aiConfig')).promptCache),false,'the prompt-cache setting can be disabled again');
   console.log('PASS: AI provider prompt-cache toggle defaults off and round-trips through the native public config.');
+  if(await page.evaluate(async()=> (await native('agentRuntimeInfo')).defaultRuntime==='research')){
+   await fresh({});
+   const open=async()=>{await page.locator('[data-agent-platform]').click();await page.waitForSelector('#agent-platform-form');};
+   await open();
+   const form=page.locator('#agent-platform-form');
+   for(const name of ['reserveTokens','keepRecentTokens','allowDelegation','semanticCompression']){
+    const field=form.locator('[name='+name+']');
+    assert(await field.isDisabled());assert(!await field.isVisible());
+   }
+   for(const enabled of [true,false]){
+    await form.locator('[name=allowSandbox]').setChecked(enabled);
+    await form.locator('[type=submit]').click();
+    await page.waitForFunction(()=>!document.querySelector('#small-dialog').open);
+    await open();
+    assert.equal(await form.locator('[name=allowSandbox]').isChecked(),enabled);
+    assert(!(await form.locator('[name=agentExecution]').isChecked()));
+   }
+   assert.equal(requests.length,0);assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
+   console.log('PASS: SDK sandbox settings round-trip without enabling workspace execution or contacting a model.');
+   return;
+  }
   await fresh({});await page.locator('[data-agent-platform]').click();await page.locator('[name=allowSandbox]').check();await page.locator('#agent-platform-form [name=reserveTokens]').fill('2048');await page.locator('#agent-platform-form [name=keepRecentTokens]').fill('1024');await page.locator('#agent-platform-form [type=submit]').click();assert.equal(requests.length,0);await page.waitForFunction(()=>AgentUi.state.reserveTokens===2048&&AgentUi.state.keepRecentTokens===1024);await send();await page.waitForSelector('[data-agent-run]');assert.match(await page.locator('.agent-external-warning').innerText(),/WASM/);assert.match(await page.locator('.agent-diff').innerText(),/INPUT.budget/);assert.equal(await page.locator('[data-agent-select]').count(),0);assert(await page.locator('.agent-context-usage').isVisible(),'a running task exposes its context usage');assert.match(await page.locator('.agent-context-usage').innerText(),/实测/);assert(await page.locator('[data-agent-compact]').isVisible(),'a running task offers manual compaction');await page.locator('[data-agent-compact]').click();await page.waitForFunction(async()=>{const rows=await native('agentTaskEvents',{taskId:AgentUi.state.watch});return rows.some(row=>row.kind==='context.compact_requested');});await page.locator('[data-agent-run]').click();await idle();let snapshot=await task();assert.equal(snapshot.status,'completed');assert.equal(await page.locator('[data-agent-compact]').count(),0,'idle tasks hide manual compaction');assert.match(snapshot.messages.find(m=>m.tool==='run_code').readPreview,/600/);await page.locator('[data-agent-artifact]').click();await page.locator('#agent-artifact-form [name=name]').fill('Verified computation');await page.locator('#agent-artifact-form [type=submit]').click();await page.waitForFunction(()=>state.items.some(e=>e.name.includes('Verified computation')));
   console.log('PASS: visual sandbox opt-in, individual code/input approval, exact arithmetic and saved artifact.');
   const isolated=await page.evaluate(async()=>{const {runSandbox}=await import('./modules/agent-sandbox.mjs');const safe=await runSandbox('({fetch:typeof fetch,process:typeof process,require:typeof require,document:typeof document})','{}'),loop=await runSandbox('(()=>{while(true){} })()','{}'),large=await runSandbox("'x'.repeat(17000)",'{}'),memory=await runSandbox("(()=>{const a=[];while(true)a.push('x'.repeat(1000000));})()",'{}');return{safe,loop,large,memory};});assert.equal(isolated.safe.ok,true);assert(Object.values(JSON.parse(isolated.safe.output)).every(v=>v==='undefined'));for(const key of ['loop','large','memory'])assert.equal(isolated[key].ok,false,key);

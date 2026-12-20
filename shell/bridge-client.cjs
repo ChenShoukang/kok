@@ -15,26 +15,39 @@ class BridgeClient extends EventEmitter {
     this.seq = 0;
     this.readyInfo = null;
     this.closed = false;
+    this.stopping = false;
+    this.starting = null;
   }
 
   start() {
-    if (this.child) return Promise.resolve(this.readyInfo);
+    if (this.stopping) return Promise.reject(new Error('The library is closing.'));
+    if (this.starting) return this.starting;
+    if (this.child && !this.closed) return Promise.resolve(this.readyInfo);
+    this.starting = this._launch().finally(() => { this.starting = null; });
+    return this.starting;
+  }
+
+  async _launch() {
+    this.readyInfo = null;
     const args = ['--bridge', '--data-dir', this.dataDir, ...this.extraArgs];
-    this.child = spawn(this.executable, args, {
+    const child = this.child = spawn(this.executable, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       env: { ...process.env, ...this.env }
     });
-    const rl = readline.createInterface({ input: this.child.stdout, crlfDelay: Infinity });
+    this.closed = false;
+    const rl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
     return new Promise((resolve, reject) => {
       let settled = false;
       const failStart = err => {
         if (settled) return;
         settled = true;
         reject(err);
+        if (child.exitCode === null && !child.killed) child.kill();
       };
-      const timer = setTimeout(() => failStart(new Error('C# bridge startup timed out.')), 15000);
+      const timer = setTimeout(() => disconnected(new Error('C# bridge startup timed out.')), 30000);
       rl.on('line', line => {
+        if (this.child !== child || this.closed) return;
         if (!line) return;
         let msg;
         try { msg = JSON.parse(line.replace(/^\uFEFF/, '')); } catch { return; }
@@ -44,7 +57,7 @@ class BridgeClient extends EventEmitter {
           return;
         }
         if (msg.eventName === 'bridgeError') {
-          failStart(new Error(msg.data?.error || 'C# bridge failed to start.'));
+          disconnected(new Error(msg.data?.error || 'C# bridge failed to start.'));
           return;
         }
         if (msg.requestId && this.pending.has(msg.requestId)) {
@@ -58,21 +71,26 @@ class BridgeClient extends EventEmitter {
           this.emit('event', msg);
         }
       });
-      this.child.stderr.on('data', chunk => {
-        this.emit('stderr', chunk.toString('utf8'));
-      });
-      this.child.once('error', err => {
-        clearTimeout(timer);
-        failStart(err);
-        this._rejectAll(err);
-      });
-      this.child.once('exit', (code, signal) => {
-        clearTimeout(timer);
+      child.stderr.on('data', chunk => this.emit('stderr', chunk.toString('utf8')));
+      const disconnected = err => {
+        if (this.child !== child || this.closed) return;
         this.closed = true;
-        const err = new Error(`C# bridge exited (code=${code}, signal=${signal}).`);
+        clearTimeout(timer);
         failStart(err);
+        // A write may have committed just before the disconnect. Never replay it.
         this._rejectAll(err);
-        this.emit('exit', { code, signal });
+      };
+      child.once('error', disconnected);
+      const pipeError = () => {
+        disconnected(new Error('Library connection lost. Check the last change before retrying.'));
+        if (!child.killed && child.exitCode === null) child.kill();
+      };
+      child.stdin.on('error', pipeError);
+      child.stdout.on('error', pipeError);
+      child.stderr.on('error', () => {});
+      child.once('exit', (code, signal) => {
+        disconnected(new Error('Library process stopped. Check the last change before retrying.'));
+        if (this.child === child) this.emit('exit', { code, signal });
       });
     });
   }
@@ -82,10 +100,12 @@ class BridgeClient extends EventEmitter {
     this.pending.clear();
   }
 
-  call(action, args = {}, requestId = null) {
-    if (!this.child || this.closed) return Promise.reject(new Error('C# bridge is not running.'));
+  async call(action, args = {}, requestId = null) {
+    if (!this.child || this.closed || this.starting) await this.start();
+    if (this.closed || (this.stopping && action !== 'bridge.shutdown')) throw new Error('The library is closing.');
     const id = requestId || `b-${++this.seq}-${Date.now().toString(36)}`;
     return new Promise((resolve, reject) => {
+      if (this.pending.has(id)) throw new Error('Duplicate bridge request ID.');
       this.pending.set(id, { resolve, reject });
       try {
         this.child.stdin.write(JSON.stringify({ requestId: id, action, args }) + '\n');
@@ -97,6 +117,7 @@ class BridgeClient extends EventEmitter {
   }
 
   async shutdown() {
+    this.stopping = true;
     if (!this.child || this.closed) return;
     const exitPromise = new Promise(resolve => this.child.once('exit', resolve));
     try { await Promise.race([this.call('bridge.shutdown'), new Promise(r => setTimeout(r, 2000))]); } catch {}

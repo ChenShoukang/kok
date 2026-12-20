@@ -42,19 +42,43 @@ static class OsSandboxTests {
   spec = OsSandbox.WriteSpec(Path.Combine(root, "missing.exe"), new string[0], workspace);
   var invalid = RunHelper(spec);
   check(invalid.exit != 0 && invalid.stderr.Contains("sandbox"), "the sandbox helper rejects invalid executables without running anything");
-  // GrantRuntimeFile must only grant ALL APPLICATION PACKAGES (S-1-15-2-1), never a specific package SID.
-  string runtimeProbe = Path.Combine(root, "runtime-probe.dat");
+  string assets = Path.Combine(root, "runtime-fixture"), journal = Path.Combine(root, Guid.NewGuid().ToString("N") + ".acl");
+  Directory.CreateDirectory(assets);
+  foreach (string file in OsSandbox.NodeFiles) File.WriteAllText(Path.Combine(assets, file), "fixture");
+  string runtimeProbe = Path.Combine(assets, "icudtl.dat");
   File.WriteAllText(runtimeProbe, "probe");
-  OsSandbox.GrantRuntimeFile(runtimeProbe, readOnly: true);
-  OsSandbox.GrantRuntimeFile(runtimeProbe, readOnly: true);
-  var rules = File.GetAccessControl(runtimeProbe).GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
-  bool hasAllPackages = rules.Any(r => r.IdentityReference.Value == OsSandbox.AllApplicationPackagesSid && r.AccessControlType == AccessControlType.Allow && (r.FileSystemRights & FileSystemRights.Read) == FileSystemRights.Read);
-  bool hasSpecificPackageSid = rules.Any(r => r.IdentityReference.Value.StartsWith("S-1-15-2-", StringComparison.OrdinalIgnoreCase) && r.IdentityReference.Value != OsSandbox.AllApplicationPackagesSid);
-  check(hasAllPackages && !hasSpecificPackageSid, "GrantRuntimeFile adds ALL APPLICATION PACKAGES read access without adding a specific AppContainer package SID");
+  var sid = new SecurityIdentifier(OsSandbox.AllApplicationPackagesSid);
+  var original = File.GetAccessControl(runtimeProbe);
+  string before = original.GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+  using (SandboxRuntime.Transition(assets, journal, true)) {
+   using (SandboxRuntime.Transition(assets, journal, true)) {}
+   bool refusedOtherProfile = false;
+   try { using (SandboxRuntime.Transition(assets, journal + ".other", true)) {} }
+   catch (IOException) { refusedOtherProfile = true; }
+   check(refusedOtherProfile && !File.Exists(journal + ".other"), "another user journal cannot borrow temporary access");
+   check(!SandboxRuntime.InheritedAccess(assets), "temporary explicit permissions do not trigger shared-install fast path");
+   SandboxRuntime.Transition(assets, journal, false);
+   var rules = File.GetAccessControl(runtimeProbe).GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>();
+   check(rules.Any(r => r.IdentityReference.Equals(sid) && (r.FileSystemRights & FileSystemRights.Read) == FileSystemRights.Read), "parallel runtime reader keeps access");
+  }
+  SandboxRuntime.Transition(assets, journal, false);
+  check(!File.Exists(journal) && File.GetAccessControl(runtimeProbe).GetSecurityDescriptorSddlForm(AccessControlSections.Access) == before, "last runtime reader restores original ACL");
+  original.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.ReadData, AccessControlType.Deny));
+  File.SetAccessControl(runtimeProbe, original);
+  bool refused = false;
+  try { using (SandboxRuntime.Transition(assets, journal, true)) {} } catch (UnauthorizedAccessException) { refused = true; }
+  check(refused, "explicit runtime deny is respected");
+  string shared = Path.Combine(root, "共享 安装 [read-only]");
+  Directory.CreateDirectory(shared);
+  var parent = Directory.GetAccessControl(shared);
+  parent.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.ReadAndExecute, InheritanceFlags.ObjectInherit, PropagationFlags.InheritOnly, AccessControlType.Allow));
+  Directory.SetAccessControl(shared, parent);
+  foreach (string name in OsSandbox.NodeFiles) File.WriteAllText(Path.Combine(shared, name), "shared");
+  check(SandboxRuntime.InheritedAccess(shared), "inherited runtime access needs no temporary ACL or writer in shared directories");
   // Network isolation + abnormal termination cleanup using the bundled Node runtime.
   string nodeExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime", "research", "node.exe");
   if (File.Exists(nodeExe)) {
-   OsSandbox.GrantRuntimeFile(nodeExe, readOnly: false);
+   OsSandbox.GrantFile(nodeExe);
    var listener = new TcpListener(IPAddress.Loopback, 0);
    listener.Start();
    int port = ((IPEndPoint)listener.LocalEndpoint).Port;

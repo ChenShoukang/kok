@@ -4,6 +4,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 (async()=>{
  const root=process.env.KOK_TEST_PROFILE;assert(root);let browser,page,mode='planned',id='',attempt=0;const requests=[],errors=[],remote=[];
  const server=http.createServer((req,res)=>{let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{const r=JSON.parse(raw);requests.push(r);res.setHeader('content-type','application/json');
+  if(mode==='research'){
+   const message=requests.length===1?{role:'assistant',content:null,tool_calls:[{type:'function',id:'call_source',function:{name:'read_items',arguments:JSON.stringify({ids:[id]})}}]}:{role:'assistant',content:'The source says LOCAL_EVIDENCE.'};
+   res.end(JSON.stringify({model:'kernel-fixture',choices:[{index:0,message,finish_reason:message.tool_calls?'tool_calls':'stop'}],usage:{prompt_tokens:90,completion_tokens:40}}));return;
+  }
   if(mode==='retry'&&attempt++<2){res.statusCode=503;res.end(JSON.stringify({error:{code:'overloaded',message:'PRIVATE_PROVIDER_ERROR'}}));return;}
   if(mode==='bad400'){res.statusCode=400;res.end(JSON.stringify({error:{param:'temperature',message:'temperature out of range'}}));return;}
   if(mode==='fallback'&&r.tools){res.statusCode=422;res.end(JSON.stringify({error:{code:'unsupported_parameter',param:'tools'}}));return;}
@@ -29,6 +33,22 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const send=async()=>{await page.locator('#agent-input').fill('PRIVATE_GOAL_CANARY: check this source');await page.locator('.agent-send[type=submit]').click();};
   const idle=()=>page.waitForFunction(()=>!AgentUi.state.job);
   const task=()=>page.evaluate(()=>native('agentTaskRead',{taskId:AgentUi.state.watch}));
+  if(await page.evaluate(async()=> (await native('agentRuntimeInfo')).defaultRuntime==='research')){
+   mode='research';
+   await fresh();await send();await idle();
+   const result=await task();
+   assert.equal(result.status,'completed',JSON.stringify(result.error));
+   assert.equal(requests.length,2);
+   assert(requests[0].stream);
+   assert(requests[1].messages.some(m=>m.role==='tool'&&JSON.stringify(m).includes('LOCAL_EVIDENCE')));
+   assert(result.calls.some(c=>c.tool==='read_items'&&c.status==='done'));
+   const trace=await page.evaluate(()=>native('agentTaskTrace',{taskId:AgentUi.state.watch}));
+   assert(!JSON.stringify(trace).includes('PRIVATE_'));
+   assert.equal(trace.performance.nonCachedInputTokens,180);
+   assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
+   console.log('PASS: SDK received a non-streaming JSON tool call and final answer, read the selected source once and redacted the trace.');
+   return;
+  }
   await fresh();await send();await idle();let snap=await task();assert.equal(snap.status,'completed');assert.equal(snap.verification.level,'evidence_checked');assert.equal(snap.plan[0].status,'done');assert.match(await page.locator('.agent-mission').textContent(),/工具依据已核对/);assert.equal(await page.locator('[data-agent-card]:has-text("核对任务结果")').count(),0);
   assert(requests.every(r=>!JSON.stringify(r.messages.filter(m=>m.role==='system')).includes('PRIVATE_FILENAME_CANARY')));
   await page.locator('[data-agent-disclosure=activity]>summary').click();await page.locator('[data-agent-trace]').click();await page.waitForSelector('.agent-trace-table tbody tr');assert.equal(await page.locator('.agent-trace-table tbody tr').count(),2);assert((await page.locator('.agent-trace-events').innerText()).includes('task.verified'));

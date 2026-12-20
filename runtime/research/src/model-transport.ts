@@ -10,6 +10,24 @@ export function redactError(error: unknown, key = ''): string {
 }
 type FetchOptions = { emit: Emit; permit: Permit; endpoint: string; pending: Promise<void>[]; visionFrames?: VisionFrame[]; fetchImpl?: typeof fetch };
 type Usage = { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
+// Some compatible providers ignore stream=true and return one completed chat response.
+// Adapt that response locally. Never retry a request or replay its tool calls.
+async function singleCompletion(response: Response): Promise<Response> {
+  const value: unknown = await response.json();
+  const first = isRecord(value) && Array.isArray(value.choices) ? value.choices[0] : null;
+  if (!isRecord(value) || !isRecord(first) || !isRecord(first.message)) throw new Error('模型未返回有效的对话结果。');
+  const delta = { ...first.message };
+  if (Array.isArray(delta.tool_calls)) {
+    delta.tool_calls = delta.tool_calls.map((call, index) => {
+      if (!isRecord(call)) throw new Error('模型返回了无效的工具调用。');
+      return { ...call, index };
+    });
+  }
+  const chunk = { id: value.id || randomUUID(), model: value.model, object: 'chat.completion.chunk', usage: value.usage,
+    choices: [{ index: 0, delta, finish_reason: first.finish_reason ?? (delta.tool_calls ? 'tool_calls' : 'stop') }] };
+  return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+}
+
 export function monitoredFetch({ emit, permit, endpoint, pending, visionFrames = [], fetchImpl = fetch }: FetchOptions): typeof fetch {
   const expected = new URL(endpoint);
   return async (url, init = {}) => {
@@ -40,6 +58,14 @@ export function monitoredFetch({ emit, permit, endpoint, pending, visionFrames =
     let response: Response;
     try { response = await fetchImpl(url, { ...init, redirect: 'error' }); }
     catch (error) { emit({ type: 'model_finished', requestId, outcome: 'failed', errorKind: 'network', durationMs: Math.round(performance.now() - start), inputTokens: 0, outputTokens: 0, cachedTokens: 0, estimated: true }); throw error; }
+    if (body.stream === true && response.ok && /^application\/json\b/i.test(response.headers.get('content-type') || '')) {
+      try { response = await singleCompletion(response); }
+      catch (error) {
+        emit({ type: 'model_finished', requestId, outcome: 'failed', httpStatus: response.status, durationMs: Math.round(performance.now() - start), inputTokens: 0, outputTokens: 0, cachedTokens: 0, estimated: true });
+        if (error instanceof SyntaxError) throw new Error('模型返回的 JSON 格式无效。');
+        throw error;
+      }
+    }
     const track = (async () => {
       let usage: Usage | null = null, firstTextMs = -1;
       const absorb = (value: unknown) => {

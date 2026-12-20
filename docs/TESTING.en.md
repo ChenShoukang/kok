@@ -2,7 +2,7 @@
 
 [中文](TESTING.md) · English · [Documentation](README.en.md)
 
-**The published version is v0.8.1 Preview. Development [v0.8.2 validation](VALIDATION_0.8.2.md) is recorded separately; older counts do not apply. [v0.8.1 validation](VALIDATION_0.8.1.md#english) is the single source for current results, reproduction commands and limits.** This page keeps historical evidence and general checks; older counts below are not current-version results.
+Run `./package.ps1 -Compact` and `./tools/publish-release.ps1 -ValidateOnly` to verify both archives and the installer. Use `./tools/test-package.ps1 -AppContainer` to check sandbox execution, unchanged runtime permissions and desktop relaunch. Look for `archive.json` under `.tmp/package-*`. Publishing requires an enabled release flag and a matching version tag. Older results below are historical.
 
 Passing checks confirm the paths covered by those checks, rather than every Windows machine, codec or AI service.
 

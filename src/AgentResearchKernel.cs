@@ -18,7 +18,19 @@ namespace kok {
         readonly StreamReader output;
         readonly SemaphoreSlim steps=new SemaphoreSlim(1,1);
         bool disposed;
+        static readonly object daemonGate=new object();
+        static bool daemonOverridden;
+        static int daemonPort;
+        static string daemonToken="";
+        internal static void SetDaemon(int? port,string token){
+            lock(daemonGate){
+                if(!port.HasValue){daemonOverridden=false;daemonPort=0;daemonToken="";return;}
+                bool valid=port.Value>0&&port.Value<65536&&!String.IsNullOrEmpty(token)&&token.Length>=16;
+                daemonOverridden=true;daemonPort=valid?port.Value:0;daemonToken=valid?token:"";
+            }
+        }
         static bool DaemonConfigured(out int port,out string token){
+            lock(daemonGate){if(daemonOverridden){port=daemonPort;token=daemonToken;return port>0&&token.Length>=16;}}
             port=0;token=Environment.GetEnvironmentVariable("KOK_RESEARCH_DAEMON_TOKEN")??"";
             string rawPort=Environment.GetEnvironmentVariable("KOK_RESEARCH_DAEMON_PORT")??"";
             return token.Length>=16&&Int32.TryParse(rawPort,out port)&&port>0&&port<65536;
@@ -65,13 +77,23 @@ namespace kok {
         internal AgentResearchKernel(string appDirectory){
             int port;string token;
             if(DaemonConfigured(out port,out token)){
-                socket=new TcpClient();
-                socket.Connect("127.0.0.1",port);
-                var stream=socket.GetStream();
-                input=new StreamWriter(stream,new UTF8Encoding(false)){AutoFlush=true};
-                output=new StreamReader(stream,new UTF8Encoding(false));
-                Send(new{type="auth",token=token});
-                return;
+                TcpClient client=null;StreamWriter writer=null;StreamReader reader=null;
+                try{
+                    client=new TcpClient{NoDelay=true};
+                    client.Connect("127.0.0.1",port);
+                    var stream=client.GetStream();
+                    writer=new StreamWriter(stream,new UTF8Encoding(false)){AutoFlush=true};
+                    reader=new StreamReader(stream,new UTF8Encoding(false));
+                    writer.WriteLine(Library.Json.Serialize(new{type="auth",token=token}));
+                    writer.Flush();
+                    socket=client;input=writer;output=reader;
+                    return;
+                }catch(Exception ex)when(ex is SocketException||ex is IOException){
+                    try{writer?.Dispose();}catch{}
+                    try{reader?.Dispose();}catch{}
+                    try{client?.Close();}catch{}
+                    RuntimeLog.Write("research-daemon-fallback",ex);
+                }
             }
             string root=Path.Combine(appDirectory,"runtime","research");
             if(!Available(appDirectory))throw new AgentFailure("runtime","研究内核运行组件缺失，请完整解压新版安装包。",true);

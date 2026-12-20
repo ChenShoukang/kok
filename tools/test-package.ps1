@@ -1,7 +1,7 @@
 ﻿param(
     [string]$Archive,
     [string[]]$Suites=@(),
-    [string[]]$ElectronSuites=@('ui','app-modes','works-navigation','agent-home-layout','agent-research','agent-foundation','agent-coding','agent-reviews','agent-evidence','agent-requirements','agent-requirement-change','agent-project-sources','project-paired-revision','agent-web','agent-vision','agent-browser','spreadsheet','spreadsheet-links','image-projects','image-agent','agent-profile'),
+    [string[]]$ElectronSuites=@('ui','app-modes','works-navigation','agent-home-layout','agent-research','agent-foundation','agent-coding','agent-reviews','agent-evidence','agent-requirements','agent-requirement-change','agent-project-sources','project-paired-revision','agent-web','agent-vision','agent-browser','spreadsheet','spreadsheet-links','image-projects','image-agent','agent-profile','agent-personal','translation','warehouse','agent-kernel','agent-platform'),
     [string]$MediaToolsDirectory,
     [switch]$AppContainer
 )
@@ -44,29 +44,35 @@ $ElectronSuites=@(($ElectronSuites+$Suites) | Select-Object -Unique)
 $fingerprintJson=& node (Join-Path $projectRoot 'tools\source-fingerprint.cjs') --runtime $nativeRoot
 if($LASTEXITCODE -ne 0){throw 'Unable to fingerprint the extracted package.'}
 $record=@{format='kok.package.validation';version=$version;archive=[IO.Path]::GetFileName($archivePath);sha256=$hash;started=[DateTime]::UtcNow.ToString('o');fingerprint=($fingerprintJson|ConvertFrom-Json);electronSuites=$ElectronSuites;passed=$false}
-function Assert-KokRuntimeAclSafe {
+function Get-KokRuntimeAcl {
     foreach($file in 'kok.exe','icudtl.dat','snapshot_blob.bin','v8_context_snapshot.bin'){
-        $sddl=(Get-Acl -LiteralPath (Join-Path (Split-Path $executable) $file)).Sddl
-        if($sddl -match 'S-1-15-2-(?!1\b)'){
-            throw "AppContainer added a specific package SID to $file (would break Electron install_dir_access): $sddl"
-        }
+        (Get-Acl -LiteralPath (Join-Path (Split-Path $executable) $file)).Sddl
     }
 }
+$originalAcl = @(Get-KokRuntimeAcl)
 $oldTemp,$oldTmp,$oldContainer=$env:TEMP,$env:TMP,$env:KOK_TEST_APPCONTAINER
 $record.appContainer=[bool]($AppContainer -or $oldContainer -eq '1')
 try{
     if($record.appContainer){
+        if ($ElectronSuites -notcontains 'agent-foundation') {throw 'AppContainer verification requires agent-foundation.'}
         $env:KOK_TEST_APPCONTAINER='1'
         $env:TEMP=(New-Item -ItemType Directory -Path (Join-Path $evidenceRoot 'temp')).FullName
         $env:TMP=$env:TEMP
     }
     & (Join-Path $PSScriptRoot 'test-electron.ps1') -Executable $executable -Suites $ElectronSuites -AuditDirectory (Join-Path $evidenceRoot 'electron') -MediaToolsDirectory $MediaToolsDirectory
     if($record.appContainer){
-        Assert-KokRuntimeAclSafe
+        if (Compare-Object $originalAcl @(Get-KokRuntimeAcl) -SyncWindow 0) {throw 'Runtime ACL changed after sandbox jobs.'}
+        $record.runtimePermissionsUnchanged=$true
         if(Get-ChildItem -LiteralPath $env:TEMP -Filter 'kok-node-*'){throw 'AppContainer created an unexpected temporary runtime copy.'}
         if(Get-ChildItem -LiteralPath $env:TEMP -Filter 'kok-sandbox-*.json'){throw 'AppContainer left behind a temporary sandbox spec file.'}
-        # Confirm Electron still launches cleanly after AppContainer ran kok.exe in-place (install_dir_access.cc check).
+        $journal=& (Join-Path $PSScriptRoot 'test-runtime-recovery.ps1') -PackageRoot (Split-Path $executable) -Workspace (Join-Path $evidenceRoot 'electron\agent-foundation\workspace')
+        $record.concurrentOwnerExitVerified=$true
         & (Join-Path $PSScriptRoot 'test-electron.ps1') -Executable $executable -Suites @('app-modes') -AuditDirectory (Join-Path $evidenceRoot 'electron-relaunch')
+        if((Test-Path -LiteralPath $journal) -or (Compare-Object $originalAcl @(Get-KokRuntimeAcl) -SyncWindow 0)){throw 'Desktop relaunch failed to recover the interrupted ACL transaction.'}
+        $record.interruptedRecoveryVerified=$true
+        & node (Join-Path $projectRoot 'tests\windows-stability.cjs') $nativeExecutable $evidenceRoot
+        if($LASTEXITCODE -ne 0){throw 'Packaged bridge recovery or Windows library resolution failed.'}
+        $record.bridgeRecoveryVerified=$true
         $record.runtimeAclSafe=$true
         $record.zeroCopyRuntime=$true
         $record.desktopRelaunchVerified=$true

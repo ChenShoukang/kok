@@ -32,7 +32,7 @@ $locales = New-Item -ItemType Directory -Path (Join-Path $stage 'locales')
 foreach ($locale in @('en-US','en-GB','zh-CN','zh-TW')) {
     Copy-Item -LiteralPath (Join-Path $electronDist "locales\$locale.pak") -Destination $locales.FullName
 }
-foreach ($file in @('main.cjs','preload.cjs','bridge-client.cjs','executors.cjs','image-projects.cjs','agent-browser.cjs','package.json')) {
+foreach ($file in @('main.cjs','library-directory.cjs','preload.cjs','bridge-client.cjs','executors.cjs','image-projects.cjs','agent-browser.cjs','package.json')) {
     Copy-Item -LiteralPath (Join-Path $shellDir $file) -Destination $shellApp
 }
 # Keep the C# executable and assemblies together. Stage only runtime inputs from the native build.

@@ -25,7 +25,7 @@ At M7, let users explicitly save the formats, templates and writing preferences 
 
 ## Engineering milestones and original estimates
 
-Version labels and durations in the table come from the original estimates. The v0.17.0 development build includes the completed M0–M4 milestones.
+Version labels and durations in the table come from the original estimates; M0–M4 and the core M5/M7 work are shipped, with full item-by-item status in the [milestone tracker](docs/MILESTONES_0.17_TO_1.0.md).
 
 | Milestone | Scope & deliverables | C# → TS migration |
 | --- | --- | --- |

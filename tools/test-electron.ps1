@@ -4,6 +4,7 @@ param(
     [string]$MediaToolsDirectory,
     [string]$Executable,
     [string]$LegacyProjectHelper,
+    [string]$UpgradeFromExecutable,
     [string]$LargeMediaFile,
     [string]$RealFilesFolder
 )
@@ -55,7 +56,20 @@ foreach ($suite in $Suites) {
     }
 
     $stages = if ($suite -in @('agent-legacy-project','agent-personal','project-paired-revision')) { @('pause','resume') } else { @('run') }
+    $targetExe = $electronExe
+    $targetNative = $nativeRoot
     foreach ($stage in $stages) {
+        $electronExe = $targetExe
+        $nativeRoot = $targetNative
+        if ($UpgradeFromExecutable -and $stage -eq 'pause') {
+            if (!$Executable) {throw 'Upgrade tests need both packaged executables.'}
+            $electronExe = (Resolve-Path -LiteralPath $UpgradeFromExecutable).Path
+            $nativeRoot = Join-Path (Split-Path $electronExe) 'resources\kok'
+            $from = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $nativeRoot 'kok-agent.exe')).ProductVersion
+            $to = [Diagnostics.FileVersionInfo]::GetVersionInfo($bridgeExe).ProductVersion
+            if ([version]$from -ge [version]$to) {throw 'Expected an earlier package for the pause stage.'}
+            Write-Output "Upgrade fixture $suite ($from -> $to)"
+        }
         $previousCdpEndpoint = $env:KOK_TEST_CDP_ENDPOINT
         $previousExecutable = $env:KOK_TEST_EXECUTABLE
         $previousNativeRoot = $env:KOK_TEST_NATIVE_ROOT

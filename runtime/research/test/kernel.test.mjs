@@ -102,6 +102,35 @@ test('repair after a malformed provider tool call keeps valid receipts and resum
   }
 });
 
+test('one JSON completion supplies indexed parallel calls without reissuing the model request', async () => {
+  const events = [], pending = [], endpoint = 'http://127.0.0.1:8151/v1';
+  let count = 0;
+  const fetcher = monitoredFetch({ endpoint, pending, permit: async () => {}, emit: e => events.push(e),
+    fetchImpl: async () => {
+      count++;
+      const tool_calls = ['a','b'].map(id => ({ id, type:'function', function:{name:'read_items',arguments:'{}'} }));
+      return Response.json({ choices:[{message:{role:'assistant',tool_calls}}], usage:{prompt_tokens:31} });
+    } });
+  const result = await fetcher(endpoint + '/chat/completions', { body:'{"stream":true}' });
+  assert.equal(result.headers.get('content-type'),'text/event-stream');
+  const chunk = JSON.parse((await result.text()).split('\n')[0].slice(6));
+  assert.deepEqual(chunk.choices[0].delta.tool_calls.map(c => [c.index,c.id]), [[0,'a'],[1,'b']]);
+  await Promise.all(pending);
+  assert.equal(count,1);
+  assert.equal(events.filter(e => e.type === 'model_finished' && e.inputTokens === 31).length,1);
+});
+
+test('malformed success responses fail without exposing provider data or rewriting HTTP errors', async () => {
+  const events = [], pending = [], endpoint = 'http://127.0.0.1:8151/v1';
+  const fetcher = monitoredFetch({ endpoint, pending, permit: async () => {}, emit: e => events.push(e),
+    fetchImpl: async url => Response.json({error:'PRIVATE'}, {status:String(url).endsWith('bad') ? 400 : 200}) });
+  await assert.rejects(fetcher(endpoint+'/chat', { body:'{"stream":true}' }), /未返回有效/);
+  assert.equal((await fetcher(endpoint+'/bad', { body:'{"stream":true}' })).status,400);
+  await Promise.all(pending);
+  assert.deepEqual(events.map(e => e.outcome),['failed','failed']);
+  assert(!JSON.stringify(events).includes('PRIVATE'));
+});
+
 test('HTTP attempts require host permission and refuse redirects before dispatch', async () => {
   let requests = 0, grants = 0; const events = [], pending = [];
   const fetcher = monitoredFetch({ endpoint: 'https://api.deepseek.com/v1', pending, emit: e => events.push(e), permit: async () => { grants++; },

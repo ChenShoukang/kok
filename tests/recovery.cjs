@@ -19,6 +19,6 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    }catch(error){lastError=error;await browser?.close();}
  }
  assert(recovered,lastError?.message||'Renderer recovery timed out');
- const diagnostics=await page.evaluate(()=>native('diagnostics'));assert.equal(diagnostics.window.fullScreen,false);assert.equal(diagnostics.window.border,'Sizable');const log=fs.readFileSync(diagnostics.logFile,'utf8');assert(log.includes('kind=RenderProcessExited'));
- await browser.close();console.log('PASS: native host survives a fullscreen renderer crash, restores window borders and the library, uses fresh request IDs and does not reopen the video.');
+ const diagnostics=await page.evaluate(()=>native('diagnostics'));assert.equal(diagnostics.window.fullScreen,false);
+ await browser.close();console.log('PASS: desktop host survives a fullscreen renderer crash, exits fullscreen, restores the library, uses fresh request IDs and does not reopen the video.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -166,5 +166,11 @@ static class AgentResearchTests {
         }
         var legacy=new AgentTaskState{options=new AgentTaskOptions()};
         check(!AgentService.ResearchRuntime(legacy),"research: pre-0.13 tasks retain the native execution semantics");
+        // Dead daemon port must fall back cleanly to the bundled worker instead of permanently failing tasks.
+        var probe=new TcpListener(IPAddress.Loopback,0);probe.Start();int deadPort=((IPEndPoint)probe.LocalEndpoint).Port;probe.Stop();
+        AgentResearchKernel.SetDaemon(deadPort,"0123456789abcdef0123456789abcdef");
+        try{
+            using(var fallback=new AgentResearchKernel(AppDomain.CurrentDomain.BaseDirectory)){check(fallback!=null,"research: dead daemon port falls back to the bundled worker process");}
+        }finally{AgentResearchKernel.SetDaemon(null,null);}
     }
 }

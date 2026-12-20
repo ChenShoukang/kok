@@ -144,6 +144,12 @@ namespace kok {
                     BridgeWrite(new { requestId = requestId, result = shellTools.Reply(a) });
                     return;
                 }
+                if (action == "bridge.setResearchDaemon") {
+                    int port = a.ContainsKey("port") && a["port"] != null ? Convert.ToInt32(a["port"]) : 0;
+                    AgentResearchKernel.SetDaemon(port, StringArg(a, "token"));
+                    BridgeWrite(new { requestId = requestId, result = true });
+                    return;
+                }
                 if (action == "bridge.saveSession") {
                     string agentText = a.ContainsKey("agent") && a["agent"] != null ? Convert.ToString(a["agent"]) : null;
                     if (agentText != null) library.SaveAgentSessions(agentText);

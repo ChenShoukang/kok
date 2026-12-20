@@ -28,7 +28,6 @@ namespace kok {
         static readonly HashSet<string> grantedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         internal static readonly string[] NodeFiles = { "kok.exe", "icudtl.dat", "snapshot_blob.bin", "v8_context_snapshot.bin" };
         static readonly HashSet<string> grantedTrees = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        static readonly HashSet<string> grantedRuntimeFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         internal const int MaxTreeFiles = 4096;
 
         internal static bool Supported { get { lock (gate) { Probe(); return supported; } } }
@@ -99,15 +98,13 @@ namespace kok {
         }
 
         static void AddTreeRule(string path, bool directory, FileSystemRights rights = FileSystemRights.ReadAndExecute) {
-            AddSidRule(path, directory, packageSidString, rights, checkInherited: false);
-        }
-
-        static void AddSidRule(string path, bool directory, string sidString, FileSystemRights rights, bool checkInherited) {
+            var sidString = packageSidString;
             var security = directory ? (FileSystemSecurity)Directory.GetAccessControl(path) : File.GetAccessControl(path);
             var identity = new SecurityIdentifier(sidString);
-            var rules = security.GetAccessRules(true, checkInherited, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
+            var rules = security.GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
             bool denied = rules.Any(r => r.IdentityReference.Value == sidString && r.AccessControlType == AccessControlType.Deny && (r.FileSystemRights & rights) != 0);
-            bool exists = !denied && rules.Any(r => r.IdentityReference.Value == sidString && (r.FileSystemRights & rights) == rights && r.AccessControlType == AccessControlType.Allow);
+            if (denied) throw new UnauthorizedAccessException("Sandbox access explicitly denied.");
+            bool exists = rules.Any(r => r.IdentityReference.Value == sidString && (r.FileSystemRights & rights) == rights && r.AccessControlType == AccessControlType.Allow);
             if (exists) return;
             var rule = directory
                 ? new FileSystemAccessRule(identity, rights, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow)
@@ -126,24 +123,8 @@ namespace kok {
             }
         }
 
-        // Electron's install_dir_access.cc rejects files that carry a specific AppContainer package SID
-        // without ALL APPLICATION PACKAGES (S-1-15-2-1). Granting S-1-15-2-1 read/execute directly on
-        // the immutable Electron host files avoids copying ~250 MiB to %TEMP% per sandbox job and is a
-        // no-op when already inherited (e.g. under Program Files).
-        internal static void GrantRuntimeFile(string file, bool readOnly = false) {
-            if (String.IsNullOrWhiteSpace(file) || !File.Exists(file)) return;
-            string full = Path.GetFullPath(file);
-            lock (gate) {
-                Probe();
-                if (!supported) throw new InvalidDataException(Status);
-                if (grantedRuntimeFiles.Contains(full)) return;
-                try {
-                    AddSidRule(full, false, AllApplicationPackagesSid, readOnly ? FileSystemRights.Read : FileSystemRights.ReadAndExecute, checkInherited: true);
-                } catch (UnauthorizedAccessException) {
-                    throw new InvalidDataException("无法为沙箱运行时文件设置只读权限，请将 kok 放在用户可写目录或 Program Files，或关闭沙箱。");
-                }
-                grantedRuntimeFiles.Add(full);
-            }
+        internal static string RuntimeSid {
+            get { if (!Supported) throw new InvalidDataException(Status); return packageSidString; }
         }
 
         internal static string WriteSpec(string executable, IEnumerable<string> args, string workingDirectory) {

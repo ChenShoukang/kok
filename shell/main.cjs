@@ -32,7 +32,8 @@ const bridgeExecutable = path.join(distDir, 'kok-agent.exe');
 const daemonEntry = path.join(distDir, 'runtime', 'research', 'daemon.mjs');
 const spreadsheetEntry = path.join(distDir, 'runtime', 'research', 'spreadsheet.cjs');
 const portableRoot = app.isPackaged ? path.dirname(process.execPath) : distDir;
-const dataDir = path.resolve(readArg('--data-dir') || path.join(portableRoot, 'data'));
+const { libraryDirectory } = require('./library-directory.cjs');
+const dataDir = libraryDirectory(portableRoot, readArg('--data-dir'), process.env.LOCALAPPDATA);
 
 const MEDIA_CHUNK_LIMIT = 4 * 1024 * 1024;
 const MIME_TYPES = {
@@ -82,52 +83,132 @@ let agentBrowsers = null;
 let researchDaemon = null;
 let researchDaemonPort = 0;
 let researchDaemonToken = '';
+let researchDaemonRestartTimer = null;
+let researchDaemonRestarts = 0;
+let researchDaemonStartedAt = 0;
 let quitting = false;
+
+function syncBridgeDaemonEndpoint() {
+  if (!bridge) return;
+  if (researchDaemonPort > 0 && researchDaemonToken) {
+    bridge.env.KOK_RESEARCH_DAEMON_PORT = String(researchDaemonPort);
+    bridge.env.KOK_RESEARCH_DAEMON_TOKEN = researchDaemonToken;
+  } else {
+    delete bridge.env.KOK_RESEARCH_DAEMON_PORT;
+    delete bridge.env.KOK_RESEARCH_DAEMON_TOKEN;
+  }
+  if (!bridge.closed && !bridge.stopping && bridge.child) {
+    bridge.call('bridge.setResearchDaemon', { port: researchDaemonPort, token: researchDaemonToken }).catch(() => {});
+  }
+}
+
+function scheduleResearchDaemonRestart() {
+  if (quitting || researchDaemonRestartTimer || researchDaemon) return;
+  if (researchDaemonRestarts >= 5) {
+    console.warn('[kok-shell] Research utilityProcess restart limit reached; falling back to per-task worker.');
+    return;
+  }
+  const delayMs = Math.min(16000, 1000 * (2 ** researchDaemonRestarts));
+  researchDaemonRestarts += 1;
+  researchDaemonRestartTimer = setTimeout(async () => {
+    researchDaemonRestartTimer = null;
+    if (quitting || researchDaemon) return;
+    try {
+      await startResearchDaemon();
+      syncBridgeDaemonEndpoint();
+    } catch (err) {
+      console.warn('[kok-shell] Research utilityProcess restart failed:', err.message);
+      scheduleResearchDaemonRestart();
+    }
+  }, delayMs);
+}
 
 async function startResearchDaemon() {
   if (!fs.existsSync(daemonEntry)) return null;
-  researchDaemonToken = crypto.randomBytes(24).toString('hex');
+  const token = crypto.randomBytes(24).toString('hex');
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let ready = false;
     const child = utilityProcess.fork(daemonEntry, [], {
       serviceName: 'kok-research-kernel',
       env: {
         ...process.env,
-        KOK_RESEARCH_DAEMON_TOKEN: researchDaemonToken,
+        KOK_RESEARCH_DAEMON_TOKEN: token,
         LANGCHAIN_TRACING_V2: 'false',
         LANGSMITH_TRACING: 'false'
       }
     });
     researchDaemon = child;
-    const timer = setTimeout(() => reject(new Error('Research utilityProcess timed out.')), 10000);
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      if (researchDaemon === child) {
+        researchDaemon = null;
+        researchDaemonPort = 0;
+        researchDaemonToken = '';
+      }
+      try { child.kill(); } catch {}
+      reject(new Error('Research utilityProcess timed out.'));
+    }, 10000);
     child.once('message', msg => {
       if (msg && msg.type === 'ready' && typeof msg.port === 'number') {
         clearTimeout(timer);
+        if (settled) return;
+        settled = true;
+        ready = true;
         researchDaemonPort = msg.port;
+        researchDaemonToken = token;
+        researchDaemonStartedAt = Date.now();
         resolve(msg);
       }
     });
     child.once('exit', code => {
       clearTimeout(timer);
-      if (!researchDaemonPort) reject(new Error(`Research utilityProcess exited early (${code}).`));
-      researchDaemon = null;
-      researchDaemonPort = 0;
+      const isCurrent = researchDaemon === child;
+      if (isCurrent) {
+        researchDaemon = null;
+        researchDaemonPort = 0;
+        researchDaemonToken = '';
+      }
+      if (!settled) {
+        settled = true;
+        reject(new Error(`Research utilityProcess exited early (${code}).`));
+        return;
+      }
+      if (ready && isCurrent && !quitting) {
+        if (Date.now() - researchDaemonStartedAt >= 60000) researchDaemonRestarts = 0;
+        console.warn(`[kok-shell] Research utilityProcess exited unexpectedly (${code}); restarting.`);
+        syncBridgeDaemonEndpoint();
+        scheduleResearchDaemonRestart();
+      }
     });
   });
 }
 
 function registerProtocols() {
   const resolvedUiRoot = path.resolve(uiRoot) + path.sep;
+  const resolvedUiRootLower = resolvedUiRoot.toLowerCase();
   session.defaultSession.protocol.handle('https', async request => {
     const url = new URL(request.url);
     if (url.hostname === 'app.kok.local') {
-      let rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+      let decoded;
+      try { decoded = decodeURIComponent(url.pathname); }
+      catch { return new Response('Bad Request', { status: 400 }); }
+      let rel = decoded.replace(/^\/+/, '');
       if (!rel) rel = 'index.html';
       const target = path.resolve(uiRoot, rel);
-      if (!target.startsWith(resolvedUiRoot) || !fs.existsSync(target) || !fs.statSync(target).isFile()) {
-        return new Response('Not Found', { status: 404 });
-      }
+      const inside = process.platform === 'win32'
+        ? target.toLowerCase().startsWith(resolvedUiRootLower)
+        : target.startsWith(resolvedUiRoot);
+      if (!inside) return new Response('Not Found', { status: 404 });
+      let stat;
+      try { stat = await fs.promises.stat(target); }
+      catch { return new Response('Not Found', { status: 404 }); }
+      if (!stat.isFile()) return new Response('Not Found', { status: 404 });
       const ext = path.extname(target).toLowerCase();
-      const body = fs.readFileSync(target);
+      let body;
+      try { body = await fs.promises.readFile(target); }
+      catch { return new Response('Not Found', { status: 404 }); }
       return new Response(body, {
         status: 200,
         headers: {
@@ -163,11 +244,13 @@ function registerProtocols() {
         'Cache-Control': 'no-store'
       };
       if (meta.status === 204) return new Response(null, { status: 204, headers: baseHeaders });
-      if (meta.status !== 200 || !meta.path || !fs.existsSync(meta.path)) {
+      if (meta.status !== 200 || !meta.path) {
         return new Response(null, { status: 404, headers: baseHeaders });
       }
-
-      const size = meta.size ?? fs.statSync(meta.path).size;
+      let mediaStat;
+      try { mediaStat = await fs.promises.stat(meta.path); }
+      catch { return new Response(null, { status: 404, headers: baseHeaders }); }
+      const size = meta.size ?? mediaStat.size;
       const rangeHeader = request.headers.get('range');
       let start = 0;
       let end = Math.max(0, size - 1);
@@ -259,7 +342,27 @@ function createWindow() {
       if (!win.isDestroyed()) win.close();
     })();
   });
-  win.loadURL(`https://app.kok.local/index.html?v=${app.getVersion()}-electron`);
+  const appUrl = `https://app.kok.local/index.html?v=${app.getVersion()}-electron`;
+  let rendererRecoveries = 0;
+  let lastRecoveryAt = 0;
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (quitting || win.isDestroyed() || details?.reason === 'clean-exit') return;
+    const now = Date.now();
+    if (now - lastRecoveryAt > 30000) rendererRecoveries = 0;
+    lastRecoveryAt = now;
+    if (rendererRecoveries >= 3) {
+      console.error('[kok-shell] Renderer crashed repeatedly; stopping automatic reload:', details?.reason);
+      return;
+    }
+    rendererRecoveries += 1;
+    console.warn(`[kok-shell] Renderer process gone (${details?.reason || 'unknown'}); reloading UI.`);
+    if (win.isFullScreen()) win.setFullScreen(false);
+    win.webContents.once('did-finish-load', () => {
+      if (!win.isDestroyed()) win.webContents.send('kok:message', { eventName: 'engineRecovered', data: { reason: details?.reason || '' } });
+    });
+    win.loadURL(appUrl).catch(() => {});
+  });
+  win.loadURL(appUrl);
   return win;
 }
 
@@ -361,6 +464,12 @@ app.whenReady().then(async () => {
   mainWindow.on('closed', () => agentBrowsers.closeAll());
 }).catch(err => {
   console.error('[kok-shell] Fatal startup error:', err);
+  if (!silentTest) {
+    const zh = app.getLocale().startsWith('zh');
+    const tip = zh ? '请确认资料库未被其他窗口占用，且当前账户可读写该目录。' :
+      'Make sure the library is not open in another window and your account has read and write access.';
+    dialog.showErrorBox(zh ? 'kok 无法启动' : 'kok could not start', tip + '\n\n' + dataDir + '\n' + err.message);
+  }
   app.exit(1);
 });
 
@@ -368,6 +477,10 @@ app.on('before-quit', async event => {
   if (quitting) return;
   quitting = true;
   event.preventDefault();
+  if (researchDaemonRestartTimer) {
+    clearTimeout(researchDaemonRestartTimer);
+    researchDaemonRestartTimer = null;
+  }
   agentBrowsers?.closeAll();
   try { await bridge?.shutdown(); } catch {}
   try { researchDaemon?.postMessage({ type: 'shutdown' }); } catch {}
