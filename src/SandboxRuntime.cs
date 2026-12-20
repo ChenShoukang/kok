@@ -85,6 +85,27 @@ namespace kok {
             public long created;
         }
         static string Acl(FileSecurity security) { return security.GetSecurityDescriptorSddlForm(AccessControlSections.Access); }
+        internal static string NormalizeAcl(string sddl) {
+            if (String.IsNullOrEmpty(sddl) || !sddl.StartsWith("D:", StringComparison.Ordinal)) return sddl ?? "";
+            int open = sddl.IndexOf('(');
+            if (open < 0) open = sddl.Length;
+            string flags = sddl.Substring(2, open - 2).Replace("AI", "").Replace("AR", "");
+            return "D:" + flags + sddl.Substring(open);
+        }
+        internal static bool SameAcl(string left, string right) {
+            return String.Equals(NormalizeAcl(left), NormalizeAcl(right), StringComparison.Ordinal);
+        }
+        static void WriteJournal(string journal, byte[] bytes) {
+            Directory.CreateDirectory(Path.GetDirectoryName(journal));
+            string temp = journal + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try {
+                using (var stream = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+                    stream.Write(bytes, 0, bytes.Length); stream.Flush(true);
+                }
+                if (File.Exists(journal)) File.Replace(temp, journal, null, true);
+                else File.Move(temp, journal);
+            } finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
         static string CheckedPath(string root, string name) {
             if (!OsSandbox.NodeFiles.Contains(name)) throw new InvalidDataException("Unexpected runtime asset.");
             var path = Path.Combine(root, name);
@@ -116,15 +137,20 @@ namespace kok {
             }
             return changes.ToArray();
         }
-        static void Set(string root, Entry entry, bool restore) {
+        static bool Set(string root, Entry entry, bool restore) {
             string path = CheckedPath(root, entry.file);
             var security = File.GetAccessControl(path);
             string current = Acl(security), desired = restore ? entry.before : entry.applied;
-            if (current == desired) return;
-            if (File.GetCreationTimeUtc(path).Ticks != entry.created || current != (restore ? entry.applied : entry.before))
+            if (SameAcl(current, desired)) return false;
+            if (File.GetCreationTimeUtc(path).Ticks != entry.created || !SameAcl(current, restore ? entry.applied : entry.before))
                 throw new IOException("运行文件或权限已被外部更改，未覆盖新的权限设置。");
             security.SetSecurityDescriptorSddlForm(desired, AccessControlSections.Access);
             File.SetAccessControl(path, security);
+            if (!restore) {
+                string observed = Acl(File.GetAccessControl(path));
+                if (observed != entry.applied) { entry.applied = observed; return true; }
+            }
+            return false;
         }
         static void Restore(string root, string journal, Entry[] changes) {
             Exception failure = null;
@@ -187,17 +213,12 @@ namespace kok {
             }
             if (!acquire) return null;
             var changes = Plan(root);
-            Directory.CreateDirectory(Path.GetDirectoryName(journal));
-            var bytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(Library.Json.Serialize(changes)), entropy, DataProtectionScope.CurrentUser);
-            string temp = journal + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            WriteJournal(journal, ProtectedData.Protect(Encoding.UTF8.GetBytes(Library.Json.Serialize(changes)), entropy, DataProtectionScope.CurrentUser));
             try {
-                using (var stream = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-                    stream.Write(bytes, 0, bytes.Length); stream.Flush(true);
-                }
-                File.Move(temp, journal);
-            } finally { if (File.Exists(temp)) File.Delete(temp); }
-            try {
-                foreach (var entry in changes) Set(root, entry, false);
+                bool canonicalized = false;
+                foreach (var entry in changes) if (Set(root, entry, false)) canonicalized = true;
+                if (canonicalized)
+                    WriteJournal(journal, ProtectedData.Protect(Encoding.UTF8.GetBytes(Library.Json.Serialize(changes)), entropy, DataProtectionScope.CurrentUser));
                 return Reader(journal);
             } catch { Restore(root, journal, changes); throw; }
         }

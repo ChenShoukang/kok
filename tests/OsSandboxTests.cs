@@ -9,9 +9,12 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Threading;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using kok;
 
 static class OsSandboxTests {
+ [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+ static extern bool SetFileSecurity(string lpFileName, uint SecurityInformation, byte[] pSecurityDescriptor);
  sealed class Result { public int exit; public string stdout = "", stderr = ""; }
  static Result RunHelper(string spec) {
   var start = OsSandbox.HelperStart(spec);
@@ -62,7 +65,23 @@ static class OsSandboxTests {
    check(rules.Any(r => r.IdentityReference.Equals(sid) && (r.FileSystemRights & FileSystemRights.Read) == FileSystemRights.Read), "parallel runtime reader keeps access");
   }
   SandboxRuntime.Transition(assets, journal, false);
-  check(!File.Exists(journal) && File.GetAccessControl(runtimeProbe).GetSecurityDescriptorSddlForm(AccessControlSections.Access) == before, "last runtime reader restores original ACL");
+  check(!File.Exists(journal) && SandboxRuntime.SameAcl(File.GetAccessControl(runtimeProbe).GetSecurityDescriptorSddlForm(AccessControlSections.Access), before), "last runtime reader restores original ACL");
+  // Regression: NTFS SetAccessControl may add the AI bookkeeping flag on files whose initial DACL lacks AI (e.g. D:P(...)).
+  string noAiAssets = Path.Combine(root, "runtime-no-ai"), noAiJournal = Path.Combine(root, Guid.NewGuid().ToString("N") + ".acl");
+  Directory.CreateDirectory(noAiAssets);
+  string currentSid = WindowsIdentity.GetCurrent().User.Value;
+  var noAiRaw = new RawSecurityDescriptor("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + currentSid + ")");
+  byte[] noAiBuf = new byte[noAiRaw.BinaryLength];
+  noAiRaw.GetBinaryForm(noAiBuf, 0);
+  foreach (string file in OsSandbox.NodeFiles) {
+   string target = Path.Combine(noAiAssets, file);
+   File.WriteAllText(target, "no-ai-fixture");
+   if (!SetFileSecurity(target, 4, noAiBuf)) throw new IOException("SetFileSecurity failed: " + Marshal.GetLastWin32Error());
+  }
+  string noAiProbe = Path.Combine(noAiAssets, "icudtl.dat");
+  string noAiBefore = File.GetAccessControl(noAiProbe).GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+  using (SandboxRuntime.Transition(noAiAssets, noAiJournal, true)) {}
+  check(!File.Exists(noAiJournal) && SandboxRuntime.SameAcl(File.GetAccessControl(noAiProbe).GetSecurityDescriptorSddlForm(AccessControlSections.Access), noAiBefore), "non-AI protected DACL roundtrips cleanly through SandboxRuntime restore");
   original.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.ReadData, AccessControlType.Deny));
   File.SetAccessControl(runtimeProbe, original);
   bool refused = false;
