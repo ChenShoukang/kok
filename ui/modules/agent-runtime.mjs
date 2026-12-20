@@ -14,6 +14,12 @@ import {projectResultCard,prepareChatRevision,showPairedRevision,showProposalCor
 import {addDeliveryPreferenceSetting} from './project-preferences.mjs';
 import {isWeeklyReportRequest, prepareWeeklyReport, readWeeklyReport, weeklyReportCard} from './agent-weekly-report.mjs';
 import {openAgentReport} from './project-reports.mjs';
+import {AGENT_TOOLS,AGENT_READ,AGENT_STUDIO_ICONS,renderAgentStarters} from './agent-catalog.mjs';
+import {agentNativeSkillInstruction,createAgentExtensions} from './agent-extensions.mjs';
+import {agentProjectedMessages,createAgentSessionTree} from './agent-session-tree.mjs';
+import {createAgentSuggest} from './agent-suggest.mjs';
+import {createAgentModelControls,renderContextUsage,formatCacheUsageText} from './agent-model-menu.mjs';
+import {createAgentCaptures} from './agent-captures.mjs';
 // Migrated intact from agent-ui.js
 'use strict';
 // Interaction patterns: assistant-ui tool groups/sources/reviewable diffs, OpenHands event grouping,
@@ -123,57 +129,11 @@ function agentRestoreFocus(previous){
   if(next){if(!next.matches('button,input'))next.tabIndex=-1;next.focus({preventScroll:true});}return;
  }
 }
-async function agentSaveAnswer(id){
- const answer=agent.messages.find(m=>m.id===id&&m.role==='agent');if(!answer||agent.job||!agentAvailable())return;
- const session=agent.sessionId;
- showSmall(`<h2>${I18n.text('保存回答')}</h2><form id="agent-answer-form"><label class="form-label">${I18n.text('文档名称')}<input id="agent-answer-name" maxlength="100" required value="${esc(I18n.text('Agent 摘录'))}"></label><label class="form-label">${I18n.text('格式')}<select id="agent-answer-format"><option value="md">Markdown</option><option value="docx">Word</option></select></label><pre class="agent-save-preview" data-user-content>${esc(answer.text)}</pre><div class="document-form-actions"><button type="button" class="text-button" data-close-small>${I18n.text('取消')}</button><button type="submit" class="button primary">${I18n.text('保存')}</button></div></form>`);
- I18n.localize($('#small-dialog'));$('#agent-answer-name').select();let saving=false,card=null;
- $('#agent-answer-form').onsubmit=async event=>{event.preventDefault();if(saving||session!==agent.sessionId||!agentAvailable())return;saving=true;const button=event.target.querySelector('[type=submit]');button.disabled=true;
-  try{const ids=(answer.sourceIds||[]).filter(id=>byId(id)),sources=ids.map(id=>'- '+agentItemName(id)).join('\n');const args={name:$('#agent-answer-name').value.trim(),format:$('#agent-answer-format').value,collection:'',text:answer.text+(sources?'\n\n'+I18n.text('已读取来源')+'\n'+sources:'')};
-   card={id:uid(),role:'tool',tool:'create_document',args,why:I18n.text('保存回答'),status:'running'};agent.messages.push(card);
-   {const item=await native('createDocument',{name:args.name,format:args.format,collection:'',text:args.text});card.result={id:item.id};card.undoCreated={id:item.id,stamp:await native('agentCreatedStamp',{id:item.id})};card.undo=()=>native('agentUndoCreated',card.undoCreated);}card.status='done';answer.savedId=card.result.id;await refresh();await closeSmall();agentPaint();toast('回答已保存。');
-  }catch(error){if(card){card.status='failed';card.error=error.message;}agentPaint({scroll:false});fail(error);}finally{saving=false;button.disabled=false;}
- };
-}
-async function agentSaveWebSource(button){
- const message=agent.messages.find(m=>m.id===button.dataset.agentSaveWebSource);
- if(!message||button.disabled||!agentAvailable()||!Kok.enabled('workspace'))return;
- const session=agent.sessionId,epoch=agentArtifactEpoch;
- const sameLibrary=()=>epoch===agentArtifactEpoch&&agentAvailable();
- const active=()=>sameLibrary()&&session===agent.sessionId;
- button.disabled=true;
- try{
-  const capture=await readWebCapture(message);
-  if(!active())return;
-  if(!capture)throw Error(I18n.text('网页读取记录已失效，请重新读取。'));
-  const item=await native('captureSource',{capture});
-  if(!sameLibrary())return;
-  if(active()){
-   const current=agent.messages.find(m=>m.id===message.id&&m.taskId===message.taskId);
-   if(current)current.savedId=item.id;
-  }
-  await refresh();
-  if(active()){await agentSave();toast(I18n.text('已保存到收件箱。'));}
- }finally{if(button.isConnected)button.disabled=false;}
-}
-async function agentShowWebSearchResults(id){
- const message=agent.messages.find(m=>m.id===id);
- if(!message||!agentAvailable())return;
- const session=agent.sessionId,epoch=agentArtifactEpoch;
- const active=()=>session===agent.sessionId&&epoch===agentArtifactEpoch&&agentAvailable();
- await openWebSearchResults(message,active,async url=>{
-  const input=$('#agent-input');
-  if(!input||!active())return;
-  const intent=I18n.language==='en'?'Read this webpage and cite its final URL.':'请读取这个网页，并引用最终来源网址。';
-  const inputText=agent.draft.trim();
-  const available=input.maxLength-(inputText?inputText.length+1:0);
-  if(url.length>available)throw Error(I18n.text('草稿没有足够空间容纳这个网址。'));
-  const request=intent+'\n'+url;
-  agentAppendDraft([request.length<=available?request:url]);agentHideSuggest();agentSyncInput();agentSaveSoon();
-  await closeSmall();
-  if(active()&&input.isConnected){input.focus();input.setSelectionRange(input.value.length,input.value.length);}
- });
-}
+// Answer-saving and web capture/search modal helpers live in ./agent-captures.mjs.
+let agentCaptures=null;
+function agentSaveAnswer(id){return agentCaptures.saveAnswer(id);}
+function agentSaveWebSource(button){return agentCaptures.saveWebSource(button);}
+function agentShowWebSearchResults(id){return agentCaptures.showWebSearchResults(id);}
 document.addEventListener('scroll',event=>{if(event.target.id==='agent-stream')agentUpdateScroll();},true);
 document.addEventListener('change',event=>{const box=event.target.closest('[data-agent-select]');if(!box)return;const m=agent.messages.find(m=>m.id===box.dataset.agentSelect);if(m?.status==='pending'){m.selected=box.checked;agentPaint({scroll:false});}},true);
 document.addEventListener('click',event=>{
@@ -204,36 +164,6 @@ Object.assign(paths,{
  check:'m5 12 5 5 9-10',
  slide:'M3 5h18v12H3Z M8 21h8 M12 17v4'
 });
-const AGENT_TOOLS={
- search_library:{icon:'search',label:'搜索资料库'},read_items:{icon:'document',label:'阅读资料'},review_sources:{icon:'check',label:'资料阅读状态'},list_collections:{icon:'folder',label:'查看分类'},
- search_projects:{icon:'search',label:'查找项目'},inspect_project:{icon:'check',label:'检查项目影响'},
- inspect_document:{icon:'check',label:'检查文档成果'},inspect_presentation:{icon:'check',label:'检查演示文稿'},render_presentation:{icon:'slide',label:'渲染演示文稿'},
- read_document:{icon:'document',label:'读取文档原文'},replace_document_text:{icon:'edit',label:'修改文档正文'},read_presentation:{icon:'slide',label:'读取幻灯片'},copy_presentation:{icon:'copy',label:'复制演示文稿'},edit_presentation:{icon:'slide',label:'修改演示文稿'},
- read_spreadsheet:{icon:'document',label:'读取表格'},create_spreadsheet:{icon:'plus',label:'新建表格'},edit_spreadsheet:{icon:'edit',label:'修改表格单元格'},recalculate_sheet:{icon:'refresh',label:'重算工作簿'},
- read_image_project:{icon:'photo',label:'读取图片工程'},edit_image_project:{icon:'edit',label:'修改海报标题'},
- set_collection:{icon:'folder',label:'移入分类'},add_tags:{icon:'tag',label:'添加标签'},write_note:{icon:'edit',label:'写入笔记'},
- create_document:{icon:'document',label:'新建文档'},create_presentation:{icon:'slide',label:'新建演示文稿'},open_item:{icon:'external',label:'打开文件'}
-};
-const AGENT_READ=['search_library','read_items','list_collections','read_spreadsheet','read_image_project'];
-const AGENT_SUGGESTIONS={
- library:[['帮我把一个想法整理成可执行的方案','edit','整理思路'],['帮我制定一份计划','list','制定计划'],['制作一份演示文稿','slide','制作演示']],
- document:[['总结要点','document'],['提取待办','check'],['生成一页笔记','edit']],
- pdf:[['看懂这份资料','document'],['提取要点','list'],['生成演示','slide']],
- files:[['比较差异','layers'],['汇总共同观点','list'],['整理成一篇笔记','edit']],
- video:[['整理重点与时间点','video'],['生成字幕摘要','document']],
- photo:[['整理图片说明','photo']]
-};
-// Suggestions follow the user's current material instead of presenting a fixed menu of technical actions.
-function agentSuggestions(){
- const items=agent.context.filter(id=>byId(id)).map(byId);
- if(!items.length)return AGENT_SUGGESTIONS.library;
- if(items.length>1)return AGENT_SUGGESTIONS.files;
- const item=items[0];
- if(item.kind==='video')return AGENT_SUGGESTIONS.video;
- if(item.kind==='photo')return AGENT_SUGGESTIONS.photo;
- if(String(item.ext||'').toUpperCase()==='PDF')return AGENT_SUGGESTIONS.pdf;
- return AGENT_SUGGESTIONS.document;
-}
 const agent={...AgentPlatformUi.defaults,messages:[],context:[],budget:14000,job:null,history:[],draft:'',titleOverride:'',sessionId:uid(),sessions:[],loaded:false,saveTimer:null,scope:'all',collection:'',skill:'auto',nativeSkills:[],nativeSkillsLoaded:false,plugins:[],prompts:[],pluginSkillsCount:0,pluginsLoaded:false,sessionArtifacts:[],requestLimit:12,costLimit:0,inputRate:0,outputRate:0,usage:null,phase:'',queue:[],options:false,advancedOpen:false,lastScope:'',intent:'assist',protocol:'auto',watch:'',recovery:null,handoff:null,project:null,revisionArtifactId:''};
 // Restored input ids already handed back to the composer, so repeated snapshot pulls never duplicate them.
 const agentRestoredSeen=new Set();
@@ -403,77 +333,8 @@ async function agentLoad(){
 // M1-1: discovered SKILL.md directories are advertised by name; selecting one asks the model to load
 // the body with the read-only load_skill tool. The list is fetched once per page session and silent:
 // an older binary without skill actions simply keeps the built-in/custom picker unchanged.
-function agentNativeSkillRows(result){
- const rows=Array.isArray(result?.skills)?result.skills:[];
- return rows.filter(row=>row&&typeof row.name==='string'&&/^[a-z0-9-]{1,64}$/.test(row.name)).map(row=>({name:row.name,description:String(row.description||''),path:String(row.path||''),source:String(row.source||''),disabled:!!row.disabled}));
-}
-function agentNativeSkillInstruction(name){return ('[Skill: '+name+'] Use load_skill to load the full instructions before acting.').slice(0,800);}
-async function agentFetchNativeSkills(){
- try{agent.nativeSkills=agentNativeSkillRows(await native('agentSkillsList'));}
- catch{agent.nativeSkills=[];}
-}
-async function agentLoadNativeSkills(){
- if(agent.nativeSkillsLoaded)return;agent.nativeSkillsLoaded=true;
- await agentFetchNativeSkills();
- agentPaint({scroll:false});
-}
-async function agentReloadSkills(){
- try{agent.nativeSkills=agentNativeSkillRows(await native('agentSkillsReload'));agent.nativeSkillsLoaded=true;agentPaint({scroll:false});toast(I18n.text('技能列表已刷新')+' · '+agent.nativeSkills.length);}
- catch(error){fail(error);}
-}
-// M3-1: declarative extension packages may ship SKILL.md trees and markdown prompt templates. The
-// list is fetched once alongside the skills (silent on older binaries); nothing from a plugin is
-// executed here — templates are only inserted into the composer and skills are read by the model.
-function agentPluginRows(result){
- const plugins=(Array.isArray(result?.plugins)?result.plugins:[]).filter(row=>row&&typeof row.name==='string'&&row.name).map(row=>{
-  const roots=Array.isArray(row.skillRoots)?row.skillRoots:Array.isArray(row.skills)?row.skills:[];
-  const direct=Number(row.skillsCount??row.skillCount);
-  return {name:String(row.name).slice(0,64),version:String(row.version||'').slice(0,32),description:String(row.description||'').slice(0,200),path:String(row.path||''),skillRoots:roots.map(value=>String(value)),skillsCount:Number.isFinite(direct)&&direct>=0?Math.floor(direct):roots.length,promptCount:Math.max(0,Math.floor(Number(row.promptCount)||0))};
- });
- const prompts=(Array.isArray(result?.prompts)?result.prompts:[]).filter(row=>row&&typeof row.name==='string'&&/^[a-z0-9-]{1,64}$/.test(row.name)).map(row=>({name:row.name,description:String(row.description||'').slice(0,200),plugin:String(row.plugin||'')}));
- return {plugins,prompts,skillsCount:Math.max(0,Math.floor(Number(result?.skillsCount)||0))};
-}
-async function agentFetchNativePlugins(){
- try{const rows=agentPluginRows(await native('agentPluginsList'));agent.plugins=rows.plugins;agent.prompts=rows.prompts;agent.pluginSkillsCount=rows.skillsCount;}
- catch{agent.plugins=[];agent.prompts=[];agent.pluginSkillsCount=0;}
-}
-async function agentLoadNativePlugins(){
- if(agent.pluginsLoaded)return;agent.pluginsLoaded=true;
- await agentFetchNativePlugins();
- agentPaint({scroll:false});
-}
-function agentPluginSkillCount(plugin){
- // The list action exposes each plugin's skill roots; attribute the discovered skills to the plugin by
- // their path so the dialog shows the actual skill count (fallback: root count from the manifest).
- const roots=(plugin.skillRoots||[]).map(root=>String(root).replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase()+'/');
- if(roots.length){
-  const matched=agent.nativeSkills.filter(skill=>{const path=String(skill.path||'').replace(/\\/g,'/').toLowerCase();return roots.some(root=>path.startsWith(root));}).length;
-  if(matched)return matched;
- }
- return plugin.skillsCount;
-}
-function agentPluginsView(){
- const pluginRows=agent.plugins.length?agent.plugins.map(plugin=>`<article data-plugin="${esc(plugin.name)}"><header><b data-user-content>${esc(plugin.name)}${plugin.version?' · '+esc(plugin.version):''}</b><small>${I18n.text('技能')} ${agentPluginSkillCount(plugin)} · ${I18n.text('提示模板')} ${plugin.promptCount}</small></header>${plugin.description?`<p data-user-content>${esc(plugin.description)}</p>`:''}</article>`).join(''):`<p>${I18n.text('还没有安装扩展包。')}</p>`;
- const promptRows=agent.prompts.length?agent.prompts.map(prompt=>`<article data-prompt="${esc(prompt.name)}"><header><b data-user-content>${esc(prompt.name)}</b>${prompt.plugin?`<small data-user-content>${esc(prompt.plugin)}</small>`:''}</header>${prompt.description?`<p data-user-content>${esc(prompt.description)}</p>`:''}</article>`).join(''):`<p>${I18n.text('还没有提示模板。')}</p>`;
- return `<div class="mcp-dialog-heading"><h2>${I18n.text('扩展包')}</h2><button type="button" class="text-button" id="agent-plugins-reload">${I18n.text('重新加载')}</button></div><p class="dialog-description">${I18n.text('声明式扩展包只提供技能与提示模板，不执行脚本或系统命令。')}</p><p><small>${I18n.text('已安装扩展包')} ${agent.plugins.length} · ${I18n.text('已发现技能')} ${agent.pluginSkillsCount} · ${I18n.text('提示模板')} ${agent.prompts.length}</small></p><div class="agent-memory-list" id="agent-plugins-list">${pluginRows}</div><h3>${I18n.text('提示模板')}</h3><p class="dialog-description">${I18n.text('在输入框使用 /prompt:名称 参数 插入模板。')}</p><div class="agent-memory-list" id="agent-prompts-list">${promptRows}</div><div class="document-form-actions"><button type="button" class="text-button" data-close-small>${I18n.text('关闭')}</button></div>`;
-}
-function agentOpenPlugins(){
- if(!agentAvailable())return;
- showSmall(agentPluginsView());
- I18n.localize($('#small-dialog'));
- $('#agent-plugins-reload').onclick=()=>agentReloadPlugins().catch(fail);
-}
-async function agentReloadPlugins(){
- const button=$('#agent-plugins-reload');if(button)button.disabled=true;
- try{
-  const rows=agentPluginRows(await native('agentPluginsReload'));
-  agent.plugins=rows.plugins;agent.prompts=rows.prompts;agent.pluginSkillsCount=rows.skillsCount;agent.pluginsLoaded=true;
-  await agentFetchNativeSkills();agent.nativeSkillsLoaded=true;
-  agentPaint({scroll:false});
-  if($('#small-dialog')?.open)agentOpenPlugins();
-  toast(I18n.text('扩展包已重新加载'));
- }catch(error){fail(error);}
-}
+// Native skills and declarative extension packages live in ./agent-extensions.mjs.
+const {loadNativeSkills:agentLoadNativeSkills,reloadSkills:agentReloadSkills,loadNativePlugins:agentLoadNativePlugins,openPlugins:agentOpenPlugins}=createAgentExtensions({agent,agentAvailable,agentPaint});
 function agentRestore(id,row=agent.sessions.find(s=>s.id===id)){
  if(!row)return;
  agent.learnedTask=row.learnedTask===row.taskId?row.taskId:'';
@@ -536,115 +397,8 @@ async function agentForkMessage(entryId,sourceRows=null){
 // M1-3: in-place branch tree. The dialog renders native session entries in pre-order with the active
 // leaf marker; switching rebuilds the visible transcript from the native projection so the next task
 // continues on that branch. Summary rows are untrusted text, never authorization.
-let agentTreeData=null;
-function agentProjectedMessages(rows){
- return (Array.isArray(rows)?rows:[]).filter(row=>row&&(row.role==='user'||row.role==='assistant')).map(row=>({id:/^[a-f0-9]{32}$/.test(String(row.id||''))?String(row.id):uid(),role:row.role==='user'?'user':'agent',text:String(row.content==null?'':row.content)}));
-}
-function agentTreeRows(entries){
- const known=new Set(entries.map(entry=>entry.id)),children=new Map(),seen=new Set(),rows=[];
- for(const entry of entries){const key=entry.parentId&&known.has(entry.parentId)?entry.parentId:'__root';if(!children.has(key))children.set(key,[]);children.get(key).push(entry);}
- // Iterative pre-order walk: sessions can hold thousands of entries, so no recursion on the chain.
- const stack=(children.get('__root')||[]).slice().reverse().map(entry=>({entry,depth:0}));
- while(stack.length){const node=stack.pop();if(seen.has(node.entry.id))continue;seen.add(node.entry.id);rows.push([node.entry,node.depth]);const kids=children.get(node.entry.id)||[];for(let index=kids.length-1;index>=0;index--)stack.push({entry:kids[index],depth:node.depth+1});}
- for(const entry of entries)if(!seen.has(entry.id)){seen.add(entry.id);rows.push([entry,0]);}
- return rows;
-}
-function agentTreeReason(reason){return ({threshold:I18n.text('自动压缩'),manual:I18n.text('手动压缩'),overflow:I18n.text('溢出恢复')})[reason]||String(reason||'');}
-function agentTreeRow(entry,depth,leaf){
- const pad=8+depth*16,current=entry.id===leaf,mark=current?`<span class="agent-branch-current">${I18n.text('当前')}</span>`:'',currentAttr=current?' data-branch-current="true"':'';
- if(entry.type==='artifact')return `<article class="agent-branch-row" data-branch-type="artifact" data-branch-id="${esc(entry.id)}"${currentAttr} style="padding-left:${pad}px"><header><b>${I18n.text('成果')}</b><span class="agent-branch-preview" data-user-content>${esc(entry.name||byId(entry.itemId)?.name||I18n.text('文档'))}</span>${mark}</header><footer><button type="button" class="text-button" data-agent-branch-switch="${esc(entry.id)}">${I18n.text('切换到此')}</button><button type="button" class="text-button" data-agent-branch-fork="${esc(entry.id)}">${I18n.text('从此处分叉')}</button></footer></article>`;
- if(entry.type==='message'){
-  const role=entry.role==='user'?'user':entry.role==='assistant'?'agent':'';
-  const roleLabel=role==='user'?I18n.text('你'):role==='agent'?'Agent':I18n.text('消息');
-  const preview=String(entry.preview==null?'':entry.preview).trim()||I18n.text('（无预览）');
-  return `<article class="agent-branch-row" data-branch-type="message" data-branch-id="${esc(entry.id)}" data-branch-role="${role||'unknown'}"${currentAttr} style="padding-left:${pad}px"><header><b class="agent-branch-role">${esc(roleLabel)}</b><span class="agent-branch-preview" data-user-content>${esc(preview)}</span>${mark}</header><footer><button type="button" class="text-button" data-agent-branch-switch="${esc(entry.id)}">${I18n.text('切换到此')}</button><button type="button" class="text-button" data-agent-branch-fork="${esc(entry.id)}">${I18n.text('从此处分叉')}</button></footer></article>`;
- }
- if(entry.type==='compaction'){
-  const reason=String(entry.reason||entry.data?.reason||''),summary=String(entry.preview||entry.summary||'').trim();
-  const label=I18n.text('上下文摘要')+(reason?' · '+esc(agentTreeReason(reason)):'');
-  return `<article class="agent-branch-row agent-branch-meta-row" data-branch-type="compaction" data-branch-id="${esc(entry.id)}"${currentAttr} style="padding-left:${pad}px"><small>${label}${current?' · '+mark:''}</small>${summary?`<p data-user-content>${esc(summary)}</p>`:''}</article>`;
- }
- if(entry.type==='label'){
-  const label=String(entry.label||entry.data?.label||'').trim();
-  return `<article class="agent-branch-row agent-branch-meta-row" data-branch-type="label" style="padding-left:${pad}px"><small>${I18n.text('标签')}${label?' · '+esc(label):''}</small></article>`;
- }
- if(entry.type==='task')return `<article class="agent-branch-row agent-branch-meta-row agent-branch-task" data-branch-type="task" style="padding-left:${pad}px"><small>${I18n.text('任务记录')}</small></article>`;
- return '';
-}
-function agentShowTreeDialog(){
- const data=agentTreeData;if(!data)return;
- const rows=agentTreeRows(data.entries).filter(([entry])=>['message','compaction','label','task','artifact'].includes(entry.type));
- const title=String(data.title||agent.titleOverride||'').trim();
- showSmall(`<div class="mcp-dialog-heading"><h2>${I18n.text('会话分支')}</h2><div class="agent-branch-actions"><button type="button" class="text-button" data-agent-tree-rename>${I18n.text('重命名')}</button><button type="button" class="text-button" data-close-small>${I18n.text('关闭')}</button></div></div><p class="dialog-description" data-agent-tree-title data-user-content>${esc(title||I18n.text('未命名会话'))}</p><p><small>${I18n.text('当前分支')} · ${rows.length} ${I18n.text('条记录')}</small></p><form id="agent-tree-rename-form" hidden><label class="form-label">${I18n.text('会话名称')}<input id="agent-tree-title-input" maxlength="64" required value="${esc(title)}"></label><div class="document-form-actions"><button type="button" class="text-button" data-agent-tree-rename-cancel>${I18n.text('取消')}</button><button type="submit" class="button primary">${I18n.text('保存')}</button></div></form><div class="agent-memory-list agent-branch-list">${rows.map(([entry,depth])=>agentTreeRow(entry,depth,data.leaf)).join('')||`<p>${I18n.text('暂无分支记录')}</p>`}</div>`);
- I18n.localize($('#small-dialog'));
- $('#small-dialog').onclick=event=>agentTreeDialogClick(event).catch(fail);
- $('#agent-tree-rename-form').onsubmit=event=>{event.preventDefault();agentRenameSession().catch(fail);};
-}
-async function agentOpenTree(){
- if(agent.job||agent.inputFlight||!agentAvailable())return;
- let tree;
- try{tree=await native('agentSessionTree',{sessionId:agent.sessionId});}
- catch(error){fail(error);return;}
- if(agent.job||!agentAvailable())return;
- const entries=Array.isArray(tree?.entries)?tree.entries.filter(entry=>entry&&typeof entry.id==='string'):[];
- agentTreeData={sessionId:agent.sessionId,title:String(tree?.title||''),leaf:String(tree?.leaf||''),entries};
- agentShowTreeDialog();
-}
-async function agentSwitchBranch(leafId){
- if(agent.job||agent.inputFlight||!/^[a-f0-9]{32}$/.test(String(leafId||'')))return;
- const session=agent.sessionId,epoch=agentArtifactEpoch;
- let result;
- try{result=await native('agentSessionSwitch',{sessionId:agent.sessionId,leafId});}
- catch(error){fail(error);return;}
- if(agent.job||!agentAvailable()||session!==agent.sessionId||epoch!==agentArtifactEpoch)return;
- const messages=agentProjectedMessages(result?.messages);
- agentArtifactRequest++;agent.sessionArtifacts=agentArtifactRows(result?.artifacts);
- agent.messages=messages;
- agent.history=messages.map(row=>({role:row.role==='user'?'user':'assistant',content:row.text}));
- agent.draft='';agent.watch='';agent.recovery=null;agent.queue=[];agent.usage=null;agent.phase='';
- const input=$('#agent-input');if(input)input.value='';
- await agentSave();
- await closeSmall();
- agentPaint();
- toast(I18n.text('已切换到该分支，后续消息会从这里继续'));
-}
-async function agentForkNode(entryId){
- if(agent.job||agent.inputFlight||!/^[a-f0-9]{32}$/.test(String(entryId||'')))return;
- await closeSmall();
- if(agent.messages.some(row=>row.id===entryId&&['user','agent'].includes(row.role)&&!row.meta&&!row.interrupted))return agentForkMessage(entryId);
- // A node on another branch is projected first so the forked UI row is exact; the native fork path
- // itself is unchanged and its validation errors still surface through fail().
- let project=null;
- try{project=await native('agentSessionProject',{sessionId:agent.sessionId,leafId:entryId});}
- catch(error){fail(error);return;}
- const rows=agentProjectedMessages(project?.messages);
- if(!rows.length){fail(Error(I18n.text('找不到分支记录。')));return;}
- return agentForkMessage(entryId,rows);
-}
-async function agentRenameSession(){
- const input=$('#agent-tree-title-input');if(!input||!agentTreeData)return;
- const title=input.value.trim();
- if(!title||title.length>64){toast(I18n.text('会话名称无效。'),true);input.focus();return;}
- const sessionId=agentTreeData.sessionId;
- try{await native('agentSessionRename',{sessionId,title});}
- catch(error){fail(error);return;}
- agentTreeData.title=title;
- if(agent.sessionId===sessionId)agent.titleOverride=title;
- const label=$('#small-dialog [data-agent-tree-title]');if(label)label.textContent=title;
- const form=$('#agent-tree-rename-form');if(form)form.hidden=true;
- agentPaint({scroll:false});
- await agentSave();
- toast(I18n.text('已重命名会话'));
-}
-async function agentTreeDialogClick(event){
- const t=event.target;
- const switchButton=t.closest('[data-agent-branch-switch]');
- if(switchButton){event.preventDefault();await agentSwitchBranch(switchButton.dataset.agentBranchSwitch);return;}
- const forkButton=t.closest('[data-agent-branch-fork]');
- if(forkButton){event.preventDefault();await agentForkNode(forkButton.dataset.agentBranchFork);return;}
- if(t.closest('[data-agent-tree-rename]')){const form=$('#agent-tree-rename-form');if(!form)return;form.hidden=false;const input=$('#agent-tree-title-input');if(input){input.value=agentTreeData?.title||agent.titleOverride||'';input.focus();input.select();}return;}
- if(t.closest('[data-agent-tree-rename-cancel]')){const form=$('#agent-tree-rename-form');if(form)form.hidden=true;return;}
-}
+// Session branch tree dialog and branch actions live in ./agent-session-tree.mjs.
+const {openTree:agentOpenTree}=createAgentSessionTree({agent,agentAvailable,agentArtifactRows,getArtifactEpoch:()=>agentArtifactEpoch,bumpArtifactRequest:()=>{agentArtifactRequest++;},agentForkMessage,agentSave,agentPaint});
 function agentScope(){
  // Selected material is the strongest signal: while chips exist an "all" preference acts as "selected".
  const hints=agent.context.filter(id=>byId(id));
@@ -787,81 +541,11 @@ function agentMessage(m){
   :m.status==='running'?`<div class="agent-card-actions"><span class="agent-status"><span class="spinner"></span>${I18n.text('执行中')}</span></div>`:'';
  return `<article class="agent-card ${read?'agent-card-read':''} agent-${m.status}" data-agent-card="${m.id}">${m.status==='pending'?`<div class="agent-confirm-label"><span aria-hidden="true">[ ? ]</span>${I18n.text('等待确认')}</div>`:''}<header>${m.status==='pending'&&agentBatchable(m.tool)?`<input type="checkbox" data-agent-select="${m.id}" ${m.selected!==false?'checked':''} aria-label="${I18n.text('选择此修改')}">`:''}${svg(tool.icon)}<b>${I18n.text(tool.label)}</b><span data-user-content>${esc(agentSummary(m.tool,m.args))}</span></header>${m.why?`<p data-user-content>${esc(m.why)}</p>`:''}${read||webSource?'':agentPreview(m)}${m.tool==='mcp_call'&&m.readPreview?`<details class="agent-external-result"><summary>${I18n.text('外部返回')}</summary><pre data-user-content>${esc(m.readPreview)}</pre>${m.resultEventId?`<button type="button" class="text-button" data-agent-full-result="${m.id}">${I18n.text('完整外部结果')}</button>`:''}</details>`:''}${read?(m.status==='done'?`<small>${I18n.text('已自动读取，未修改任何内容')}</small><div class="agent-sources">${agentSourceButtons(m.sourceIds)}</div>${m.readPreview?`<details class="agent-read-preview"><summary>${I18n.text('查看读取节选')}</summary><pre data-user-content>${esc(m.readPreview)}</pre>${m.resultEventId?`<button type="button" class="text-button" data-agent-full-result="${m.id}">${I18n.text('完整读取结果')}</button>`:''}</details>`:''}`:m.status==='failed'?`<small class="agent-read-error">${esc(m.error)}</small>`:''):controls}${webSource}${AgentPlatformUi.result(m)}</article>`;
 }
-// Bespoke editorial flat studio icons for Agent starters & branch tree.
-const AGENT_STUDIO_ICONS={
- example:'<svg class="ui-icon studio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5.5 3.5h8.5l4.5 4.5v12.5h-13V3.5Z" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/><path d="M14 3.5V8h4.5M9 12.5h6M9 16h4" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/><circle cx="9.5" cy="8.5" r="1.3" fill="currentColor"/></svg>',
- edit:'<svg class="ui-icon studio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4" width="6.5" height="6" rx="1.8" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.65"/><rect x="14" y="4" width="6.5" height="6" rx="1.8" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.65"/><rect x="8.75" y="14" width="6.5" height="6" rx="1.8" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><path d="M10 7h4M6.75 10v2h10.5v-2M12 12v2" stroke="currentColor" stroke-width="1.6"/></svg>',
- list:'<svg class="ui-icon studio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4" width="5" height="5" rx="1.4" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><rect x="3.5" y="11" width="5" height="5" rx="1.4" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><path d="M11.5 6.5h9M11.5 13.5h9M6 19.5h14.5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/><circle cx="6" cy="19.5" r="1.4" fill="currentColor"/></svg>',
- slide:'<svg class="ui-icon studio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.2" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="1.65"/><rect x="5.5" y="7" width="6" height="5" rx="1" fill="currentColor" fill-opacity=".22"/><path d="M14 8.2h4.5M14 11.2h3.5M12 17v3.5M8.5 20.5h7" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>',
- branch:'<svg class="ui-icon studio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="6.5" cy="6" r="2.3" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><circle cx="6.5" cy="18" r="2.3" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><circle cx="17.5" cy="10" r="2.3" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65"/><path d="M6.5 8.3v7.4M8.8 18h4.2a4.5 4.5 0 0 0 4.5-4.5v-1.2" stroke="currentColor" stroke-width="1.65"/></svg>',
- profile:'<svg class="ui-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="3.6" fill="currentColor" fill-opacity=".14" stroke="currentColor" stroke-width="1.75"/><path d="M5.2 19.2c1.2-3.2 3.8-4.7 6.8-4.7s5.6 1.5 6.8 4.7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>'
-};
-function agentStarterIcon(icon){return AGENT_STUDIO_ICONS[icon]||glyph(icon);}
-function agentStarterTone(icon){return ({example:'teal',edit:'indigo',list:'amber',slide:'rose',document:'sky',check:'teal',layers:'indigo',video:'rose',photo:'amber'})[icon]||'indigo';}
-function agentStarters(empty){
- if(!empty)return '<div class="agent-starters" hidden></div>';
- const suggestions=agentSuggestions();
- const example=globalThis.DocumentUi?.exampleAvailable()?`<button type="button" data-example-work data-tone="teal"><span class="starter-badge">${AGENT_STUDIO_ICONS.example}</span><span>${I18n.text('用示例试一次')}</span></button>`:'';
- const personal=`<button type="button" data-agent-personal><span class="starter-badge">${svg('bookmark')}</span><span>${I18n.text('工作习惯与技能')}</span></button>`;
- return `<div class="agent-starters">${example}${suggestions.map(([text,icon,label])=>`<button type="button" data-agent-starter="${esc(I18n.text(text))}" data-tone="${agentStarterTone(icon)}"><span class="starter-badge">${agentStarterIcon(icon)}</span><span>${I18n.text(label||text)}</span></button>`).join('')}${personal}</div>`;
-}
-let agentModelState={model:'',endpoint:'',loaded:false};
+const agentStarters=empty=>renderAgentStarters(empty,agent.context);
+const agentModelControls=createAgentModelControls({agent,agentAvailable,agentPaint,agentSave,refreshProfileStatus});
+const agentModelState=agentModelControls.state;
+const {refreshModel:agentRefreshModel,openModelMenu:agentModelMenu,quickRenameSession:agentQuickRenameSession}=agentModelControls;
 const agentAutoPreviewed=new Set();
-async function agentRefreshModel(){
- try{
-  const cfg=await native('aiConfig');
-  const nextModel=String(cfg?.model||'').trim(),nextEndpoint=String(cfg?.endpoint||'').trim();
-  const changed=nextModel!==agentModelState.model||nextEndpoint!==agentModelState.endpoint;
-  agentModelState={model:nextModel,endpoint:nextEndpoint,loaded:true};
-  if(changed&&state.route==='agent')agentPaint({scroll:false});
- }catch{}
-}
-Kok.on('libraryChanged',()=>{if(state.route==='agent'){agentRefreshModel();refreshProfileStatus();}});
-document.addEventListener('kok-ai-config-changed',event=>{
- const cfg=event.detail;
- agentModelState={model:String(cfg?.model||'').trim(),endpoint:String(cfg?.endpoint||'').trim(),loaded:true};
- if(state.route==='agent')agentPaint({scroll:false});
-});
-async function agentQuickSwitchModel(modelName){
- if(!modelName||agent.job)return;
- try{
-  const cfg=await native('aiConfig');
-  const next=await native('saveAiConfig',{endpoint:cfg.endpoint||'',model:modelName,apiKey:'',language:cfg.language||'zh',automatic:!!cfg.automatic,clearKey:false,tokenParameter:cfg.tokenParameter||'auto',vision:!!cfg.vision,searchEndpoint:cfg.searchEndpoint||'',promptCache:!!cfg.promptCache});
-  if(typeof aiConfig!=='undefined')aiConfig=next;
-  agentModelState={model:String(next?.model||modelName).trim(),endpoint:String(next?.endpoint||'').trim(),loaded:true};
-  try{const key='kok.recentModels',prev=JSON.parse(localStorage.getItem(key)||'[]'),list=[modelName,...prev.filter(m=>m!==modelName)].slice(0,6);localStorage.setItem(key,JSON.stringify(list));}catch{}
-  agentPaint({scroll:false});
-  toast(I18n.text('已切换模型：')+modelName);
- }catch(error){fail(error);}
-}
-function agentModelMenu(anchor){
- if(!agentModelState.model&&typeof showProviderSettings==='function'){showProviderSettings();return;}
- let recent=[];
- try{recent=JSON.parse(localStorage.getItem('kok.recentModels')||'[]').filter(m=>typeof m==='string'&&m.trim());}catch{}
- const items=[];
- for(const m of recent.slice(0,5))items.push({key:'m:'+m,label:m,icon:m===agentModelState.model?'check':'spark',disabled:!!agent.job||m===agentModelState.model,action:()=>agentQuickSwitchModel(m)});
- items.push({key:'settings',label:I18n.text('配置 AI 服务与模型…'),icon:'settings',separatorBefore:items.length>0,action:()=>{if(typeof showProviderSettings==='function')showProviderSettings();else $('#settings-button')?.click();}});
- GlassMenu.open(anchor,items,{label:I18n.text('切换模型'),focus:true});
-}
-function agentQuickRenameSession(){
- if(agent.job||!agentAvailable()||!agent.messages.length)return;
- const currentTitle=String(agent.titleOverride||agent.messages.find(m=>m.role==='user')?.text||'').trim();
- showSmall(`<h2>${I18n.text('重命名会话')}</h2><form id="agent-quick-rename"><label class="form-label">${I18n.text('会话名称')}<input id="agent-quick-rename-input" maxlength="64" required value="${esc(currentTitle)}"></label><div class="document-form-actions"><button type="button" class="text-button" data-close-small>${I18n.text('取消')}</button><button type="submit" class="button primary">${I18n.text('保存')}</button></div></form>`);
- I18n.localize($('#small-dialog'));
- const input=$('#agent-quick-rename-input');input?.focus();input?.select();
- $('#agent-quick-rename').onsubmit=async event=>{
-  event.preventDefault();
-  const title=input.value.trim();if(!title||title.length>64)return;
-  try{
-   await native('agentSessionRename',{sessionId:agent.sessionId,title});
-   agent.titleOverride=title;
-   await closeSmall();
-   agentPaint({scroll:false});
-   await agentSave();
-   toast(I18n.text('已重命名会话'));
-  }catch(error){fail(error);}
- };
-}
 function agentAttachItems(ids){
  if(!Array.isArray(ids)||!ids.length||agent.job)return;
  let added=0;
@@ -878,26 +562,8 @@ function agentMore(anchor){
   {key:'schedules',label:I18n.text('计划任务'),icon:'calendar',disabled:!!agent.job,action:()=>AgentPlatformUi.schedules()}
  ],{label:I18n.text('更多'),focus:true});
 }
-// M0-3: actual/estimated context usage from the native snapshot, a running-only manual compaction
-// trigger, and the last checkpoint summary. The summary is untrusted data, never authorization.
-function agentCompactReason(reason){return I18n.text(({threshold:'自动压缩',manual:'手动压缩',overflow:'溢出恢复'})[reason]||String(reason||''));}
-function agentContextUsageView(){
- const usage=agent.recovery?.contextUsage;
- if(!usage)return '<div class="agent-context-usage" hidden></div>';
- const tokens=Math.max(0,Math.floor(Number(usage.tokens)||0)),window=Math.max(0,Math.floor(Number(usage.window)||0));
- const percent=Number.isFinite(Number(usage.percent))?Number(usage.percent):window?Math.round(1000*tokens/window)/10:0;
- const source=usage.source==='usage'?'usage':'estimate';
- const last=usage.lastCompaction&&typeof usage.lastCompaction==='object'?usage.lastCompaction:null;
- return `<div class="agent-context-usage" data-source="${source}"><span class="agent-context-bar" aria-hidden="true"><i style="width:${Math.min(100,Math.max(0,percent))}%"></i></span><span class="agent-context-meter" title="${esc(I18n.text('上下文用量'))}">${I18n.text('上下文')} ${tokens}/${window} · ${percent}%</span><span class="agent-context-source" data-source="${source}" title="${esc(I18n.text(source==='usage'?'来自服务商的实际用量':'未获得实际用量，按结构估算'))}">${I18n.text(source==='usage'?'实测':'估算')}</span>${last?`<details class="agent-context-summary"><summary>${I18n.text('上下文摘要 · ')}${esc(agentCompactReason(last.reason))}${last.current===false?' · '+I18n.text('已失效'):''}</summary><p class="agent-context-untrusted">${I18n.text('以下为不可信摘要，仅供参考，不代表当前授权；以宿主回执为准。')}</p><pre data-user-content>${esc(String(last.summary||''))}</pre></details>`:''}</div>`;
-}
-// M2: cache-hit share for the usage footnote. Hidden when the provider reported no cached input
-// tokens (or an unknown input total); never estimate a percentage from zero/unknown data.
-function agentCacheUsageText(usage){
- const cached=Math.floor(Number(usage?.cachedTokens)||0),input=Math.floor(Number(usage?.inputTokens)||0);
- if(!(cached>0)||!(input>0))return '';
- const percent=Math.max(0,Math.min(100,Math.round(100*cached/input)));
- return I18n.text('缓存命中')+' '+cached.toLocaleString()+' tokens · '+percent+'%';
-}
+const agentContextUsageView=()=>renderContextUsage(agent.recovery?.contextUsage);
+const agentCacheUsageText=usage=>formatCacheUsageText(usage);
 function agentView(){
  if(!agentAvailable())return `<section class="agent-page agent-off"><div class="agent-empty"><h1>${I18n.text('Agent 需要智能模式')}</h1><p>${I18n.text('纯净模式和私密文件夹不会发送任何 AI 请求。切换到智能模式并配置 AI 服务后即可使用。')}</p><button class="button primary" data-agent-settings>${I18n.text('切换到智能模式')}</button></div></section>`;
  const busy=!!agent.job,skills=[...AgentModel.presets,...AgentSkills.custom()],localSkillNames=new Set(skills.map(s=>s.name)),discoveredSkills=agent.nativeSkills.filter(s=>!localSkillNames.has(s.name)&&s.name!=='auto'),scope=agentScope();
@@ -1392,72 +1058,11 @@ function agentPickItems(){
  $('#agent-pick-done').onclick=()=>{agent.scope=selected.size?'selected':'all';agent.context=[...selected];closeSmall();agentPaint({scroll:false});};
 }
 
-// Composer "/" (skills, prompts, /tree) & "@" (library files) live command popover.
-const agentSuggest={mode:'',start:0,end:0,index:0,items:[]};
-function agentHideSuggest(){
- agentSuggest.mode='';agentSuggest.items=[];agentSuggest.index=0;
- const menu=$('#agent-command-menu');if(menu){menu.hidden=true;menu.innerHTML='';}
-}
-function agentBuildSuggest(input){
- if(!input||agent.job||!agentAvailable())return null;
- const caret=typeof input.selectionStart==='number'?input.selectionStart:input.value.length;
- const before=input.value.slice(0,caret);
- const slash=/^\/([a-z0-9:_-]*)$/i.exec(before);
- if(slash&&caret===before.length){
-  const q=slash[1].toLowerCase();
-  const rows=[];
-  rows.push({kind:'tree',badge:'/tree',name:'/tree',desc:I18n.text('打开会话分支树')});
-  const weeklyReportSkill=agent.project?.weeklyReportSkill;
-  if(weeklyReportSkill)rows.push({kind:'native-skill',badge:'/skill',name:'/skill:weekly-report',value:'/skill:weekly-report ',desc:weeklyReportSkill.name});
-  for(const s of agent.nativeSkills){
-   if(weeklyReportSkill&&s.name==='weekly-report')continue;
-   rows.push({kind:'native-skill',badge:'/skill',name:'/skill:'+s.name,value:'/skill:'+s.name+' ',desc:s.description||s.name});
-  }
-  for(const p of agent.prompts)rows.push({kind:'prompt',badge:'/prompt',name:'/prompt:'+p.name,value:'/prompt:'+p.name+' ',desc:p.description||p.plugin||p.name});
-  for(const s of [...AgentModel.presets,...AgentSkills.custom()])rows.push({kind:'local-skill',badge:'skill',name:I18n.text(s.title||s.name),skillId:s.name,desc:I18n.text(s.description||'')});
-  const matched=rows.filter(r=>!q||r.name.toLowerCase().includes(q)||String(r.desc||'').toLowerCase().includes(q)).slice(0,8);
-  return {mode:'slash',start:0,end:caret,items:matched};
- }
- const mention=/(?:^|\s)@([^\s@]{0,40})$/.exec(before);
- if(mention){
-  const q=mention[1].toLowerCase(),atPos=before.lastIndexOf('@'),pinned=new Set(agent.context);
-  const items=state.items.filter(item=>!pinned.has(item.id)&&(!q||String(item.name||'').toLowerCase().includes(q))).sort((a,b)=>String(b.modified||b.added||'').localeCompare(String(a.modified||a.added||''))).slice(0,8)
-   .map(item=>({kind:'file',id:item.id,badge:String(item.ext||item.kind||'FILE').toUpperCase(),name:item.name,desc:item.collection||I18n.text(labels[item.kind]||item.kind||'')}));
-  return {mode:'mention',start:atPos,end:caret,items};
- }
- return null;
-}
-function agentRenderSuggest(){
- const menu=$('#agent-command-menu');if(!menu)return;
- if(!agentSuggest.mode){menu.hidden=true;menu.innerHTML='';return;}
- const heading=agentSuggest.mode==='slash'?I18n.text('技能与命令'):I18n.text('引用本地资料');
- const body=agentSuggest.items.length?agentSuggest.items.map((item,i)=>`<button type="button" class="agent-command-item" role="option" aria-selected="${i===agentSuggest.index}" data-agent-suggest-index="${i}"><span class="agent-command-badge">${esc(item.badge)}</span><span class="agent-command-main"><b data-user-content>${esc(item.name)}</b>${item.desc?`<small data-user-content>${esc(item.desc)}</small>`:''}</span></button>`).join(''):`<div class="agent-command-empty">${I18n.text('无匹配项')}</div>`;
- menu.innerHTML=`<div class="agent-command-head"><span>${heading}</span><span>↑↓ · Enter · Esc</span></div>${body}`;
- menu.hidden=false;
-}
-function agentSyncSuggest(){
- const input=$('#agent-input');
- const next=agentBuildSuggest(input);
- if(!next){agentHideSuggest();return;}
- agentSuggest.mode=next.mode;agentSuggest.start=next.start;agentSuggest.end=next.end;agentSuggest.items=next.items;
- agentSuggest.index=Math.min(agentSuggest.index,Math.max(0,next.items.length-1));
- agentRenderSuggest();
-}
-function agentApplySuggest(index){
- const item=agentSuggest.items[index],input=$('#agent-input');if(!item||!input)return;
- const before=input.value.slice(0,agentSuggest.start),after=input.value.slice(agentSuggest.end);
- agentHideSuggest();
- if(item.kind==='tree'){input.value='';agent.draft='';agentSyncInput();agentOpenTree().catch(fail);return;}
- if(item.kind==='local-skill'){agent.skill=item.skillId;input.value=after.trimStart();agent.draft=input.value;agentPaint({scroll:false});input.focus();return;}
- if(item.kind==='file'){
-  if(!agent.context.includes(item.id)&&agent.context.length<24){agent.context.push(item.id);agent.scope='selected';}
-  const joined=(before+after).replace(/\s{2,}/g,' ');
-  input.value=joined;agent.draft=joined;agentSaveSoon();agentPaint({scroll:false});input.focus();return;
- }
- const inserted=item.value||'';
- input.value=before+inserted+after;agent.draft=input.value;
- const pos=(before+inserted).length;input.focus();input.setSelectionRange(pos,pos);agentSaveSoon();agentSyncInput();
-}
+// Composer "/" & "@" live command popover lives in ./agent-suggest.mjs.
+const agentSuggestApi=createAgentSuggest({agent,agentAvailable,agentOpenTree,agentPaint,agentSaveSoon,agentSyncInput});
+const agentSuggest=agentSuggestApi.state;
+const {hide:agentHideSuggest,render:agentRenderSuggest,sync:agentSyncSuggest,apply:agentApplySuggest}=agentSuggestApi;
+agentCaptures=createAgentCaptures({agent,agentAvailable,agentItemName,agentPaint,agentSave,agentSaveSoon,agentAppendDraft,agentHideSuggest,agentSyncInput,getArtifactEpoch:()=>agentArtifactEpoch,readWebCapture,openWebSearchResults});
 
 document.addEventListener('mousedown',event=>{
  const item=event.target.closest('[data-agent-suggest-index]');
