@@ -31,9 +31,9 @@ $build=$version+'-'+$hash.Substring(0,12)
 $folder=Join-Path $local "Programs\kok\$build\kok"
 $shortcut=Join-Path $menu "kok $build.lnk"
 $library=Join-Path $local 'kok\Library'
-$link=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-if ($link.TargetPath -ne (Join-Path $folder 'kok.exe') -or $link.WorkingDirectory -ne $folder -or
-    $link.Arguments -ne ('--data-dir "'+$library+'"') -or !(Test-Path -LiteralPath $library -PathType Container)) { throw 'Incorrect shortcut or library path.' }
+$link=[KokShortcut]::Read($shortcut)
+if ($link[0] -ne (Join-Path $folder 'kok.exe') -or $link[1] -ne $folder -or
+    $link[2] -ne ('--data-dir "'+$library+'"') -or !(Test-Path -LiteralPath $library -PathType Container)) { throw 'Incorrect shortcut or library path.' }
 try { & $run | Out-Null; throw 'Repeated installation was accepted.' }
 catch { if (!$_.Exception.Message.StartsWith('Already installed.')) { throw } }
 Write-Output "Isolated installer and repeat-install checks passed: $sandbox"

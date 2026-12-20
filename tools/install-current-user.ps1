@@ -47,13 +47,63 @@ $folder = Join-Path $destination 'kok'
 $exe = Join-Path $folder 'kok.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'The package is missing kok.exe.' }
 [IO.Directory]::CreateDirectory($data) | Out-Null
-$shell = New-Object -ComObject WScript.Shell
-$link = $shell.CreateShortcut($shortcut)
-$link.TargetPath = $exe
-$link.WorkingDirectory = $folder
-$link.Arguments = '--data-dir "' + $data + '"'
-$link.IconLocation = $exe + ',0'
-$link.Save()
+if (-not ('KokShortcut' -as [type])) {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+
+public static class KokShortcut {
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class LinkObj {}
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
+    interface IShellLinkW {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder p, int cch, IntPtr fd, uint f);
+        void GetIDList(out IntPtr idl);
+        void SetIDList(IntPtr idl);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder p, int cch);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string p);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder p, int cch);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string p);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder p, int cch);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string p);
+        void GetHotkey(out short hk);
+        void SetHotkey(short hk);
+        void GetShowCmd(out int cmd);
+        void SetShowCmd(int cmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder p, int cch, out int idx);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string p, int idx);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string p, uint r);
+        void Resolve(IntPtr hwnd, uint f);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string p);
+    }
+
+    public static void Save(string lnk, string target, string workDir, string args, string icon, int iconIndex) {
+        var link = (IShellLinkW)new LinkObj();
+        link.SetPath(target);
+        link.SetWorkingDirectory(workDir);
+        link.SetArguments(args);
+        link.SetIconLocation(icon, iconIndex);
+        ((IPersistFile)link).Save(lnk, true);
+    }
+
+    public static string[] Read(string lnk) {
+        var link = (IShellLinkW)new LinkObj();
+        ((IPersistFile)link).Load(lnk, 0);
+        var p = new StringBuilder(1024);
+        var w = new StringBuilder(1024);
+        var a = new StringBuilder(1024);
+        link.GetPath(p, p.Capacity, IntPtr.Zero, 0);
+        link.GetWorkingDirectory(w, w.Capacity);
+        link.GetArguments(a, a.Capacity);
+        return new[] { p.ToString(), w.ToString(), a.ToString() };
+    }
+}
+"@
+}
+[KokShortcut]::Save($shortcut, $exe, $folder, ('--data-dir "' + $data + '"'), $exe, 0)
 Write-Output "Start menu: kok $build"
 Write-Output "Library: $data"
 Write-Output "To uninstall this build, remove $shortcut and $destination. Keep your library."
