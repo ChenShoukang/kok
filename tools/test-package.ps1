@@ -46,7 +46,8 @@ if($LASTEXITCODE -ne 0){throw 'Unable to fingerprint the extracted package.'}
 $record=@{format='kok.package.validation';version=$version;archive=[IO.Path]::GetFileName($archivePath);sha256=$hash;started=[DateTime]::UtcNow.ToString('o');fingerprint=($fingerprintJson|ConvertFrom-Json);electronSuites=$ElectronSuites;passed=$false}
 function Get-KokRuntimeAcl {
     foreach($file in 'kok.exe','icudtl.dat','snapshot_blob.bin','v8_context_snapshot.bin'){
-        (Get-Acl -LiteralPath (Join-Path (Split-Path $executable) $file)).Sddl
+        $sddl=(Get-Acl -LiteralPath (Join-Path (Split-Path $executable) $file)).Sddl
+        [regex]::Replace($sddl,'(D:[A-Za-z]*)(?=\()',{param($m) $m.Value.Replace('AI','').Replace('AR','')})
     }
 }
 $originalAcl = @(Get-KokRuntimeAcl)

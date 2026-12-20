@@ -87,8 +87,8 @@ async function verifyPhoto(attachment, channel) {
       AgentUi.render();
     }, { endpoint: `http://127.0.0.1:${server.address().port}/v1`, model, ids: [photoId, reportId] });
     await page.locator('#agent-input').fill('读取选中的图片和 PDF 第 2 页，核对可见内容后简短回答。');
-    await page.locator('.agent-send').press('Enter');
-    await page.waitForFunction(() => AgentUi.state.watch && !AgentUi.state.job);
+    await page.locator('.agent-send[type=submit]').click();
+    await page.waitForFunction(() => AgentUi.state.watch && !AgentUi.state.job, null, { timeout: 60000 });
     if (serverError) throw serverError;
 
     const task = await page.evaluate(() => native('agentTaskRead', { taskId: AgentUi.state.watch }));

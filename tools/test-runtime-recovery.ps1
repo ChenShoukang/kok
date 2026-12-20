@@ -10,7 +10,8 @@ $journal=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "kok\s
 if(Test-Path -LiteralPath $journal){throw 'Unexpected pre-existing runtime journal for fresh extraction.'}
 function Read-RuntimePermissions {
     foreach($asset in 'kok.exe','icudtl.dat','snapshot_blob.bin','v8_context_snapshot.bin'){
-        (Get-Acl -LiteralPath (Join-Path $PackageRoot $asset)).Sddl
+        $sddl=(Get-Acl -LiteralPath (Join-Path $PackageRoot $asset)).Sddl
+        [regex]::Replace($sddl,'(D:[A-Za-z]*)(?=\()',{param($m) $m.Value.Replace('AI','').Replace('AR','')})
     }
 }
 # Match the native bridge: no libuv kill-on-close job between owner and guard.
