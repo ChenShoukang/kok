@@ -41,6 +41,7 @@ test('compressed checkpoint restores a pending native tool after worker restart 
 
 test('model keys and echoed visual input are redacted from reported SDK errors', () => {
   assert.equal(redactError(new Error('bad sk-fixture-key-12345')), 'bad [redacted]');
+  assert.equal(redactError(new Error('Authorization: Bearer tok_secret_1234567890 failed')), 'Authorization: Bearer [redacted] failed');
   assert.equal(redactError(new Error('invalid "data:image/jpeg;base64,/9j/AA=="')), 'invalid "[redacted image]"');
 });
 

@@ -6,10 +6,12 @@ export function redactError(error: unknown, key = ''): string {
   let text = error instanceof Error ? error.message : String(error || '研究内核请求失败。');
   if (key) text = text.split(key).join('[redacted]');
   return text.replace(/data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi, '[redacted image]')
-    .replace(/sk-[A-Za-z0-9_-]{12,}/g, '[redacted]').slice(0, 1000);
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, 'Bearer [redacted]')
+    .replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, '[redacted]')
+    .slice(0, 1000);
 }
 type FetchOptions = { emit: Emit; permit: Permit; endpoint: string; pending: Promise<void>[]; visionFrames?: VisionFrame[]; fetchImpl?: typeof fetch };
-type Usage = { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
+type Usage = { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number; cache_read_input_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
 // Some compatible providers ignore stream=true and return one completed chat response.
 // Adapt that response locally. Never retry a request or replay its tool calls.
 async function singleCompletion(response: Response): Promise<Response> {
@@ -70,7 +72,10 @@ export function monitoredFetch({ emit, permit, endpoint, pending, visionFrames =
       let usage: Usage | null = null, firstTextMs = -1;
       const absorb = (value: unknown) => {
         if (!isRecord(value)) return;
-        if (isRecord(value.usage)) usage = value.usage as Usage;
+        if (isRecord(value.usage)) {
+          const candidate = value.usage as Usage;
+          if (!usage || Number(candidate.prompt_tokens) > 0 || Number(candidate.completion_tokens) > 0) usage = candidate;
+        }
         const first = Array.isArray(value.choices) ? value.choices[0] : undefined;
         const delta = isRecord(first) && isRecord(first.delta) ? first.delta.content : undefined;
         if (typeof delta === 'string' && delta) { if (firstTextMs < 0) firstTextMs = Math.round(performance.now() - start); emit({ type: 'delta', requestId, text: delta }); }
@@ -95,7 +100,7 @@ export function monitoredFetch({ emit, permit, endpoint, pending, visionFrames =
       } finally {
         const measured = usage as Usage | null;
         emit({ type: 'model_finished', requestId, outcome: response.ok ? 'success' : 'failed', httpStatus: response.status, durationMs: Math.round(performance.now() - start), firstTextMs,
-          inputTokens: Number(measured?.prompt_tokens || 0), outputTokens: Number(measured?.completion_tokens || 0), cachedTokens: Number(measured?.prompt_cache_hit_tokens || measured?.prompt_tokens_details?.cached_tokens || 0), estimated: !measured });
+          inputTokens: Number(measured?.prompt_tokens || 0), outputTokens: Number(measured?.completion_tokens || 0), cachedTokens: Number(measured?.prompt_cache_hit_tokens || measured?.prompt_tokens_details?.cached_tokens || measured?.cache_read_input_tokens || 0), estimated: !measured });
       }
     })();
     pending.push(track.catch(() => {})); return response;

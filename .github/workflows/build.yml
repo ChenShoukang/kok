@@ -48,6 +48,7 @@ jobs:
         run: |
           ./tools/publish-release.ps1 -ValidateOnly
           ./tools/test-installer.ps1 -Archive (Get-ChildItem dist/kok-*-win-x64.zip).FullName
+          ./tools/build-installer.ps1 -ValidateOnly -Archive (Get-ChildItem dist/kok-*-win-x64.zip).FullName
       - name: Check and test the typed Agent runtime
         run: |
           npm --prefix runtime/research run check
@@ -70,7 +71,7 @@ jobs:
       matrix:
         include:
           - shard: core-media
-            suites: ui,app-modes,works-navigation,agent-home-layout,image-projects,image-agent,agent-profile,agent-personal,translation,warehouse
+            suites: ui,recovery,app-modes,works-navigation,agent-home-layout,image-projects,image-agent,agent-profile,agent-personal,translation,warehouse
           - shard: agent-core
             suites: agent-research,agent-foundation,agent-coding,agent-kernel,agent-platform,agent-reviews,agent-evidence,agent-requirements,agent-requirement-change
           - shard: agent-projects

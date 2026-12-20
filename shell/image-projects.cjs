@@ -92,8 +92,7 @@ function createImageProjects(bridge, executor, profile, chooseFolder) {
       return { directory: output, files: result.files };
     } finally {
       if (!complete) {
-        for (const entry of await fs.readdir(stage)) await fs.unlink(path.join(stage, entry));
-        await fs.rmdir(stage);
+        await fs.rm(stage, { recursive: true, force: true }).catch(() => {});
       }
     }
   }

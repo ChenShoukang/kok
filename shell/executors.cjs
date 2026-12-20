@@ -10,15 +10,15 @@ async function runExecutor(executor, request, { timeout, label }) {
       worker.once('error', reject);
       worker.once('exit', () => reject(new Error(label + ' stopped before returning data.')));
       worker.once('message', response => {
-        if (response.ok) resolve(response.value);
-        else reject(new Error(response.error));
+        if (response?.ok) resolve(response.value);
+        else reject(new Error(response?.error || label + ' failed.'));
       });
       timer = setTimeout(() => reject(new Error(label + ' timed out.')), timeout);
       worker.postMessage(request);
     });
   } finally {
     clearTimeout(timer);
-    await worker.terminate();
+    await worker.terminate().catch(() => {});
   }
 }
 
