@@ -13,7 +13,7 @@ using kok;
 // Opt-in real-model evaluation, deliberately excluded from offline/CI native suites.
 // Literal facts and saved-file checks are mechanical; this is not a semantic or visual quality judge.
 class AgentEvaluationRunner {
-    static string key="",root,app,model;static List<Dictionary<string,object>> reports=new List<Dictionary<string,object>>();
+    static string key="",root,app,model,endpoint="https://api.deepseek.com";static List<Dictionary<string,object>> reports=new List<Dictionary<string,object>>();
     static string Id(){return Guid.NewGuid().ToString("N");}
     static Dictionary<string,object> D(object value){return Library.Json.Deserialize<Dictionary<string,object>>(Library.Json.Serialize(value));}
     static string Hash(string path){return AgentWorkspaceTools.Hash(File.ReadAllBytes(path));}
@@ -69,7 +69,7 @@ class AgentEvaluationRunner {
         if(sample.ContainsKey("code"))code=ModuleContext.Text(sample,"code");
         if(group=="coding"){Directory.CreateDirectory(workspace);File.WriteAllText(Path.Combine(workspace,"sum.ts"),code,new UTF8Encoding(false));AgentExecution.Save(library,true,workspace,false);}
         try{
-            ai.SaveConfig(D(new{endpoint="https://api.deepseek.com",model=model,apiKey=key,automatic=false}));
+            ai.SaveConfig(D(new{endpoint=endpoint,model=model,apiKey=key,clearKey=String.IsNullOrEmpty(key),automatic=false}));
             service=new AgentService(new ModuleContext(library,ai,new ModulePolicy(library),null,CancellationToken.None,null,new Operations(library,null),null,appDirectory:app));
             string sessionId=Id();
             if(label=="code-continuation"){
@@ -188,8 +188,23 @@ class AgentEvaluationRunner {
         var report=D(new{label,group,passed=checks.Count>0&&checks.Values.All(ok=>ok),checks,taskId,status=state==null?"runner_failed":state.status,error=error==""&&state!=null?state.error:error,requests=state==null?0:state.requests,seconds=Math.Round(watch.Elapsed.TotalSeconds,2),pages,hanzi,answer,adjusted,stopped,trace=state==null?null:AgentTrace.Export(state)});
         Save(Path.Combine(profile,"result.json"),report);Console.WriteLine(label+": "+(Convert.ToBoolean(report["passed"])?"PASS":"FAIL")+", status="+report["status"]+", requests="+report["requests"]+", checks="+String.Join(",",checks.Where(row=>!row.Value).Select(row=>row.Key)));return report;
     }
+    static string ReadKey(string path,bool localEndpoint){
+        if(String.IsNullOrWhiteSpace(path)||path=="none"){if(localEndpoint)return "";throw new InvalidOperationException("No API key file provided.");}
+        string raw=File.ReadAllText(path).Trim();
+        var match=Regex.Match(raw,@"sk-[A-Za-z0-9_-]{16,}");
+        if(match.Success)return match.Value;
+        string firstLine=raw.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).Select(l=>l.Trim()).FirstOrDefault(l=>l.Length>=8&&!l.StartsWith("#"))??"";
+        if(firstLine=="")throw new InvalidOperationException("No usable API key found.");
+        return firstLine;
+    }
     static async Task<int> Run(string[] args){
-        root=Path.GetFullPath(args[0]);app=Path.GetFullPath(args[1]);var manifest=File.ReadAllText(args[2]);model=args[4];key=Regex.Match(File.ReadAllText(args[3]),@"sk-[A-Za-z0-9_-]{16,}").Value;if(key=="")throw new InvalidOperationException("No usable DeepSeek key found.");
+        root=Path.GetFullPath(args[0]);app=Path.GetFullPath(args[1]);var manifest=File.ReadAllText(args[2]);model=args[4];
+        endpoint=args.Length>7&&!String.IsNullOrWhiteSpace(args[7])?args[7].Trim():"https://api.deepseek.com";
+        Uri endpointUri;if(!Uri.TryCreate(endpoint,UriKind.Absolute,out endpointUri))throw new InvalidOperationException("Invalid evaluation endpoint URL.");
+        bool localEndpoint=endpointUri.Scheme=="http"&&(endpointUri.Host=="127.0.0.1"||endpointUri.Host=="localhost"||endpointUri.Host=="::1");
+        if(!localEndpoint&&endpointUri.Scheme!="https")throw new InvalidOperationException("Remote evaluation endpoint must use HTTPS.");
+        string endpointOrigin=endpointUri.GetLeftPart(UriPartial.Authority);
+        key=ReadKey(args[3],localEndpoint);
         var selected=args.Length>5&&args[5]!="all"?args[5].Split(new[]{','},StringSplitOptions.RemoveEmptyEntries):new string[0];var samples=AgentTaskState.Get<List<Dictionary<string,object>>>(Library.Json.Deserialize<Dictionary<string,object>>(manifest),"cases");
         string variantHash=null;var variants=new HashSet<string>();
         if(args.Length>6&&args[6]!="standard"){
@@ -206,13 +221,13 @@ class AgentEvaluationRunner {
         int startingRequests=UsedRequests(),cap=Int32.Parse(Environment.GetEnvironmentVariable("KOK_LIVE_MAX_REQUESTS"));
         if(cap<1||cap>LiveEvaluationBudget.MaxRequests||startingRequests<0||startingRequests>=cap)throw new InvalidOperationException("No authorized requests remain in this batch.");
         string sampleHash=AgentWorkspaceTools.Hash(Encoding.UTF8.GetBytes(manifest));
-        Save(Path.Combine(root,"round-plan.json"),new{model,sampleSha256=sampleHash,variantSha256=variantHash,variantCases=variants.OrderBy(id=>id).ToArray(),planned=planned.Select(row=>ModuleContext.Text(row,"id")).ToArray(),startingRequests,cumulativeCap=cap,caseSeconds=360});
+        Save(Path.Combine(root,"round-plan.json"),new{endpoint=endpointOrigin,model,sampleSha256=sampleHash,variantSha256=variantHash,variantCases=variants.OrderBy(id=>id).ToArray(),planned=planned.Select(row=>ModuleContext.Text(row,"id")).ToArray(),startingRequests,cumulativeCap=cap,caseSeconds=360});
         foreach(var sample in planned){
             var report=await RunCase(sample);report["variant"]=variants.Contains(ModuleContext.Text(sample,"id"));reports.Add(report);
             var metrics=AgentTaskState.Get<List<AgentRequestMetric>>(AgentTaskState.Get<Dictionary<string,object>>(report,"trace"),"requests")??new List<AgentRequestMetric>();
             bool providerBlocked=metrics.Any(m=>new[]{401,402,403,404,429}.Contains(m.httpStatus))||metrics.Count>0&&metrics.All(m=>m.errorKind=="network");
             string stopReason=providerBlocked?"provider_unavailable":UsedRequests()>=cap?"request_cap":"";
-            Save(Path.Combine(root,"evaluation.json"),new{format="kok.agent.live-evaluation",version=2,model,sampleSha256=sampleHash,variantSha256=variantHash,planned=planned.Count,complete=reports.Count==planned.Count,stopReason,startingRequests,cumulativeRequests=UsedRequests(),scope="DeepSeek, native approvals and reopened files. File facts are scored using saved content. Boundary handling, semantic review and visual review are reported separately. Continuation uses a seeded native journal.",cases=reports});
+            Save(Path.Combine(root,"evaluation.json"),new{format="kok.agent.live-evaluation",version=2,endpoint=endpointOrigin,model,sampleSha256=sampleHash,variantSha256=variantHash,planned=planned.Count,complete=reports.Count==planned.Count,stopReason,startingRequests,cumulativeRequests=UsedRequests(),scope=endpointOrigin+" ("+model+"), native approvals and reopened files. File facts are scored using saved content. Boundary handling, semantic review and visual review are reported separately. Continuation uses a seeded native journal.",cases=reports});
             if(stopReason!=""&&reports.Count<planned.Count){Console.WriteLine("Round stopped: "+stopReason+". Completed cases and the cumulative ledger have been retained.");break;}
         }
         key="";return reports.Count==planned.Count&&reports.All(row=>Convert.ToBoolean(row["passed"]))?0:1;

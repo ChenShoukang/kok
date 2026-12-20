@@ -1,9 +1,34 @@
-param([switch]$Live,[string]$ApiKeyFile,[string]$Model='deepseek-flash',[string]$Round='round-1',[string[]]$Cases=@(),[ValidateSet('reliability','quality','requirements')][string]$Suite='reliability',[switch]$Holdout,[ValidateSet('a','b','c')][string]$Variant='a',[int]$MaxRequests=150,[string]$OutputDirectory,[string]$AppDirectory)
+param(
+    [switch]$Live,
+    [switch]$Smoke,
+    [string]$Endpoint='https://api.deepseek.com',
+    [string]$ApiKeyFile,
+    [string]$Model='deepseek-flash',
+    [string]$Round='round-1',
+    [string[]]$Cases=@(),
+    [ValidateSet('reliability','quality','requirements')][string]$Suite='reliability',
+    [switch]$Holdout,
+    [ValidateSet('a','b','c')][string]$Variant='a',
+    [int]$MaxRequests=150,
+    [string]$OutputDirectory,
+    [string]$AppDirectory
+)
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path $PSScriptRoot -Parent
-if(-not $Live){throw 'This evaluator makes paid DeepSeek requests. Pass -Live with an authorized local API key file.'}
-if(-not $ApiKeyFile -or -not(Test-Path -LiteralPath $ApiKeyFile -PathType Leaf)){throw 'A readable local DeepSeek API key file is required.'}
-if($Round -notmatch '^[a-zA-Z0-9][a-zA-Z0-9-]{0,60}$' -or $Model -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$' -or $MaxRequests -lt 1 -or $MaxRequests -gt 660){throw 'Invalid evaluation settings.'}
+if(-not $Live){throw 'This evaluator sends real model requests. Pass -Live with an authorized local API key file (or a local loopback -Endpoint).'}
+$parsedEndpoint=$null
+if(-not [Uri]::TryCreate($Endpoint,[UriKind]::Absolute,[ref]$parsedEndpoint)){throw 'Invalid -Endpoint URL.'}
+$isLocalEndpoint=$parsedEndpoint.Scheme -eq 'http' -and ($parsedEndpoint.Host -eq '127.0.0.1' -or $parsedEndpoint.Host -eq 'localhost' -or $parsedEndpoint.Host -eq '::1')
+if(-not $isLocalEndpoint -and $parsedEndpoint.Scheme -ne 'https'){throw 'Remote -Endpoint must use HTTPS (only loopback may use HTTP).'}
+if(-not $isLocalEndpoint -and (-not $ApiKeyFile -or -not(Test-Path -LiteralPath $ApiKeyFile -PathType Leaf))){throw 'A readable local API key file is required for remote endpoints.'}
+if($ApiKeyFile -and -not(Test-Path -LiteralPath $ApiKeyFile -PathType Leaf)){throw 'The specified -ApiKeyFile does not exist.'}
+if($Smoke){
+    $smokeConfig=Get-Content -LiteralPath (Join-Path $projectRoot 'tests\fixtures\smoke-v017.json') -Raw | ConvertFrom-Json
+    if($Suite -ne 'reliability'){throw '-Smoke uses the 5 locked reliability cases.'}
+    if(-not $Cases.Count){$Cases=@($smokeConfig.caseIds)}
+    if(-not $PSBoundParameters.ContainsKey('MaxRequests')){$MaxRequests=[int]$smokeConfig.maxRequestsPerRun}
+}
+if($Round -notmatch '^[a-zA-Z0-9][a-zA-Z0-9-]{0,60}$' -or $Model -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,100}$' -or $MaxRequests -lt 1 -or $MaxRequests -gt 660){throw 'Invalid evaluation settings.'}
 if($Cases | Where-Object {$_ -notmatch '^[a-z][a-z0-9-]{0,60}$'}){throw 'Invalid case selector.'}
 if($Holdout -and $Suite -ne 'reliability'){throw 'The frozen variants belong to the 18-case reliability suite.'}
 $evaluationVersion=(Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw|ConvertFrom-Json).version.Replace('.','')
@@ -33,6 +58,7 @@ try{
     $samples=if($Suite -eq 'requirements'){'tests\fixtures\requirements-v0163.json'}elseif($Suite -eq 'quality'){'tests\fixtures\quality-v0162.json'}else{'tests\fixtures\reliability-v0161.json'}
     $caseSelector=if($Cases.Count){$Cases -join ','}else{'all'}
     $variantFile=if(!$Holdout){'standard'}elseif($Variant -eq 'a'){Join-Path $projectRoot 'tests\fixtures\reliability-holdout-v0163.json'}else{Join-Path $projectRoot ('tests\fixtures\reliability-holdout-'+$Variant+'-v0163.json')}
-    & $target $roundRoot $app (Join-Path $projectRoot $samples) ([IO.Path]::GetFullPath($ApiKeyFile)) $Model $caseSelector $variantFile
+    $keyArg=if($ApiKeyFile){[IO.Path]::GetFullPath($ApiKeyFile)}else{'none'}
+    & $target $roundRoot $app (Join-Path $projectRoot $samples) $keyArg $Model $caseSelector $variantFile $Endpoint
     if($LASTEXITCODE -ne 0){throw 'Some evaluation cases did not meet their checks. All attempts and requests remain in the evidence and cumulative ledger.'}
 }finally{foreach($name in $previous.Keys){[Environment]::SetEnvironmentVariable($name,$previous[$name],'Process')}}
