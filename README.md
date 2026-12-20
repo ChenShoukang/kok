@@ -6,11 +6,11 @@
 
 用一句话交代任务，查看 Agent 读取了哪些资料，再逐项决定是否保存修改。任务记录、项目、个人档案和作品全部保存在本机。
 
-[v0.18.1 发布页（发布后可下载）](https://github.com/ChenShoukang/kok/releases/tag/v0.18.1) · [帮助中心](docs/help/index.md) · [English](README.en.md) · [发布说明](docs/RELEASE_NOTES.md) · [开发文档](docs/DEVELOPMENT.md)
+[v0.18.1 发布页](https://github.com/ChenShoukang/kok/releases/tag/v0.18.1) · [帮助中心](docs/help/index.md) · [English](README.en.md) · [发布说明](docs/RELEASE_NOTES.md) · [开发文档](docs/DEVELOPMENT.md)
 
-![kok v0.18.0 Agent 工作台](docs/screenshots/v018-agent-zh.png)
+![kok v0.18.1 Agent 工作台](docs/screenshots/v018-agent-zh.png)
 
-## 核心能力（v0.18.0）
+## 核心能力（v0.18.1）
 
 | 入口 | 可以做什么 |
 | --- | --- |
@@ -26,19 +26,19 @@
 - **DOCX + XLSX 联合修订**：项目内两份关联成果在同一任务中协同更新，各自展示前后差异预览，支持局部「只调整这份」纠偏、中断后重启续做以及独立撤销。
 - **单运行时轻量化与零拷贝沙箱**：统一为单一 Electron 运行时与常驻 TypeScript 业务内核（共享懒加载分词器，移除冗余原生依赖），启用沙箱后，代码执行使用 Windows AppContainer 就地零拷贝沙箱（0 字节临时运行库复制，默认阻断网络连接）。
 
-## 界面一览（v0.18.0 实机截图）
+## 界面一览（v0.18.1 实机截图）
 
 ### 个人档案（协作风格、个人画像与交付约定）
 
-![kok v0.18.0 个人档案面板](docs/screenshots/v018-profile-zh.png)
+![kok v0.18.1 个人档案面板](docs/screenshots/v018-profile-zh.png)
 
 ### 我的作品（项目交付、草稿续写与多媒体工具）
 
-![kok v0.18.0 我的作品](docs/screenshots/works-zh.png)
+![kok v0.18.1 我的作品](docs/screenshots/works-zh.png)
 
 ### 本地资料库（五类本地文件统一检索与管理）
 
-![kok v0.18.0 本地资料库](docs/screenshots/v018-library-zh.png)
+![kok v0.18.1 本地资料库](docs/screenshots/v018-library-zh.png)
 
 ## 3 分钟上手：先用一份周报试试
 

@@ -2,7 +2,8 @@
 
 ## v0.18.1
 
-Shared zero-copy sandbox access across processes, crash recovery and support for JSON responses to streaming model requests.
+- **Sandbox & runtime resilience**: Shared zero-copy AppContainer sandbox access across processes with crash recovery, improved persistent daemon and renderer crash recovery, and support for plain JSON responses to streaming model requests.
+- **Refreshed brand identity & modular engineering**: Updated the app logo, multi-size icons, and showcase screenshots to the new flat symmetric interlocking-loop mark; decomposed `agent-runtime.mjs` into focused ES modules and added multi-provider evaluation tooling plus an Inno Setup per-user installer.
 
 ## v0.18.0 · Preview
 

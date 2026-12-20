@@ -1,7 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect x="1" y="1" width="62" height="62" rx="16" fill="#17181B"/>
-  <rect x="1.5" y="1.5" width="61" height="61" rx="15.5" stroke="#FFF" stroke-opacity=".16"/>
-  <g fill="#F6F7F3">
-    <path fill-rule="evenodd" d="M10 16H18V26L28 16H36L46 26V16H54V48H46V38L36 48H28L18 38V48H10Z M32 23L41 32L32 41L23 32Z"/>
+  <defs>
+    <clipPath id="kok-tb">
+      <rect x="21" y="9.875" width="22" height="15.4" transform="rotate(-45 32 17.575)"/>
+      <rect x="21" y="38.725" width="22" height="15.4" transform="rotate(-45 32 46.425)"/>
+    </clipPath>
+    <clipPath id="kok-lr">
+      <rect x="6.575" y="24.3" width="22" height="15.4" transform="rotate(45 17.575 32)"/>
+      <rect x="35.425" y="24.3" width="22" height="15.4" transform="rotate(45 46.425 32)"/>
+    </clipPath>
+    <clipPath id="kok-over">
+      <rect x="12.175" y="26.6" width="10.8" height="10.8" transform="rotate(-45 17.575 32)"/>
+      <rect x="41.025" y="26.6" width="10.8" height="10.8" transform="rotate(-45 46.425 32)"/>
+    </clipPath>
+    <mask id="kok-only-a" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect x="21.8" y="8.6" width="20.4" height="46.8" rx="10.2" stroke="#FFFFFF" stroke-width="9.8" transform="rotate(-45 32 32)"/>
+    </mask>
+    <mask id="kok-only-b" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect x="21.8" y="8.6" width="20.4" height="46.8" rx="10.2" stroke="#FFFFFF" stroke-width="9.8" transform="rotate(45 32 32)"/>
+    </mask>
+  </defs>
+  <rect x="21.8" y="8.6" width="20.4" height="46.8" rx="10.2" stroke="#1C4DE3" stroke-width="9.8" transform="rotate(-45 32 32)"/>
+  <g mask="url(#kok-only-a)">
+    <g clip-path="url(#kok-tb)">
+      <rect x="21.8" y="8.6" width="20.4" height="46.8" rx="10.2" stroke="#0F2F9E" stroke-width="14.8" transform="rotate(45 32 32)"/>
+    </g>
+  </g>
+  <rect x="21.8" y="8.6" width="20.4" height="46.8" rx="10.2" stroke="#94B7FF" stroke-width="9.8" transform="rotate(45 32 32)"/>
+  <g mask="url(#kok-only-b)">
+    <g clip-path="url(#kok-lr)">
+      <rect x="21.8" y="8.6" width="20.4" height="46.8" rx="10.2" stroke="#628CEB" stroke-width="14.8" transform="rotate(-45 32 32)"/>
+    </g>
+  </g>
+  <g clip-path="url(#kok-over)">
+    <rect x="21.8" y="8.6" width="20.4" height="46.8" rx="10.2" stroke="#1C4DE3" stroke-width="9.8" transform="rotate(-45 32 32)"/>
   </g>
 </svg>

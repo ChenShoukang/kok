@@ -6,11 +6,11 @@
 
 Describe a task, inspect the exact sources the agent read, and decide item by item which changes to save. Projects, task records, personal profiles, and work files stay on your PC.
 
-[v0.18.1 release page (available after publication)](https://github.com/ChenShoukang/kok/releases/tag/v0.18.1) · [中文](README.md) · [User Guide](docs/GUIDE.en.md) · [Release Notes](docs/RELEASE_NOTES.md) · [Development](docs/DEVELOPMENT.en.md)
+[v0.18.1 Release](https://github.com/ChenShoukang/kok/releases/tag/v0.18.1) · [中文](README.md) · [User Guide](docs/GUIDE.en.md) · [Release Notes](docs/RELEASE_NOTES.md) · [Development](docs/DEVELOPMENT.en.md)
 
-![kok v0.18.0 Agent Workspace](docs/screenshots/v018-agent-en.png)
+![kok v0.18.1 Agent Workspace](docs/screenshots/v018-agent-en.png)
 
-## Core Capabilities (v0.18.0)
+## Core Capabilities (v0.18.1)
 
 | Area | What you can do |
 | --- | --- |
@@ -26,15 +26,15 @@ Describe a task, inspect the exact sources the agent read, and decide item by it
 - **Coordinated DOCX + XLSX Revisions**: Update linked report documents and spreadsheets in a single task with separate diff previews, targeted “Revise this only” steering, restart resume, and independent undo.
 - **Single-Runtime Slimming & Zero-Copy Sandbox**: Consolidated onto a single Electron runtime and persistent TypeScript business kernel with a shared lazy tokenizer (removing redundant native DLLs), plus optional in-place zero-copy Windows AppContainer sandboxing (0-byte temp runtime copy, network access blocked).
 
-## Interface Preview (v0.18.0 Screenshots)
+## Interface Preview (v0.18.1 Screenshots)
 
 ### Personal Profile (Style Presets, User Context & Delivery Defaults)
 
-![kok v0.18.0 Personal Profile](docs/screenshots/v018-profile-en.png)
+![kok v0.18.1 Personal Profile](docs/screenshots/v018-profile-en.png)
 
 ### My Works (Projects, Drafts & Media/Document Tools)
 
-![kok v0.18.0 My Works](docs/screenshots/v018-works-en.png)
+![kok v0.18.1 My Works](docs/screenshots/v018-works-en.png)
 
 ## Quick Start: Try a Weekly Report
 
